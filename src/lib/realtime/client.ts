@@ -1,5 +1,6 @@
 import { io, Socket } from 'socket.io-client'
 import { apiUrl } from '../api-url'
+import { parseReviewQueueUpdate, type ReviewQueueUpdate } from './admin-review-bus'
 
 /**
  * One realtime connection for the CMS (spec §9.2). The server computes the rooms from the
@@ -14,18 +15,16 @@ const API_ORIGIN = apiUrl()
 export const NOTIFICATION_EVENTS = ['new_notification', 'notification'] as const
 
 /**
- * Events that say a host changed something an admin reviews: a document upload, a submission, a
- * status change (NEW-317). The backend has no dedicated event yet; this is the name the CMS listens
- * for on the admin's `user:{id}` room. Until the backend emits it, every notification an admin
- * receives (e.g. `tenant_submitted_review`) also counts as a change, and the review pages refetch
- * every 20 s while visible, so they stay current either way.
+ * The server's event for administrators (contract v2 A4 K4, NEW-334): a socket signed in as a platform
+ * administrator is in the room `platform_admins`, which receives `review_queue_updated` when a host
+ * submits or uploads a document and when an admin decides. The payload has ids only.
  */
-export const ADMIN_REVIEW_EVENTS = ['admin_review_changed'] as const
+export const ADMIN_REVIEW_EVENTS = ['review_queue_updated'] as const
 
 export interface RealtimeHandlers {
   onNotification: () => void
-  /** Something an admin reviews may have changed. */
-  onReviewChange: () => void
+  /** Something an admin reviews changed: the K4 payload, or `null` for "refetch everything". */
+  onReviewChange: (update: ReviewQueueUpdate | null) => void
 }
 
 export interface RealtimeHandle {
@@ -48,23 +47,23 @@ export function connectRealtime({ onNotification, onReviewChange }: RealtimeHand
     return null
   }
 
-  // A notification (or a reconnect, after which pushes may have been missed) also means the
-  // review pages should ask again.
-  const onAny = () => {
+  const onReview = (payload: unknown) => onReviewChange(parseReviewQueueUpdate(payload))
+  // After a drop, pushes may have been missed: the bell and every review page ask again.
+  const onReconnect = () => {
     onNotification()
-    onReviewChange()
+    onReviewChange(null)
   }
 
-  for (const event of NOTIFICATION_EVENTS) socket.on(event, onAny)
-  for (const event of ADMIN_REVIEW_EVENTS) socket.on(event, onReviewChange)
-  socket.io.on('reconnect', onAny)
+  for (const event of NOTIFICATION_EVENTS) socket.on(event, onNotification)
+  for (const event of ADMIN_REVIEW_EVENTS) socket.on(event, onReview)
+  socket.io.on('reconnect', onReconnect)
   // A refused handshake (expired token) is not fatal: the polls keep the pages honest.
   socket.on('connect_error', () => undefined)
 
   return {
     disconnect: () => {
-      for (const event of NOTIFICATION_EVENTS) socket.off(event, onAny)
-      for (const event of ADMIN_REVIEW_EVENTS) socket.off(event, onReviewChange)
+      for (const event of NOTIFICATION_EVENTS) socket.off(event, onNotification)
+      for (const event of ADMIN_REVIEW_EVENTS) socket.off(event, onReview)
       socket.disconnect()
     },
   }

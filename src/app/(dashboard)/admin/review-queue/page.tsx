@@ -36,7 +36,7 @@ export default function ReviewQueuePage() {
     queryKey: ['review-queue', kind, page],
     queryFn: () => adminApi.getReviewQueue({ page, limit: PAGE_SIZE, kind: kind === 'all' ? undefined : kind }),
   })
-  // A host's upload, submission or status change shows here without a refresh (NEW-317).
+  // A host's upload, submission or status change shows here without a refresh (NEW-334).
   useAdminReviewLive(LIVE_KEYS)
 
   const columns: Column<QueueRow>[] = [

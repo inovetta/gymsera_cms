@@ -83,13 +83,13 @@ export default function OrganizationDetailPage() {
   })
 
   // Business, documents and photos follow the host's uploads, submissions and status changes
-  // without a refresh (NEW-317). Only the queries on screen refetch.
+  // without a refresh (NEW-334). Only the queries on screen refetch.
   useAdminReviewLive([
     ['organization', organizationId],
     ['admin-organization-kyc-docs', organizationId],
     ['admin-business'],
     ['admin-business-documents'],
-  ])
+  ], { organizationId })
 
   const organization = data?.data?.organization
 
