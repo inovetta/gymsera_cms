@@ -8,6 +8,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { adminApi } from '@/lib/api/admin'
 import { describeRequestError, serverCode } from '@/lib/api/request-errors'
+import { uniqueApprovalPhotos } from '@/lib/admin/approval-photos'
 import type { ApprovalPhoto, Organization } from '@/types'
 
 const KIND_LABEL: Record<ApprovalPhoto['kind'], string> = { logo: 'Logo', cover: 'Cover', gallery: 'Photo' }
@@ -45,14 +46,19 @@ interface Props {
 export function ApproveOrganizationDialog({ open, onOpenChange, organization, organizationId, loading, error, onApprove }: Props) {
   const queryClient = useQueryClient()
   const [checked, setChecked] = useState(false)
-  const photos = organization.approvalPhotos ?? []
-  const photoKey = photos.map((p) => p.url).join('|')
+  // NEW-318: the cover is usually the first photo too; show each picture once.
+  const photos = uniqueApprovalPhotos(organization.approvalPhotos ?? [])
+  const photoKey = photos.map((p) => p.occurrences.join(',')).join('|')
 
   // A changed set of photos needs a new look.
   useEffect(() => setChecked(false), [open, photoKey])
 
   const removeMutation = useMutation({
-    mutationFn: (url: string) => adminApi.removeApprovalPhoto(organizationId, url),
+    // The server takes one occurrence per call (cover first, then the gallery): a picture used as
+    // both goes away only when every occurrence is removed.
+    mutationFn: async (occurrences: string[]) => {
+      for (const url of occurrences) await adminApi.removeApprovalPhoto(organizationId, url)
+    },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['organization', organizationId] }),
   })
 
@@ -77,16 +83,16 @@ export function ApproveOrganizationDialog({ open, onOpenChange, organization, or
             {photos.map((p, i) => (
               <li key={p.url} className="overflow-hidden rounded-md border">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={p.url} alt={`${KIND_LABEL[p.kind]} ${i + 1}`} className="h-32 w-full object-cover" />
+                <img src={p.url} alt={`${p.kinds.map((k) => KIND_LABEL[k]).join(' and ')} ${i + 1}`} className="h-32 w-full object-cover" />
                 <div className="flex items-center justify-between gap-2 px-2 py-1.5 text-xs">
-                  <span className="text-muted-foreground">{KIND_LABEL[p.kind]}</span>
+                  <span className="text-muted-foreground">{p.kinds.map((k) => KIND_LABEL[k]).join(' · ')}</span>
                   <Button
                     type="button"
                     variant="ghost"
                     size="sm"
                     aria-label={`Remove photo ${i + 1}`}
-                    loading={removeMutation.isPending && removeMutation.variables === p.url}
-                    onClick={() => removeMutation.mutate(p.url)}
+                    loading={removeMutation.isPending && removeMutation.variables?.[0] === p.occurrences[0]}
+                    onClick={() => removeMutation.mutate(p.occurrences)}
                   >
                     <Trash2 className="mr-1 h-3.5 w-3.5" /> Remove
                   </Button>
