@@ -2,6 +2,7 @@ import apiClient from './client'
 import { fetchPrivateFile } from './private-file'
 import { ApiResponse, Organization, OrganizationProvisioning, BusinessReview, PlatformStats } from '@/types'
 import { documentsFrom, type Business, type BusinessDocument } from './host'
+import { httpStatus, serverCode } from './request-errors'
 
 /** Contract v2 §3 OrganizationSubscription, as the admin Subscription tab reads it. */
 export interface AdminOrganizationSubscription {
@@ -367,9 +368,18 @@ export const adminApi = {
   },
 
   // R-84: takes one photo off an application before approval (audited by the API).
-  removeApprovalPhoto: async (organizationId: string, imageUrl: string): Promise<ApiResponse<{ removedFrom: string }>> => {
-    const { data } = await apiClient.delete(`/admin/organizations/${organizationId}/approval-photos`, { data: { imageUrl } })
-    return data
+  // One call takes the photo off every field it is in (contract v2 A4 K2, NEW-335). A photo that is
+  // already gone is not an error: today the server answers 404 `photo_not_found`, later 200 with
+  // `alreadyRemoved: true`; both come back as `{ alreadyRemoved: true }`.
+  removeApprovalPhoto: async (organizationId: string, imageUrl: string): Promise<{ removedFrom?: string; alreadyRemoved: boolean }> => {
+    try {
+      const { data } = await apiClient.delete(`/admin/organizations/${organizationId}/approval-photos`, { data: { imageUrl } })
+      const result = (data?.data ?? {}) as { removedFrom?: string; alreadyRemoved?: boolean }
+      return { removedFrom: result.removedFrom, alreadyRemoved: result.alreadyRemoved === true }
+    } catch (err) {
+      if (httpStatus(err) === 404 && serverCode(err) === 'photo_not_found') return { alreadyRemoved: true }
+      throw err
+    }
   },
 
   rejectOrganization: async (organizationId: string, reason: string): Promise<ApiResponse<Organization>> => {
