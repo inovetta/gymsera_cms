@@ -23,6 +23,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { adminApi, AdminOrganizationSubscription } from '@/lib/api/admin'
 import { formatDate, getInitials } from '@/lib/utils'
 import { useToast } from '@/hooks/use-toast'
+import { useAdminReviewLive } from '@/hooks/use-admin-review-live'
 import { BusinessesTab } from '@/components/features/admin-organization/businesses-tab'
 import { FirstBusinessApproval } from '@/components/features/admin-organization/first-business-approval'
 import { ProvisioningStatus } from '@/components/features/provisioning-status'
@@ -80,6 +81,15 @@ export default function OrganizationDetailPage() {
     queryKey: ['admin-organization-subscriptions', organizationId],
     queryFn: () => adminApi.getSubscriptions(organizationId),
   })
+
+  // Business, documents and photos follow the host's uploads, submissions and status changes
+  // without a refresh (NEW-334). Only the queries on screen refetch.
+  useAdminReviewLive([
+    ['organization', organizationId],
+    ['admin-organization-kyc-docs', organizationId],
+    ['admin-business'],
+    ['admin-business-documents'],
+  ], { organizationId })
 
   const organization = data?.data?.organization
 

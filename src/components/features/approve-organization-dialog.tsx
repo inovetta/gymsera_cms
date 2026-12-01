@@ -8,6 +8,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { adminApi } from '@/lib/api/admin'
 import { describeRequestError, serverCode } from '@/lib/api/request-errors'
+import { uniqueApprovalPhotos } from '@/lib/admin/approval-photos'
 import type { ApprovalPhoto, Organization } from '@/types'
 
 const KIND_LABEL: Record<ApprovalPhoto['kind'], string> = { logo: 'Logo', cover: 'Cover', gallery: 'Photo' }
@@ -45,13 +46,16 @@ interface Props {
 export function ApproveOrganizationDialog({ open, onOpenChange, organization, organizationId, loading, error, onApprove }: Props) {
   const queryClient = useQueryClient()
   const [checked, setChecked] = useState(false)
-  const photos = organization.approvalPhotos ?? []
+  // NEW-335: each picture once (the server lists the cover once, contract v2 A4 K2).
+  const photos = uniqueApprovalPhotos(organization.approvalPhotos ?? [])
   const photoKey = photos.map((p) => p.url).join('|')
 
   // A changed set of photos needs a new look.
   useEffect(() => setChecked(false), [open, photoKey])
 
   const removeMutation = useMutation({
+    // ONE call: the server clears the photo from every field (cover, gallery, logo). "Already
+    // removed" (someone else, or a second click) is a success, not an error.
     mutationFn: (url: string) => adminApi.removeApprovalPhoto(organizationId, url),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['organization', organizationId] }),
   })
@@ -77,9 +81,9 @@ export function ApproveOrganizationDialog({ open, onOpenChange, organization, or
             {photos.map((p, i) => (
               <li key={p.url} className="overflow-hidden rounded-md border">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={p.url} alt={`${KIND_LABEL[p.kind]} ${i + 1}`} className="h-32 w-full object-cover" />
+                <img src={p.url} alt={`${p.kinds.map((k) => KIND_LABEL[k]).join(' and ')} ${i + 1}`} className="h-32 w-full object-cover" />
                 <div className="flex items-center justify-between gap-2 px-2 py-1.5 text-xs">
-                  <span className="text-muted-foreground">{KIND_LABEL[p.kind]}</span>
+                  <span className="text-muted-foreground">{p.kinds.map((k) => KIND_LABEL[k]).join(' · ')}</span>
                   <Button
                     type="button"
                     variant="ghost"

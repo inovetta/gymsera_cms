@@ -13,6 +13,9 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { adminApi, type ReviewQueueItem, type ReviewQueueKind } from '@/lib/api/admin'
 import { formatDate } from '@/lib/utils'
 import { reviewQueueHref } from '@/lib/admin/review-queue'
+import { useAdminReviewLive } from '@/hooks/use-admin-review-live'
+
+const LIVE_KEYS = [['review-queue']]
 
 const PAGE_SIZE = 20
 
@@ -33,6 +36,8 @@ export default function ReviewQueuePage() {
     queryKey: ['review-queue', kind, page],
     queryFn: () => adminApi.getReviewQueue({ page, limit: PAGE_SIZE, kind: kind === 'all' ? undefined : kind }),
   })
+  // A host's upload, submission or status change shows here without a refresh (NEW-334).
+  useAdminReviewLive(LIVE_KEYS)
 
   const columns: Column<QueueRow>[] = [
     {

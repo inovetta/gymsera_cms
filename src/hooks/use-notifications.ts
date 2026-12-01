@@ -4,6 +4,7 @@ import { useEffect } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { notificationsApi, Notification } from '@/lib/api/notifications'
 import { connectRealtime } from '@/lib/realtime/client'
+import { publishAdminReviewChange } from '@/lib/realtime/admin-review-bus'
 import { useAuthStore } from '@/stores/auth.store'
 
 export const NOTIFICATIONS_UNREAD_KEY = ['notifications', 'unread'] as const
@@ -22,8 +23,9 @@ export function useNotificationsRealtime() {
 
   useEffect(() => {
     if (!isAuthenticated) return
-    const handle = connectRealtime(() => {
-      queryClient.invalidateQueries({ queryKey: ['notifications'] })
+    const handle = connectRealtime({
+      onNotification: () => queryClient.invalidateQueries({ queryKey: ['notifications'] }),
+      onReviewChange: publishAdminReviewChange,
     })
     return () => handle?.disconnect()
   }, [isAuthenticated, queryClient])

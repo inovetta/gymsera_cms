@@ -1,5 +1,6 @@
 import { io, Socket } from 'socket.io-client'
 import { apiUrl } from '../api-url'
+import { parseReviewQueueUpdate, type ReviewQueueUpdate } from './admin-review-bus'
 
 /**
  * One realtime connection for the CMS (spec §9.2). The server computes the rooms from the
@@ -13,11 +14,24 @@ const API_ORIGIN = apiUrl()
 /** Events the server emits to `user:{id}` when it writes a notification (notifications.service.js). */
 export const NOTIFICATION_EVENTS = ['new_notification', 'notification'] as const
 
+/**
+ * The server's event for administrators (contract v2 A4 K4, NEW-334): a socket signed in as a platform
+ * administrator is in the room `platform_admins`, which receives `review_queue_updated` when a host
+ * submits or uploads a document and when an admin decides. The payload has ids only.
+ */
+export const ADMIN_REVIEW_EVENTS = ['review_queue_updated'] as const
+
+export interface RealtimeHandlers {
+  onNotification: () => void
+  /** Something an admin reviews changed: the K4 payload, or `null` for "refetch everything". */
+  onReviewChange: (update: ReviewQueueUpdate | null) => void
+}
+
 export interface RealtimeHandle {
   disconnect: () => void
 }
 
-export function connectRealtime(onNotification: () => void): RealtimeHandle | null {
+export function connectRealtime({ onNotification, onReviewChange }: RealtimeHandlers): RealtimeHandle | null {
   if (typeof window === 'undefined') return null
   let socket: Socket
   try {
@@ -33,15 +47,23 @@ export function connectRealtime(onNotification: () => void): RealtimeHandle | nu
     return null
   }
 
+  const onReview = (payload: unknown) => onReviewChange(parseReviewQueueUpdate(payload))
+  // After a drop, pushes may have been missed: the bell and every review page ask again.
+  const onReconnect = () => {
+    onNotification()
+    onReviewChange(null)
+  }
+
   for (const event of NOTIFICATION_EVENTS) socket.on(event, onNotification)
-  // After a drop the push channel may have missed events: ask the server again.
-  socket.io.on('reconnect', onNotification)
-  // A refused handshake (expired token) is not fatal: the 60 s poll keeps the bell honest.
+  for (const event of ADMIN_REVIEW_EVENTS) socket.on(event, onReview)
+  socket.io.on('reconnect', onReconnect)
+  // A refused handshake (expired token) is not fatal: the polls keep the pages honest.
   socket.on('connect_error', () => undefined)
 
   return {
     disconnect: () => {
       for (const event of NOTIFICATION_EVENTS) socket.off(event, onNotification)
+      for (const event of ADMIN_REVIEW_EVENTS) socket.off(event, onReview)
       socket.disconnect()
     },
   }
