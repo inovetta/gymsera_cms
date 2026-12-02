@@ -10,7 +10,7 @@ import { meApi, MyContext } from '@/lib/api/me'
 import { organizationsApi } from '@/lib/api/organizations'
 import { apiError, ok } from '../fixtures/team'
 import { orgAdminContext, ownerContext } from '../fixtures/context'
-import { committee } from '../fixtures/committee'
+import { committee, unpaidCommittee } from '../fixtures/committee'
 
 const push = vi.fn()
 vi.mock('next/navigation', () => ({ useParams: () => ({ id: 'com-1' }), useRouter: () => ({ push, replace: vi.fn() }) }))
@@ -72,11 +72,12 @@ describe('NEW-451: the schedule and the summary', () => {
   it('shows the server summary in Rs and one row per round with its status', async () => {
     show()
     const summary = await screen.findByTestId('committee-summary')
-    expect(summary).toHaveTextContent(/Paid so far.*Rs\s?14,000\.50/)
-    expect(summary).toHaveTextContent(/Still to pay.*Rs\s?35,999\.50/)
+    expect(summary).toHaveTextContent(/Paid so far.*Rs\s?17,000\.50/)
+    expect(summary).toHaveTextContent(/Still to pay.*Rs\s?32,999\.50/)
+    expect(summary).toHaveTextContent(/Payout received.*Not yet/)
     expect(summary).toHaveTextContent(/Expected Rs\s?50,000 in round 3/)
     expect(summary).toHaveTextContent(/more paid than received/)
-    expect(summary).toHaveTextContent(/on 4 Nov 2026.*1 round overdue/)
+    expect(summary).toHaveTextContent(/on 3 Nov 2026.*1 round overdue \(Rs\s?5,999\.50\)/)
 
     expect(row(1)).toHaveTextContent('Paid')
     expect(row(2)).toHaveTextContent('Overdue')
@@ -85,16 +86,18 @@ describe('NEW-451: the schedule and the summary', () => {
     expect(row(3)).toHaveTextContent('Your payout')
     expect(row(4)).toHaveTextContent('Not due yet')
     expect(row(5)).toHaveTextContent('Partly paid')
-    // A fully paid round has nothing to record.
-    expect(within(row(1)).queryByRole('button')).not.toBeInTheDocument()
+    // A fully paid round has nothing to record (its payment can still be edited or removed).
+    expect(within(row(1)).queryByRole('button', { name: /record payment/i })).not.toBeInTheDocument()
     expect(screen.getByText('1 of 5 rounds paid')).toBeInTheDocument()
   })
 
-  it('round status: due today is not overdue, and "today" is the committee\'s day', () => {
+  it('round status: paid and overdue are the server\'s; "due soon" is today or tomorrow', () => {
     const due = { ...committee.rounds[2], dueDate: '2026-12-02' }
     expect(roundState(due, '2026-12-02')).toBe('DUE_SOON')
-    expect(roundState(due, '2026-12-03')).toBe('OVERDUE')
-    expect(roundState({ ...due, dueDate: '2026-12-06' }, '2026-12-02')).toBe('UPCOMING')
+    expect(roundState({ ...due, dueDate: '2026-12-03' }, '2026-12-02')).toBe('DUE_SOON')
+    expect(roundState({ ...due, dueDate: '2026-12-04' }, '2026-12-02')).toBe('UPCOMING')
+    expect(roundState({ ...due, isOverdue: true }, '2026-12-02')).toBe('OVERDUE')
+    expect(roundState({ ...due, status: 'paid' }, '2026-12-02')).toBe('PAID')
     // 20:00 UTC is already the next day in Karachi.
     expect(todayIn('Asia/Karachi', new Date('2026-12-02T20:00:00Z'))).toBe('2026-12-03')
     expect(formatDay('2026-12-04')).toBe('4 Dec 2026')
@@ -131,8 +134,7 @@ describe('NEW-451: record a payment', () => {
     type(/note/i, 'cash')
     fireEvent.click(dialogButton(/^record payment$/i))
     await waitFor(() => expect(pay).toHaveBeenCalled())
-    expect(pay.mock.calls[0].slice(0, 3)).toEqual(['com-1', 2, { amount: 1000, paidDate: '2026-12-02', note: 'cash' }])
-    expect(pay.mock.calls[0][3]).toEqual(expect.any(String))
+    expect(pay.mock.calls[0]).toEqual(['com-1', 'r-2', { amount: '1000.00', paidDate: '2026-12-02', note: 'cash' }])
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     expect(get).toHaveBeenCalledTimes(2)
   })
@@ -146,24 +148,6 @@ describe('NEW-451: record a payment', () => {
     expect(screen.getByText('The date cannot be in the future')).toBeInTheDocument()
     expect(pay).not.toHaveBeenCalled()
   })
-
-  it('a retry of the same payment keeps its key; a changed amount gets a new one', async () => {
-    pay.mockRejectedValue(apiError(500, 'Server error'))
-    await openFor(3)
-    const send = async (times: number) => {
-      fireEvent.click(dialogButton(/^record payment$/i))
-      await waitFor(() => expect(pay).toHaveBeenCalledTimes(times))
-      await waitFor(() => expect(dialogButton(/^record payment$/i)).toBeEnabled())
-    }
-    await send(1)
-    expect(screen.getByText('Server error')).toBeInTheDocument()
-    await send(2)
-    type(/amount paid/i, '500')
-    await send(3)
-    const keys = pay.mock.calls.map((c: unknown[]) => c[3])
-    expect(keys[1]).toBe(keys[0])
-    expect(keys[2]).not.toBe(keys[0])
-  })
 })
 
 describe('NEW-451: the payout, edit and archive', () => {
@@ -175,11 +159,16 @@ describe('NEW-451: the payout, edit and archive', () => {
     type(/amount received/i, '48000')
     type(/date received/i, '2026-12-01')
     fireEvent.click(dialogButton(/save payout/i))
-    await waitFor(() => expect(payout).toHaveBeenCalledWith('com-1', { amount: 48000, receivedDate: '2026-12-01' }))
+    await waitFor(() => expect(payout).toHaveBeenCalledWith('com-1', { amount: '48000.00', receivedDate: '2026-12-01' }))
   })
 
   it('shows a recorded payout and lets it be changed', async () => {
-    show({ ...committee, payoutReceivedDate: '2026-11-30', payoutReceivedAmount: 48000 })
+    show({
+      ...committee,
+      payoutReceivedDate: '2026-11-30',
+      payoutReceivedAmount: '48000.00',
+      summary: { ...committee.summary, payoutReceived: '48000.00', payoutReceivedDate: '2026-11-30' },
+    })
     expect(await screen.findByText('On 30 Nov 2026')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /change payout/i }))
     await screen.findByRole('dialog')
@@ -192,21 +181,21 @@ describe('NEW-451: the payout, edit and archive', () => {
     fireEvent.click(await screen.findByRole('button', { name: /^edit$/i }))
     await screen.findByRole('dialog')
     type(/^name/i, 'Street committee')
-    type(/status/i, 'COMPLETED')
+    type(/status/i, 'completed')
     fireEvent.click(dialogButton(/save changes/i))
-    await waitFor(() => expect(update).toHaveBeenCalledWith('com-1', { name: 'Street committee', status: 'COMPLETED' }))
+    await waitFor(() => expect(update).toHaveBeenCalledWith('com-1', { name: 'Street committee', status: 'completed' }))
   })
 
   it("shows the server's refusal of an edit", async () => {
     update.mockRejectedValue(apiError(409, 'Payments are already recorded; the schedule cannot change'))
-    show()
+    show(unpaidCommittee)
     fireEvent.click(await screen.findByRole('button', { name: /^edit$/i }))
     await screen.findByRole('dialog')
     type(/participants/i, '6')
     fireEvent.click(dialogButton(/save changes/i))
     expect(await screen.findByText('Payments are already recorded; the schedule cannot change')).toBeInTheDocument()
     // The saved expected payout was amount x participants, so it follows the new count.
-    expect(update).toHaveBeenCalledWith('com-1', { participants: 6, expectedPayoutAmount: 60000 })
+    expect(update).toHaveBeenCalledWith('com-1', { participants: 6, expectedPayoutAmount: '60000.00' })
   })
 
   it('archives after a confirmation, and offers no delete', async () => {
@@ -222,9 +211,9 @@ describe('NEW-451: the payout, edit and archive', () => {
   })
 
   it('an archived committee is read-only', async () => {
-    show({ ...committee, status: 'ARCHIVED' })
+    show({ ...committee, status: 'archived' })
     await screen.findByTestId('committee-summary')
-    expect(screen.queryByRole('button', { name: /record|edit|archive/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /record|edit|archive|remove/i })).not.toBeInTheDocument()
     expect(screen.getByText('Archived')).toBeInTheDocument()
   })
 

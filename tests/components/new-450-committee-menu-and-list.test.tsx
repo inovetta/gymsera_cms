@@ -51,7 +51,7 @@ beforeEach(() => {
   push.mockClear()
   vi.spyOn(organizationsApi, 'getMine').mockRejectedValue(apiError(403, 'Forbidden'))
   vi.spyOn(approvalsApi, 'list').mockResolvedValue(ok([]) as never)
-  list = vi.spyOn(committeesApi, 'list').mockResolvedValue(ok({ committees: [committee, archivedCommittee] }) as never)
+  list = vi.spyOn(committeesApi, 'list').mockResolvedValue(ok({ committees: [committee] }) as never)
   create = vi.spyOn(committeesApi, 'create').mockResolvedValue(ok({ committee }) as never)
 })
 afterEach(() => vi.restoreAllMocks())
@@ -113,13 +113,14 @@ describe('NEW-450: the committee list', () => {
     show(<MyCommitteePage />, ownerContext)
     const card = await screen.findByTestId('committee-com-1')
     expect(card).toHaveTextContent('1 of 5 rounds paid')
-    expect(card).toHaveTextContent(/Rs\s?5,999\.50 on 4 Nov 2026/)
-    expect(card).toHaveTextContent(/Rs\s?14,000\.50 more paid than received/)
+    expect(card).toHaveTextContent(/Rs\s?5,999\.50 on 3 Nov 2026/)
+    expect(card).toHaveTextContent(/Rs\s?17,000\.50 more paid than received/)
     expect(card).toHaveTextContent('1 overdue')
     expect(within(card).getByRole('link', { name: 'Market committee' })).toHaveAttribute('href', '/gym/committee/com-1')
     expect(screen.queryByText('Old committee')).not.toBeInTheDocument()
     expect(list).toHaveBeenLastCalledWith(false)
 
+    list.mockResolvedValue(ok({ committees: [committee, archivedCommittee] }) as never)
     fireEvent.click(screen.getByLabelText(/show archived/i))
     expect(await screen.findByText('Old committee')).toBeInTheDocument()
     expect(list).toHaveBeenLastCalledWith(true)
@@ -170,13 +171,13 @@ describe('NEW-450: adding a committee', () => {
     await waitFor(() => expect(create).toHaveBeenCalled())
     expect(create.mock.calls[0][0]).toEqual({
       name: 'Market committee',
-      amountPerRound: 2500.5,
+      roundAmount: '2500.50',
       participants: 10,
-      frequency: 'MONTHLY',
+      frequency: 'monthly',
       startDate: '2026-12-15',
       dueDay: 15,
       payoutTurn: 4,
-      expectedPayoutAmount: 25005,
+      expectedPayoutAmount: '25005.00',
       notes: '',
     })
     await waitFor(() => expect(push).toHaveBeenCalledWith('/gym/committee/com-1'))
@@ -193,11 +194,11 @@ describe('NEW-450: adding a committee', () => {
   it('weekly asks for a weekday, filled from the start date (Monday = 1)', async () => {
     await openForm()
     fill()
-    type(/how often/i, 'WEEKLY')
+    type(/how often/i, 'weekly')
     expect(valueOf(/due every/i)).toBe('2') // 2026-12-15 is a Tuesday
     submit()
     await waitFor(() => expect(create).toHaveBeenCalled())
-    expect(create.mock.calls[0][0]).toMatchObject({ frequency: 'WEEKLY', dueDay: 2 })
+    expect(create.mock.calls[0][0]).toMatchObject({ frequency: 'weekly', dueDay: 2 })
   })
 
   it('refuses missing and impossible values without calling the server', async () => {
@@ -226,13 +227,12 @@ describe('NEW-450: adding a committee', () => {
 })
 
 describe('NEW-450: the API client', () => {
-  it('uses the committee routes, soft delete for archive and an Idempotency-Key on a payment', async () => {
+  it('uses the A11 routes under /host/committees', async () => {
     vi.restoreAllMocks()
     const answer = { data: ok({}) } as never
     const get = vi.spyOn(apiClient, 'get').mockResolvedValue(answer)
     const post = vi.spyOn(apiClient, 'post').mockResolvedValue(answer)
     const patch = vi.spyOn(apiClient, 'patch').mockResolvedValue(answer)
-    const put = vi.spyOn(apiClient, 'put').mockResolvedValue(answer)
     const del = vi.spyOn(apiClient, 'delete').mockResolvedValue(answer)
 
     await committeesApi.list()
@@ -241,20 +241,25 @@ describe('NEW-450: the API client', () => {
     await committeesApi.create({} as never)
     await committeesApi.update('com-1', { name: 'x' })
     await committeesApi.archive('com-1')
-    await committeesApi.recordPayment('com-1', 2, { amount: 1, paidDate: '2026-12-02' }, 'key-1')
-    await committeesApi.recordPayout('com-1', { amount: 1, receivedDate: '2026-12-02' })
+    await committeesApi.recordPayment('com-1', 'r-2', { amount: '1.00', paidDate: '2026-12-02' })
+    await committeesApi.updatePayment('com-1', 'p-2', { amount: '2.00' })
+    await committeesApi.removePayment('com-1', 'p-2')
+    await committeesApi.recordPayout('com-1', { amount: '1.00', receivedDate: '2026-12-02' })
 
     expect(get.mock.calls).toEqual([
-      ['/committees', undefined],
-      ['/committees', { params: { includeArchived: true } }],
-      ['/committees/com-1'],
+      ['/host/committees', undefined],
+      ['/host/committees', { params: { status: 'all' } }],
+      ['/host/committees/com-1'],
     ])
     expect(post.mock.calls).toEqual([
-      ['/committees', {}],
-      ['/committees/com-1/rounds/2/payments', { amount: 1, paidDate: '2026-12-02' }, { headers: { 'Idempotency-Key': 'key-1' } }],
+      ['/host/committees', {}],
+      ['/host/committees/com-1/rounds/r-2/payments', { amount: '1.00', paidDate: '2026-12-02' }],
+      ['/host/committees/com-1/payout', { amount: '1.00', receivedDate: '2026-12-02' }],
     ])
-    expect(patch).toHaveBeenCalledWith('/committees/com-1', { name: 'x' })
-    expect(del).toHaveBeenCalledWith('/committees/com-1')
-    expect(put).toHaveBeenCalledWith('/committees/com-1/payout', { amount: 1, receivedDate: '2026-12-02' })
+    expect(patch.mock.calls).toEqual([
+      ['/host/committees/com-1', { name: 'x' }],
+      ['/host/committees/com-1/payments/p-2', { amount: '2.00' }],
+    ])
+    expect(del.mock.calls).toEqual([['/host/committees/com-1'], ['/host/committees/com-1/payments/p-2']])
   })
 })

@@ -10,14 +10,14 @@ import { PageHeader } from '@/components/features/page-header'
 import { EmptyState } from '@/components/features/empty-state'
 import { ErrorState } from '@/components/features/error-state'
 import { NoAccess } from '@/components/features/no-access'
-import { CommitteeFormDialog } from '@/components/features/committee/committee-form-dialog'
+import { COMMITTEE_FORM_FIELDS, CommitteeFormDialog } from '@/components/features/committee/committee-form-dialog'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Progress } from '@/components/ui/progress'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Committee, CommitteeInput, committeesApi } from '@/lib/api/committees'
-import { describeRequestError } from '@/lib/api/request-errors'
+import { committeeError } from '@/lib/committee/errors'
 import { frequencyLabel, money, netText, nextDueText, progressPercent } from '@/lib/committee/view'
 import { useCommitteeAccess } from '@/hooks/use-committee-access'
 import { useToast } from '@/hooks/use-toast'
@@ -35,15 +35,15 @@ function CommitteeCard({ committee }: { committee: Committee }) {
               {committee.name}
             </Link>
             <p className="text-sm text-muted-foreground">
-              {money(committee, committee.amountPerRound)} · {frequencyLabel(committee.frequency)}
+              {money(committee, committee.roundAmount)} · {frequencyLabel(committee.frequency)}
             </p>
           </div>
           <div className="flex shrink-0 gap-1">
-            {summary.overdueRounds > 0 && committee.status === 'ACTIVE' && (
-              <Badge variant="destructive">{summary.overdueRounds} overdue</Badge>
+            {summary.overdueRoundsCount > 0 && committee.status === 'active' && (
+              <Badge variant="destructive">{summary.overdueRoundsCount} overdue</Badge>
             )}
-            {committee.status !== 'ACTIVE' && (
-              <Badge variant="secondary">{committee.status === 'COMPLETED' ? 'Completed' : 'Archived'}</Badge>
+            {committee.status !== 'active' && (
+              <Badge variant="secondary">{committee.status === 'completed' ? 'Completed' : 'Archived'}</Badge>
             )}
           </div>
         </div>
@@ -56,7 +56,7 @@ function CommitteeCard({ committee }: { committee: Committee }) {
         <dl className="space-y-1 text-sm">
           <div className="flex justify-between gap-3">
             <dt className="text-muted-foreground">Next due</dt>
-            <dd className="text-right font-medium">{committee.status === 'ARCHIVED' ? '—' : nextDueText(committee)}</dd>
+            <dd className="text-right font-medium">{committee.status === 'archived' ? '—' : nextDueText(committee)}</dd>
           </div>
           <div className="flex justify-between gap-3">
             <dt className="text-muted-foreground">Net position</dt>
@@ -98,8 +98,7 @@ export default function MyCommitteePage() {
     setFormOpen(true)
   }
 
-  const all = query.data?.data?.committees ?? []
-  const committees = showArchived ? all : all.filter((c) => c.status !== 'ARCHIVED')
+  const committees = query.data?.data?.committees ?? []
   const addButton = (
     <Button onClick={openForm}>
       <Plus className="mr-2 h-4 w-4" />
@@ -139,7 +138,7 @@ export default function MyCommitteePage() {
               open={formOpen}
               onOpenChange={setFormOpen}
               saving={create.isPending}
-              error={create.error ? describeRequestError(create.error, 'The committee could not be added.') : null}
+              error={committeeError(create.error, 'The committee could not be added.', COMMITTEE_FORM_FIELDS)}
               onCreate={(body) => create.mutate(body)}
             />
           </>

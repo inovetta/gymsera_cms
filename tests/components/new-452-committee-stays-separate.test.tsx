@@ -33,6 +33,7 @@ describe('NEW-452: committee money never reaches the gym pages', () => {
     'components/layout/sidebar.tsx',
     'hooks/use-committee-access.ts',
     'lib/api/committees.ts',
+    'lib/committee/errors.ts',
     'lib/committee/view.ts',
     'lib/notifications/links.ts',
   ]
@@ -69,7 +70,7 @@ describe('NEW-452: committee.manage in Team & access comes from the server list'
             module: 'committee',
             label: 'My Committee',
             permissions: [
-              { key: 'committee.manage', label: 'Track their own committee', approvable: false, dangerous: false, orgOnly: true, scopes: ['ALL'], note: null },
+              { key: 'committee.manage', label: 'Manage personal committees', approvable: false, dangerous: false, orgOnly: true, scopes: ['ALL'], note: null },
             ],
           },
         ],
@@ -81,7 +82,7 @@ describe('NEW-452: committee.manage in Team & access comes from the server list'
         <MemberAccessPanel assignmentId={deskMember.id} onClose={() => {}} />
       </QueryClientProvider>
     )
-    const toggle = await screen.findByRole('switch', { name: 'Track their own committee' })
+    const toggle = await screen.findByRole('switch', { name: 'Manage personal committees' })
     expect(toggle).not.toBeChecked()
     expect(toggle).toBeEnabled()
   })

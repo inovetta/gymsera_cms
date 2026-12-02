@@ -3,8 +3,8 @@ import type { Committee, CommitteeFrequency, CommitteeRound } from '@/lib/api/co
 import { formatMinor, formatMoney, toMinor } from '@/lib/money'
 import { startDateBounds } from '@/lib/subscriptions/start-date'
 
-/** A round that is not yet late but falls due within this many days is "Due soon". */
-export const DUE_SOON_DAYS = 3
+/** "Due soon" is due today or tomorrow: the two days the server sends a reminder (A11). */
+export const DUE_SOON_DAYS = 1
 
 export type RoundState = 'PAID' | 'OVERDUE' | 'PARTLY_PAID' | 'DUE_SOON' | 'UPCOMING'
 
@@ -38,18 +38,20 @@ export const weekdayOf = (day: string): number => {
   return date ? ((date.getDay() + 6) % 7) + 1 : 1
 }
 
-/** What is still owed on a round, in minor units (never below zero). */
-export const roundRemainingMinor = (round: CommitteeRound): number =>
-  Math.max(0, (toMinor(round.amountDue) ?? 0) - (toMinor(round.amountPaid) ?? 0))
+/** What is still owed on a round, in minor units. */
+export const roundRemainingMinor = (round: CommitteeRound): number => Math.max(0, toMinor(round.amountRemaining) ?? 0)
 
+/** Paid and overdue are the server's answer; only "due soon" is worked out here. */
 export function roundState(round: CommitteeRound, today: string): RoundState {
-  if (roundRemainingMinor(round) === 0) return 'PAID'
-  const due = round.dueDate.slice(0, 10)
-  if (due < today) return 'OVERDUE'
-  if ((toMinor(round.amountPaid) ?? 0) > 0) return 'PARTLY_PAID'
-  const days = Math.round((Date.parse(due) - Date.parse(today)) / 86_400_000)
-  return days <= DUE_SOON_DAYS ? 'DUE_SOON' : 'UPCOMING'
+  if (round.status === 'paid') return 'PAID'
+  if (round.isOverdue) return 'OVERDUE'
+  if (round.status === 'partial') return 'PARTLY_PAID'
+  const days = Math.round((Date.parse(round.dueDate) - Date.parse(today)) / 86_400_000)
+  return days >= 0 && days <= DUE_SOON_DAYS ? 'DUE_SOON' : 'UPCOMING'
 }
+
+/** "Rs" for rupees, else the currency's code. */
+export const currencyLabel = (currency?: string) => (!currency || currency === 'PKR' ? 'Rs' : currency)
 
 export const money = (committee: Pick<Committee, 'currency'>, value: number | string | null | undefined) =>
   formatMoney(value, committee.currency || 'PKR')
@@ -72,4 +74,4 @@ export const progressPercent = (committee: Committee): number => {
   return totalRounds > 0 ? Math.round((paidRounds / totalRounds) * 100) : 0
 }
 
-export const frequencyLabel = (frequency: CommitteeFrequency) => (frequency === 'WEEKLY' ? 'Weekly' : 'Monthly')
+export const frequencyLabel = (frequency: CommitteeFrequency) => (frequency === 'weekly' ? 'Weekly' : 'Monthly')
