@@ -5,7 +5,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { ChargeBreakdown } from '@/components/features/payments/charge-breakdown'
-import { StartDateField } from '@/components/features/payments/start-date-field'
+import { StartDateField, useBranchTimezone } from '@/components/features/payments/start-date-field'
 import { SET_START_DATE_PERMISSION, startDateError } from '@/lib/subscriptions/start-date'
 import { startsOnApproval } from '@/lib/subscriptions/dates'
 import { subscriptionsApi } from '@/lib/api/subscriptions'
@@ -63,6 +63,7 @@ function VerifyBody({ payment, onClose, onConfirm, loading }: VerifyPaymentDialo
     : holdsPermission(organization, WAIVE_JOINING_FEE_PERMISSION, 'branch')
   const maySetStart = !!subscription && startsOnApproval(subscription) && !!branchId &&
     holdsAtBranch(organization, branchId, SET_START_DATE_PERMISSION)
+  const timeZone = useBranchTimezone(branchId, maySetStart)
 
   return (
     <>
@@ -78,13 +79,13 @@ function VerifyBody({ payment, onClose, onConfirm, loading }: VerifyPaymentDialo
           onWaiveChange={setWaive}
         />
       )}
-      {maySetStart && <StartDateField value={startDate} onChange={setStartDate} />}
+      {maySetStart && <StartDateField timeZone={timeZone} value={startDate} onChange={setStartDate} />}
       <DialogFooter>
         <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
         <Button
           type="button"
           loading={loading}
-          disabled={!!startDateError(startDate)}
+          disabled={!!startDateError(startDate, new Date(), timeZone)}
           onClick={() => onConfirm(payment, {
             ...(waive ? { waiveJoiningFee: true as const } : {}),
             ...(startDate ? { startDate } : {}),

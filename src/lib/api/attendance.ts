@@ -27,6 +27,8 @@ export interface AttendanceReport {
 }
 
 /**
+ * Each row also carries `user` { id, fullName, email, phone, profileImageUrl } (API contract A9 N3).
+ *
  * NEW-409: the API's rows are `checkInAt` / `checkOutAt` (AttendanceLog.model.js); the CMS screens
  * read `checkInTime` / `checkOutTime`, so every time showed "—". Mapped here, in one place.
  */

@@ -39,9 +39,6 @@ import { useGymAccess } from '@/hooks/use-gym-access'
 import { ChargeBreakdown } from '@/components/features/payments/charge-breakdown'
 import { VerifyPaymentDialog, hasMembershipBreakdown } from '@/components/features/payments/verify-payment-dialog'
 import { readCharge } from '@/lib/payments/charge'
-import { ActivateSubscriptionDialog } from '@/components/features/payments/activate-subscription-dialog'
-import { activatedToast, SET_START_DATE_PERMISSION } from '@/lib/subscriptions/start-date'
-import { startsOnApproval } from '@/lib/subscriptions/dates'
 
 const recordPaymentSchema = z.object({
   method: z.enum(['CASH', 'BANK_TRANSFER', 'CARD', 'WALLET']),
@@ -58,15 +55,12 @@ export default function MemberDetailPage() {
   const { organization } = useGymAccess()
   // ZKTeco spec §10.4: the Devices tab for people who may see access devices.
   const mayViewDevices = holdsPermission(organization, 'devices.view', 'branch')
-  const maySetPhoto = holdsPermission(organization, MEMBER_PHOTO_PERMISSION, 'branch')
 
   const [suspendDialog, setSuspendDialog] = useState(false)
   const [activateDialog, setActivateDialog] = useState(false)
   const [recordPaymentOpen, setRecordPaymentOpen] = useState(false)
   const [actionSub, setActionSub] = useState<MemberSubscription | null>(null)
   const [verifyTarget, setVerifyTarget] = useState<Payment | null>(null)
-  // NEW-408: a member's request being activated with a chosen start date.
-  const [activateSub, setActivateSub] = useState<MemberSubscription | null>(null)
 
   const recordPaymentForm = useForm<RecordPaymentForm>({
     resolver: zodResolver(recordPaymentSchema),
@@ -110,12 +104,8 @@ export default function MemberDetailPage() {
   })
 
   const activateSubMutation = useMutation({
-    mutationFn: ({ id, startDate }: { id: string; startDate?: string }) => subscriptionsApi.activateSubscription(id, startDate),
-    onSuccess: (res, { startDate }) => {
-      invalidate()
-      setActivateSub(null)
-      toast(activatedToast(res?.data?.subscription, startDate))
-    },
+    mutationFn: (id: string) => subscriptionsApi.activateSubscription(id),
+    onSuccess: () => { invalidate(); toast({ title: 'Subscription activated' }) },
     onError: (err: any) => toast({ title: 'Error', description: err?.response?.data?.message ?? 'Failed', variant: 'destructive' }),
   })
 
@@ -166,6 +156,9 @@ export default function MemberDetailPage() {
   })
 
   const user = userData?.data?.user
+  // A9 N3: the photo route is per branch and needs a subscription of this member there.
+  const photoBranchId = ((subscriptionsData?.data?.subscriptions ?? []) as MemberSubscription[])
+    .find((s) => holdsAtBranch(organization, s.branchId, MEMBER_PHOTO_PERMISSION))?.branchId
 
   // NEW-407: a membership payment is approved from a dialog that shows its breakdown. A row from
   // the subscriptions list carries only part of the payment, so the missing fields are filled in.
@@ -238,10 +231,7 @@ export default function MemberDetailPage() {
                 size="sm"
                 variant="ghost"
                 className="h-7 px-2 text-xs text-primary hover:text-primary"
-                onClick={() => {
-                  if (startsOnApproval(row) && holdsAtBranch(organization, row.branchId, SET_START_DATE_PERMISSION)) setActivateSub(row)
-                  else activateSubMutation.mutate({ id: row.id })
-                }}
+                onClick={() => activateSubMutation.mutate(row.id)}
               >
                 <Zap className="h-3.5 w-3.5 mr-1" />
                 Activate
@@ -334,7 +324,7 @@ export default function MemberDetailPage() {
                     {getInitials(user.fullName)}
                   </AvatarFallback>
                 </Avatar>
-                {maySetPhoto && <MemberPhotoButton userId={userId} hasPhoto={!!user.profileImageUrl} />}
+                {photoBranchId && <MemberPhotoButton userId={userId} branchId={photoBranchId} hasPhoto={!!user.profileImageUrl} />}
               </div>
               <div className="flex-1">
                 <div className="flex flex-wrap items-center gap-3 mb-2">
@@ -471,13 +461,6 @@ export default function MemberDetailPage() {
           variant="default"
           onConfirm={() => statusMutation.mutate('ACTIVE')}
           loading={statusMutation.isPending}
-        />
-
-        <ActivateSubscriptionDialog
-          subscription={activateSub}
-          onClose={() => setActivateSub(null)}
-          loading={activateSubMutation.isPending}
-          onConfirm={(id, startDate) => activateSubMutation.mutate({ id, startDate })}
         />
 
         <VerifyPaymentDialog

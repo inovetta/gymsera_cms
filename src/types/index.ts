@@ -213,6 +213,8 @@ export interface BusinessSummary {
 }
 
 export interface Branch {
+  /** IANA name; the branch's "today". */
+  timezone?: string | null
   /** NEW-265: the branch's own area request while pending or refused (A4 reads). */
   pendingArea?: import('@/lib/api/area-requests').PendingArea | null
   id: string

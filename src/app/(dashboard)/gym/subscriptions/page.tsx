@@ -29,8 +29,8 @@ import { useGymAccess } from '@/hooks/use-gym-access'
 import { holdsAtBranch } from '@/lib/access/menu'
 import { ChargeBreakdown } from '@/components/features/payments/charge-breakdown'
 import { readCharge, WAIVE_JOINING_FEE_PERMISSION } from '@/lib/payments/charge'
-import { StartDateField } from '@/components/features/payments/start-date-field'
-import { activatedToast, SET_START_DATE_PERMISSION, startDateError } from '@/lib/subscriptions/start-date'
+import { StartDateField, useBranchTimezone } from '@/components/features/payments/start-date-field'
+import { SET_START_DATE_PERMISSION, startDateError } from '@/lib/subscriptions/start-date'
 import { useToast } from '@/hooks/use-toast'
 import { pendingPlanChange, startsOnApproval } from '@/lib/subscriptions/dates'
 import { PaymentProofView } from '@/components/features/payment-proof-view'
@@ -103,8 +103,8 @@ export default function SubscriptionsPage() {
   }
 
   const activateMutation = useMutation({
-    mutationFn: ({ id, startDate }: { id: string; startDate?: string }) => subscriptionsApi.activateSubscription(id, startDate),
-    onSuccess: (res, { startDate }) => { invalidate(); toast(activatedToast(res?.data?.subscription, startDate)) },
+    mutationFn: (id: string) => subscriptionsApi.activateSubscription(id),
+    onSuccess: () => { invalidate(); toast({ title: 'Subscription activated' }) },
     onError: (err: any) => toast({ title: 'Error', description: err?.response?.data?.message ?? 'Failed', variant: 'destructive' }),
   })
 
@@ -165,12 +165,14 @@ export default function SubscriptionsPage() {
   })
 
   const detail = detailData?.data
-  const maySetStart = !!detail && startsOnApproval(detail.subscription) &&
-    holdsAtBranch(organization, detail.subscription.branchId, SET_START_DATE_PERMISSION)
-  const startDate = maySetStart && startChoice && startChoice.id === detail?.subscription.id ? startChoice.date : ''
-  const startInvalid = !!startDateError(startDate)
   const latestPayment: Payment | null = detail?.payments?.[0] ?? null
   const invoice: Invoice | null = detail?.invoice ?? null
+  // A9 N2: only a payment approval takes a start date, and only for the member's own request.
+  const maySetStart = !!detail && latestPayment?.status === 'PENDING' && startsOnApproval(detail.subscription) &&
+    holdsAtBranch(organization, detail.subscription.branchId, SET_START_DATE_PERMISSION)
+  const timeZone = useBranchTimezone(detail?.subscription.branchId, maySetStart)
+  const startDate = maySetStart && startChoice && startChoice.id === detail?.subscription.id ? startChoice.date : ''
+  const startInvalid = !!startDateError(startDate, new Date(), timeZone)
 
   const paymentBadge = (p: Payment | null | undefined) => {
     if (!p) return <Badge variant="outline" className="text-xs">No Payment</Badge>
@@ -440,7 +442,7 @@ export default function SubscriptionsPage() {
               )}
 
               {maySetStart && (
-                <StartDateField value={startDate} onChange={(date) => setStartChoice({ id: detail.subscription.id, date })} />
+                <StartDateField timeZone={timeZone} value={startDate} onChange={(date) => setStartChoice({ id: detail.subscription.id, date })} />
               )}
 
               {/* Actions */}
@@ -482,8 +484,7 @@ export default function SubscriptionsPage() {
                   <Button
                     size="sm"
                     variant="outline"
-                    disabled={startInvalid}
-                    onClick={() => activateMutation.mutate({ id: detail.subscription.id, startDate: startDate || undefined })}
+                    onClick={() => activateMutation.mutate(detail.subscription.id)}
                     loading={activateMutation.isPending}
                   >
                     <Zap className="h-4 w-4 mr-1" />
