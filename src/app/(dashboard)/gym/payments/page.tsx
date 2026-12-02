@@ -232,7 +232,7 @@ export default function PaymentsPage() {
   })
 
   const actionMutation = useMutation({
-    mutationFn: ({ id, ...payload }: { id: string; action: 'collect' | 'verify' | 'reject'; shift?: string; rejectedReason?: string; waiveJoiningFee?: boolean }) =>
+    mutationFn: ({ id, ...payload }: { id: string; action: 'collect' | 'verify' | 'reject'; shift?: string; rejectedReason?: string; waiveJoiningFee?: boolean; startDate?: string }) =>
       paymentsApi.paymentAction(id, payload),
     onSuccess: (_, vars) => {
       queryClient.invalidateQueries({ queryKey: ['payments'] })
@@ -553,9 +553,7 @@ export default function PaymentsPage() {
         payment={verifyTarget}
         onClose={() => setVerifyTarget(null)}
         loading={actionMutation.isPending}
-        onConfirm={(p, waiveJoiningFee) =>
-          actionMutation.mutate({ id: p.id, action: 'verify', ...(waiveJoiningFee ? { waiveJoiningFee: true } : {}) })
-        }
+        onConfirm={(p, choices) => actionMutation.mutate({ id: p.id, action: 'verify', ...choices })}
       />
 
       {/* Record Payment Dialog */}

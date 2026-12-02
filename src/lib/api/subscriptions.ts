@@ -43,8 +43,10 @@ export const subscriptionsApi = {
     return data
   },
 
-  activateSubscription: async (id: string): Promise<ApiResponse<{ subscription: MemberSubscription }>> => {
-    const { data } = await apiClient.post(`/subscriptions/staff/${id}/activate`)
+  /** NEW-408: `startDate` is sent only when one was chosen (subscriptions.set_start_date). */
+  activateSubscription: async (id: string, startDate?: string): Promise<ApiResponse<{ subscription: MemberSubscription }>> => {
+    const url = `/subscriptions/staff/${id}/activate`
+    const { data } = await (startDate ? apiClient.post(url, { startDate }) : apiClient.post(url))
     return data
   },
 

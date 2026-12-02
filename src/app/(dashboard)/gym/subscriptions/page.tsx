@@ -29,6 +29,8 @@ import { useGymAccess } from '@/hooks/use-gym-access'
 import { holdsAtBranch } from '@/lib/access/menu'
 import { ChargeBreakdown } from '@/components/features/payments/charge-breakdown'
 import { readCharge, WAIVE_JOINING_FEE_PERMISSION } from '@/lib/payments/charge'
+import { StartDateField } from '@/components/features/payments/start-date-field'
+import { activatedToast, SET_START_DATE_PERMISSION, startDateError } from '@/lib/subscriptions/start-date'
 import { useToast } from '@/hooks/use-toast'
 import { pendingPlanChange, startsOnApproval } from '@/lib/subscriptions/dates'
 import { PaymentProofView } from '@/components/features/payment-proof-view'
@@ -67,6 +69,8 @@ export default function SubscriptionsPage() {
   const { organization } = useGymAccess()
   // NEW-407: the payment the joining fee is waived on; another payment starts with it off.
   const [waiveForPayment, setWaiveForPayment] = useState<string | null>(null)
+  // NEW-408: the chosen start date belongs to the subscription it was typed on.
+  const [startChoice, setStartChoice] = useState<{ id: string; date: string } | null>(null)
 
   const { data, isLoading, error: listError, refetch } = useQuery({
     queryKey: ['staff-subscriptions', statusFilter, page],
@@ -99,15 +103,16 @@ export default function SubscriptionsPage() {
   }
 
   const activateMutation = useMutation({
-    mutationFn: (id: string) => subscriptionsApi.activateSubscription(id),
-    onSuccess: () => { invalidate(); toast({ title: 'Subscription activated' }) },
+    mutationFn: ({ id, startDate }: { id: string; startDate?: string }) => subscriptionsApi.activateSubscription(id, startDate),
+    onSuccess: (res, { startDate }) => { invalidate(); toast(activatedToast(res?.data?.subscription, startDate)) },
     onError: (err: any) => toast({ title: 'Error', description: err?.response?.data?.message ?? 'Failed', variant: 'destructive' }),
   })
 
   const verifyMutation = useMutation({
-    mutationFn: ({ id, action }: { id: string; action: 'verify' | 'reject' }) =>
+    mutationFn: ({ id, action, startDate }: { id: string; action: 'verify' | 'reject'; startDate?: string }) =>
       paymentsApi.verifyOrRejectPayment(id, {
         action,
+        ...(startDate ? { startDate } : {}),
         ...(action === 'verify' && waiveForPayment === id ? { waiveJoiningFee: true } : {}),
       }),
     onSuccess: (_, vars) => {
@@ -160,6 +165,10 @@ export default function SubscriptionsPage() {
   })
 
   const detail = detailData?.data
+  const maySetStart = !!detail && startsOnApproval(detail.subscription) &&
+    holdsAtBranch(organization, detail.subscription.branchId, SET_START_DATE_PERMISSION)
+  const startDate = maySetStart && startChoice && startChoice.id === detail?.subscription.id ? startChoice.date : ''
+  const startInvalid = !!startDateError(startDate)
   const latestPayment: Payment | null = detail?.payments?.[0] ?? null
   const invoice: Invoice | null = detail?.invoice ?? null
 
@@ -278,7 +287,7 @@ export default function SubscriptionsPage() {
       </div>
 
       {/* Subscription Detail Dialog */}
-      <Dialog open={detailOpen} onOpenChange={(open) => { setDetailOpen(open); if (!open) setWaiveForPayment(null) }}>
+      <Dialog open={detailOpen} onOpenChange={(open) => { setDetailOpen(open); if (!open) { setWaiveForPayment(null); setStartChoice(null) } }}>
         <DialogContent className="max-w-2xl">
           <DialogHeader>
             <DialogTitle>Subscription Detail</DialogTitle>
@@ -430,6 +439,10 @@ export default function SubscriptionsPage() {
                 />
               )}
 
+              {maySetStart && (
+                <StartDateField value={startDate} onChange={(date) => setStartChoice({ id: detail.subscription.id, date })} />
+              )}
+
               {/* Actions */}
               <div className="flex flex-wrap gap-2 pt-1">
                 {/* Pending payment: verify or reject */}
@@ -437,7 +450,8 @@ export default function SubscriptionsPage() {
                   <>
                     <Button
                       size="sm"
-                      onClick={() => verifyMutation.mutate({ id: latestPayment.id, action: 'verify' })}
+                      disabled={startInvalid}
+                      onClick={() => verifyMutation.mutate({ id: latestPayment.id, action: 'verify', startDate: startDate || undefined })}
                       loading={verifyMutation.isPending && (verifyMutation.variables as any)?.action === 'verify'}
                     >
                       <CheckCircle className="h-4 w-4 mr-1" />
@@ -468,7 +482,8 @@ export default function SubscriptionsPage() {
                   <Button
                     size="sm"
                     variant="outline"
-                    onClick={() => activateMutation.mutate(detail.subscription.id)}
+                    disabled={startInvalid}
+                    onClick={() => activateMutation.mutate({ id: detail.subscription.id, startDate: startDate || undefined })}
                     loading={activateMutation.isPending}
                   >
                     <Zap className="h-4 w-4 mr-1" />

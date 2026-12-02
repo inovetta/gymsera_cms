@@ -33,6 +33,8 @@ export interface PaymentActionPayload {
   rejectedReason?: string
   /** NEW-407: with `verify` only; needs payments.waive_joining_fee. */
   waiveJoiningFee?: boolean
+  /** NEW-408: with `verify` only; needs subscriptions.set_start_date. */
+  startDate?: string
   /** The shift a collection belongs to (PAY-06). */
   shift?: string
 }

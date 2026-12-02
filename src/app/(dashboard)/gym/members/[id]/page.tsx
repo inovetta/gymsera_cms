@@ -34,11 +34,14 @@ import { useToast } from '@/hooks/use-toast'
 import { PaymentProofView } from '@/components/features/payment-proof-view'
 import { MemberDevicesPanel } from '@/components/features/devices/member-devices-panel'
 import { MemberPhotoButton, MEMBER_PHOTO_PERMISSION } from '@/components/features/members/member-photo-button'
-import { holdsPermission } from '@/lib/access/menu'
+import { holdsAtBranch, holdsPermission } from '@/lib/access/menu'
 import { useGymAccess } from '@/hooks/use-gym-access'
 import { ChargeBreakdown } from '@/components/features/payments/charge-breakdown'
 import { VerifyPaymentDialog, hasMembershipBreakdown } from '@/components/features/payments/verify-payment-dialog'
 import { readCharge } from '@/lib/payments/charge'
+import { ActivateSubscriptionDialog } from '@/components/features/payments/activate-subscription-dialog'
+import { activatedToast, SET_START_DATE_PERMISSION } from '@/lib/subscriptions/start-date'
+import { startsOnApproval } from '@/lib/subscriptions/dates'
 
 const recordPaymentSchema = z.object({
   method: z.enum(['CASH', 'BANK_TRANSFER', 'CARD', 'WALLET']),
@@ -62,6 +65,8 @@ export default function MemberDetailPage() {
   const [recordPaymentOpen, setRecordPaymentOpen] = useState(false)
   const [actionSub, setActionSub] = useState<MemberSubscription | null>(null)
   const [verifyTarget, setVerifyTarget] = useState<Payment | null>(null)
+  // NEW-408: a member's request being activated with a chosen start date.
+  const [activateSub, setActivateSub] = useState<MemberSubscription | null>(null)
 
   const recordPaymentForm = useForm<RecordPaymentForm>({
     resolver: zodResolver(recordPaymentSchema),
@@ -105,8 +110,12 @@ export default function MemberDetailPage() {
   })
 
   const activateSubMutation = useMutation({
-    mutationFn: (id: string) => subscriptionsApi.activateSubscription(id),
-    onSuccess: () => { invalidate(); toast({ title: 'Subscription activated' }) },
+    mutationFn: ({ id, startDate }: { id: string; startDate?: string }) => subscriptionsApi.activateSubscription(id, startDate),
+    onSuccess: (res, { startDate }) => {
+      invalidate()
+      setActivateSub(null)
+      toast(activatedToast(res?.data?.subscription, startDate))
+    },
     onError: (err: any) => toast({ title: 'Error', description: err?.response?.data?.message ?? 'Failed', variant: 'destructive' }),
   })
 
@@ -117,8 +126,8 @@ export default function MemberDetailPage() {
   })
 
   const verifyPaymentMutation = useMutation({
-    mutationFn: ({ id, action, waiveJoiningFee }: { id: string; action: 'verify' | 'reject'; waiveJoiningFee?: boolean }) =>
-      paymentsApi.verifyOrRejectPayment(id, { action, ...(waiveJoiningFee ? { waiveJoiningFee: true } : {}) }),
+    mutationFn: ({ id, ...payload }: { id: string; action: 'verify' | 'reject'; waiveJoiningFee?: boolean; startDate?: string }) =>
+      paymentsApi.verifyOrRejectPayment(id, payload),
     onSuccess: (_, vars) => {
       invalidate()
       setVerifyTarget(null)
@@ -229,7 +238,10 @@ export default function MemberDetailPage() {
                 size="sm"
                 variant="ghost"
                 className="h-7 px-2 text-xs text-primary hover:text-primary"
-                onClick={() => activateSubMutation.mutate(row.id)}
+                onClick={() => {
+                  if (startsOnApproval(row) && holdsAtBranch(organization, row.branchId, SET_START_DATE_PERMISSION)) setActivateSub(row)
+                  else activateSubMutation.mutate({ id: row.id })
+                }}
               >
                 <Zap className="h-3.5 w-3.5 mr-1" />
                 Activate
@@ -461,11 +473,18 @@ export default function MemberDetailPage() {
           loading={statusMutation.isPending}
         />
 
+        <ActivateSubscriptionDialog
+          subscription={activateSub}
+          onClose={() => setActivateSub(null)}
+          loading={activateSubMutation.isPending}
+          onConfirm={(id, startDate) => activateSubMutation.mutate({ id, startDate })}
+        />
+
         <VerifyPaymentDialog
           payment={verifyTarget}
           onClose={() => setVerifyTarget(null)}
           loading={verifyPaymentMutation.isPending}
-          onConfirm={(p, waiveJoiningFee) => verifyPaymentMutation.mutate({ id: p.id, action: 'verify', waiveJoiningFee })}
+          onConfirm={(p, choices) => verifyPaymentMutation.mutate({ id: p.id, action: 'verify', ...choices })}
         />
 
         {/* Record Payment Dialog */}

@@ -5,6 +5,9 @@ import { useQuery } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { ChargeBreakdown } from '@/components/features/payments/charge-breakdown'
+import { StartDateField } from '@/components/features/payments/start-date-field'
+import { SET_START_DATE_PERMISSION, startDateError } from '@/lib/subscriptions/start-date'
+import { startsOnApproval } from '@/lib/subscriptions/dates'
 import { subscriptionsApi } from '@/lib/api/subscriptions'
 import { WAIVE_JOINING_FEE_PERMISSION } from '@/lib/payments/charge'
 import { holdsAtBranch, holdsPermission } from '@/lib/access/menu'
@@ -20,11 +23,14 @@ interface VerifyPaymentDialogProps {
   /** The payment being approved; null keeps the dialog closed. */
   payment: Payment | null
   onClose: () => void
-  onConfirm: (payment: Payment, waiveJoiningFee: boolean) => void
+  onConfirm: (payment: Payment, choices: { waiveJoiningFee?: true; startDate?: string }) => void
   loading?: boolean
 }
 
-/** NEW-407: approving a membership payment shows the breakdown and, if allowed, the waiver. */
+/**
+ * NEW-407 / NEW-408: approving a membership payment shows the breakdown and, if allowed, the
+ * joining fee waiver and (for a member's own request) the start date.
+ */
 export function VerifyPaymentDialog({ payment, onClose, onConfirm, loading }: VerifyPaymentDialogProps) {
   return (
     <Dialog open={!!payment} onOpenChange={(open) => !open && onClose()}>
@@ -45,6 +51,7 @@ export function VerifyPaymentDialog({ payment, onClose, onConfirm, loading }: Ve
 function VerifyBody({ payment, onClose, onConfirm, loading }: VerifyPaymentDialogProps & { payment: Payment }) {
   const { organization } = useGymAccess()
   const [waive, setWaive] = useState(false)
+  const [startDate, setStartDate] = useState('')
   const { data } = useQuery({
     queryKey: ['subscription-detail', payment.referenceEntityId],
     queryFn: () => subscriptionsApi.getStaffSubscription(payment.referenceEntityId!),
@@ -54,6 +61,8 @@ function VerifyBody({ payment, onClose, onConfirm, loading }: VerifyPaymentDialo
   const mayWaive = branchId
     ? holdsAtBranch(organization, branchId, WAIVE_JOINING_FEE_PERMISSION)
     : holdsPermission(organization, WAIVE_JOINING_FEE_PERMISSION, 'branch')
+  const maySetStart = !!subscription && startsOnApproval(subscription) && !!branchId &&
+    holdsAtBranch(organization, branchId, SET_START_DATE_PERMISSION)
 
   return (
     <>
@@ -69,9 +78,20 @@ function VerifyBody({ payment, onClose, onConfirm, loading }: VerifyPaymentDialo
           onWaiveChange={setWaive}
         />
       )}
+      {maySetStart && <StartDateField value={startDate} onChange={setStartDate} />}
       <DialogFooter>
         <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
-        <Button type="button" loading={loading} onClick={() => onConfirm(payment, waive)}>Approve payment</Button>
+        <Button
+          type="button"
+          loading={loading}
+          disabled={!!startDateError(startDate)}
+          onClick={() => onConfirm(payment, {
+            ...(waive ? { waiveJoiningFee: true as const } : {}),
+            ...(startDate ? { startDate } : {}),
+          })}
+        >
+          Approve payment
+        </Button>
       </DialogFooter>
     </>
   )
