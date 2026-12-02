@@ -1,5 +1,5 @@
 import apiClient from './client'
-import { ApiResponse, User } from '@/types'
+import { ApiResponse, User, UserDetail } from '@/types'
 
 export interface GetUsersParams {
   page?: number
@@ -35,7 +35,7 @@ export const usersApi = {
     return data
   },
 
-  getUser: async (id: string): Promise<ApiResponse<{ user: User }>> => {
+  getUser: async (id: string): Promise<ApiResponse<{ user: UserDetail }>> => {
     const { data } = await apiClient.get(`/users/${id}`)
     return data
   },

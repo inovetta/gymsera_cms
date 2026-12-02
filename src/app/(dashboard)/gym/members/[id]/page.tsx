@@ -321,7 +321,7 @@ export default function MemberDetailPage() {
                   )}
                   <div className="flex items-center gap-2">
                     <Calendar className="h-4 w-4" />
-                    <span>Joined {formatDate(user.createdAt)}</span>
+                    <span>Joined {formatDate(user.memberSince)}</span>
                   </div>
                 </div>
               </div>

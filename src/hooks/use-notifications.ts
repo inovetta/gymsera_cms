@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { notificationsApi, Notification } from '@/lib/api/notifications'
 import { connectRealtime } from '@/lib/realtime/client'
 import { publishAdminReviewChange } from '@/lib/realtime/admin-review-bus'
+import { businessEventQueryKeys } from '@/lib/realtime/business-events'
 import { useAuthStore } from '@/stores/auth.store'
 
 export const NOTIFICATIONS_UNREAD_KEY = ['notifications', 'unread'] as const
@@ -24,7 +25,11 @@ export function useNotificationsRealtime() {
   useEffect(() => {
     if (!isAuthenticated) return
     const handle = connectRealtime({
-      onNotification: () => queryClient.invalidateQueries({ queryKey: ['notifications'] }),
+      onNotification: (payload) => {
+        queryClient.invalidateQueries({ queryKey: ['notifications'] })
+        // NEW-403: a business event (verified, unverified, approved, …) also refreshes the business pages.
+        for (const queryKey of businessEventQueryKeys(payload)) queryClient.invalidateQueries({ queryKey })
+      },
       onReviewChange: publishAdminReviewChange,
     })
     return () => handle?.disconnect()

@@ -10,14 +10,16 @@ export interface CreatePlanPayload {
   price: number
   joiningFee: number
   securityFee: number
-  visitLimit?: number
+  /** Null or absent = unlimited; on update null removes a limit (NEW-400). */
+  visitLimit?: number | null
   freezeLimitDays: number
   isTrial: boolean
   /** Show to Travellers (NEW-112). Absent = the API's default. */
   isPublic?: boolean
 }
 
-export interface UpdatePlanPayload extends Partial<CreatePlanPayload> {
+/** PATCH /membership-plans/:id: no `branchId`, the route refuses it (NEW-400). */
+export interface UpdatePlanPayload extends Partial<Omit<CreatePlanPayload, 'branchId'>> {
   status?: string
 }
 

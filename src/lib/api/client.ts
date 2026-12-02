@@ -2,6 +2,7 @@ import axios, { AxiosInstance, AxiosRequestConfig, InternalAxiosRequestConfig } 
 import { useSelectedOrgStore } from '@/stores/selected-org.store'
 import { newRequestId } from './request-id'
 import { apiUrl } from '../api-url'
+import { validationFieldNames } from './validation-fields'
 
 const API_BASE_URL = apiUrl()
 
@@ -117,6 +118,13 @@ apiClient.interceptors.response.use(
         window.location.href = '/login'
         return Promise.reject(refreshError)
       }
+    }
+
+    // NEW-401: many pages print `data.message` as it is. The validator's generic one names no field.
+    const body = error.response?.data
+    if (body?.message === 'Validation failed') {
+      const fields = validationFieldNames(body)
+      if (fields) body.message = `Validation failed: ${fields}.`
     }
 
     return Promise.reject(error)

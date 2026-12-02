@@ -53,6 +53,9 @@ export function BusinessReviewPanel({ businessId, organizationId }: { businessId
     queryClient.invalidateQueries({ queryKey: ['admin-business', businessId] })
     queryClient.invalidateQueries({ queryKey: ['admin-business-documents', businessId] })
     queryClient.invalidateQueries({ queryKey: ['organization', organizationId] })
+    // NEW-403: Verify / revoke also changes the registration document the Overview tab lists.
+    queryClient.invalidateQueries({ queryKey: ['admin-organization-kyc-docs', organizationId] })
+    queryClient.invalidateQueries({ queryKey: ['organizations'] })
     queryClient.invalidateQueries({ queryKey: ['review-queue'] })
   }
   const fail = (title: string) => (err: unknown) => {

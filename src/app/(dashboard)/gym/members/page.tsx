@@ -198,8 +198,8 @@ export default function MembersPage() {
       key: 'verified',
       header: 'Verified',
       cell: (row) => (
-        <span className={`text-xs font-medium ${row.isVerified ? 'text-success' : 'text-muted-foreground'}`}>
-          {row.isVerified ? 'Yes' : 'No'}
+        <span data-testid="member-verified" className={`text-xs font-medium ${row.isVerified ? 'text-success' : 'text-muted-foreground'}`}>
+          {row.isVerified === undefined ? '—' : row.isVerified ? 'Yes' : 'No'}
         </span>
       ),
     },
