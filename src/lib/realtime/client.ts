@@ -22,7 +22,8 @@ export const NOTIFICATION_EVENTS = ['new_notification', 'notification'] as const
 export const ADMIN_REVIEW_EVENTS = ['review_queue_updated'] as const
 
 export interface RealtimeHandlers {
-  onNotification: () => void
+  /** `payload` is the notification as emitted; absent after a reconnect. */
+  onNotification: (payload?: unknown) => void
   /** Something an admin reviews changed: the K4 payload, or `null` for "refetch everything". */
   onReviewChange: (update: ReviewQueueUpdate | null) => void
 }
@@ -49,12 +50,13 @@ export function connectRealtime({ onNotification, onReviewChange }: RealtimeHand
 
   const onReview = (payload: unknown) => onReviewChange(parseReviewQueueUpdate(payload))
   // After a drop, pushes may have been missed: the bell and every review page ask again.
+  const onPush = (payload: unknown) => onNotification(payload)
   const onReconnect = () => {
     onNotification()
     onReviewChange(null)
   }
 
-  for (const event of NOTIFICATION_EVENTS) socket.on(event, onNotification)
+  for (const event of NOTIFICATION_EVENTS) socket.on(event, onPush)
   for (const event of ADMIN_REVIEW_EVENTS) socket.on(event, onReview)
   socket.io.on('reconnect', onReconnect)
   // A refused handshake (expired token) is not fatal: the polls keep the pages honest.
@@ -62,7 +64,7 @@ export function connectRealtime({ onNotification, onReviewChange }: RealtimeHand
 
   return {
     disconnect: () => {
-      for (const event of NOTIFICATION_EVENTS) socket.off(event, onNotification)
+      for (const event of NOTIFICATION_EVENTS) socket.off(event, onPush)
       for (const event of ADMIN_REVIEW_EVENTS) socket.off(event, onReview)
       socket.disconnect()
     },
