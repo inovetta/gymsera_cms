@@ -39,6 +39,7 @@ import {
   Webhook,
   ScanFace,
   Flag,
+  PiggyBank,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useAuth } from '@/hooks/use-auth'
@@ -109,6 +110,8 @@ const navSections: NavSection[] = [
       { title: 'Bank details', href: '/gym/bank-details', icon: Landmark, permission: 'payouts.bank.manage', scope: 'org', payouts: 'off' },
       { title: 'Trainers', href: '/gym/trainers', icon: Dumbbell, permission: 'schedule.trainer.assign', scope: 'branch' },
       { title: 'Reports', href: '/gym/reports', icon: BarChart3, permission: 'dashboard.revenue.view', scope: 'branch' },
+      // The person's own savings committee, never gym money. The owner by default (committee.manage).
+      { title: 'My Committee', href: '/gym/committee', icon: PiggyBank, permission: 'committee.manage', scope: 'org' },
     ],
   },
   {
