@@ -29,6 +29,10 @@ export function resolveNotificationPath(
   if (path === '/host/businesses' || /^\/host\/businesses\/[^/]+(\/documents)?$/.test(path)) return '/gym/businesses'
   if (path === '/host/profile') return '/gym/profile'
   if (/^\/host\/branches\/[^/]+\/staff(-requests)?$/.test(path)) return '/gym/team'
+  // My Committee reminders (sent only to the person whose committee it is).
+  if (path === '/host/committees') return '/gym/committee'
+  const committee = /^\/host\/committees\/([^/]+)$/.exec(path)
+  if (committee) return `/gym/committee/${committee[1]}`
   if (path === '/notifications') return '/notifications'
   // `/admin/organizations/<organizationId>` is filled in by the server; the id is a path segment.
   if (/^\/admin\/organizations\/[^/]+$/.test(path)) return path
