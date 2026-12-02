@@ -1,4 +1,5 @@
-import { ERROR_COPY_FALLBACK, resolveApiError } from '@/lib/api/error-copy'
+import { ERROR_COPY_FALLBACK, errorCopy, resolveApiError } from '@/lib/api/error-copy'
+import { fieldLabel, validationDetails } from '@/lib/api/validation-fields'
 
 interface ApiErrorShape {
   response?: {
@@ -8,10 +9,22 @@ interface ApiErrorShape {
   code?: string
 }
 
+/** NEW-401: "Visit Limit: Invalid value", unless the server's message already says the field. */
+function namedMessage({ field, message }: { field?: string; message?: string }): string {
+  if (!field) return message ?? ''
+  const label = fieldLabel(field)
+  if (!message) return label
+  const says = [field, label].some((name) => message.toLowerCase().includes(name.toLowerCase()))
+  return says || !label ? message : `${label}: ${message}`
+}
+
 /** The server's own sentence for a failed call, or null when it sent none. */
 export function serverMessage(error: unknown): string | null {
   const data = (error as ApiErrorShape)?.response?.data
-  const fields = data?.errors?.map((e) => e.message || e.field).filter(Boolean).join(', ')
+  const details = validationDetails(data)
+  const fields = details.length
+    ? details.map(namedMessage).filter(Boolean).join(', ')
+    : data?.errors?.map((e) => e.message || e.field).filter(Boolean).join(', ')
   return fields || data?.message || null
 }
 
@@ -61,6 +74,6 @@ export function describeRequestError(
  */
 export function plainRequestError(error: unknown, fallback: string): string {
   const code = serverCode(error)
-  if (code && ERROR_COPY_FALLBACK[code]) return ERROR_COPY_FALLBACK[code].en
+  if (code && ERROR_COPY_FALLBACK[code]) return errorCopy(code, error)
   return describeRequestError(error, fallback)
 }

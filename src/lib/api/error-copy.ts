@@ -1,6 +1,8 @@
 /**
  * Shared error copy table client resolver (spec §4.2).
  */
+import { validationFieldNames } from './validation-fields'
+
 export interface ErrorCopyEntry {
   en: string
   ur: string
@@ -275,6 +277,16 @@ export const ERROR_COPY_FALLBACK: Record<string, ErrorCopyEntry> = {
   },
 }
 
+/** The shared sentence for a code; a validation refusal also names its fields (NEW-401). */
+export function errorCopy(code: string, error: unknown, locale: 'en' | 'ur' | 'ar' = 'en'): string {
+  const entry = ERROR_COPY_FALLBACK[code]
+  const text = entry[locale] || entry.en
+  const fields = code === 'validation_error'
+    ? validationFieldNames((error as { response?: { data?: unknown } })?.response?.data)
+    : ''
+  return fields && locale === 'en' ? `${text} Fields: ${fields}.` : text
+}
+
 export function resolveApiError(error: unknown, locale: 'en' | 'ur' | 'ar' = 'en'): {
   code: string | null
   message: string
@@ -310,7 +322,7 @@ export function resolveApiError(error: unknown, locale: 'en' | 'ur' | 'ar' = 'en
     const entry = ERROR_COPY_FALLBACK[code]
     return {
       code,
-      message: entry[locale] || entry.en,
+      message: errorCopy(code, error, locale),
       action: entry.action,
       requestId,
     }
