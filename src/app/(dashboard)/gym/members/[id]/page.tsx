@@ -33,6 +33,7 @@ import { formatDate, formatCurrency, getInitials } from '@/lib/utils'
 import { useToast } from '@/hooks/use-toast'
 import { PaymentProofView } from '@/components/features/payment-proof-view'
 import { MemberDevicesPanel } from '@/components/features/devices/member-devices-panel'
+import { MemberPhotoButton, MEMBER_PHOTO_PERMISSION } from '@/components/features/members/member-photo-button'
 import { holdsPermission } from '@/lib/access/menu'
 import { useGymAccess } from '@/hooks/use-gym-access'
 
@@ -51,6 +52,7 @@ export default function MemberDetailPage() {
   const { organization } = useGymAccess()
   // ZKTeco spec §10.4: the Devices tab for people who may see access devices.
   const mayViewDevices = holdsPermission(organization, 'devices.view', 'branch')
+  const maySetPhoto = holdsPermission(organization, MEMBER_PHOTO_PERMISSION, 'branch')
 
   const [suspendDialog, setSuspendDialog] = useState(false)
   const [activateDialog, setActivateDialog] = useState(false)
@@ -296,12 +298,15 @@ export default function MemberDetailPage() {
         <Card>
           <CardContent className="p-6">
             <div className="flex flex-col sm:flex-row items-start sm:items-center gap-6">
-              <Avatar className="h-20 w-20">
-                <AvatarImage src={user.profileImageUrl} />
-                <AvatarFallback className="bg-primary/10 text-primary text-2xl font-bold">
-                  {getInitials(user.fullName)}
-                </AvatarFallback>
-              </Avatar>
+              <div className="flex flex-col items-center gap-2">
+                <Avatar className="h-20 w-20">
+                  <AvatarImage src={user.profileImageUrl ?? undefined} alt={user.fullName} />
+                  <AvatarFallback className="bg-primary/10 text-primary text-2xl font-bold">
+                    {getInitials(user.fullName)}
+                  </AvatarFallback>
+                </Avatar>
+                {maySetPhoto && <MemberPhotoButton userId={userId} hasPhoto={!!user.profileImageUrl} />}
+              </div>
               <div className="flex-1">
                 <div className="flex flex-wrap items-center gap-3 mb-2">
                   <h2 className="text-2xl font-bold">{user.fullName}</h2>
