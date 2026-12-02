@@ -244,8 +244,8 @@ export default function MemberDetailPage() {
   ]
 
   const attendanceColumns: Column<AttendanceLog>[] = [
-    { key: 'checkIn', header: 'Check In', cell: (row) => <span className="text-sm">{formatDate(row.checkInTime, 'MMM dd, yyyy HH:mm')}</span> },
-    { key: 'checkOut', header: 'Check Out', cell: (row) => <span className="text-sm">{row.checkOutTime ? formatDate(row.checkOutTime, 'MMM dd, yyyy HH:mm') : '—'}</span> },
+    { key: 'checkIn', header: 'Check In', cell: (row) => <span className="text-sm">{formatDate(row.checkInAt, 'MMM dd, yyyy HH:mm')}</span> },
+    { key: 'checkOut', header: 'Check Out', cell: (row) => <span className="text-sm">{row.checkOutAt ? formatDate(row.checkOutAt, 'MMM dd, yyyy HH:mm') : '—'}</span> },
     { key: 'branch', header: 'Branch', cell: (row) => <span className="text-sm">{row.branch?.branchName ?? '—'}</span> },
   ]
 

@@ -311,10 +311,11 @@ export interface AttendanceLog {
   userId: string
   branchId: string
   subscriptionId?: string
-  checkInTime: string
-  checkOutTime?: string
-  user?: User
-  branch?: Branch
+  /** GET /attendance (API contract A10 P5). `checkOutAt` is null while the member is inside. */
+  checkInAt: string
+  checkOutAt?: string | null
+  user?: User | null
+  branch?: Pick<Branch, 'id' | 'branchName'> | null
 }
 
 export interface Payment {

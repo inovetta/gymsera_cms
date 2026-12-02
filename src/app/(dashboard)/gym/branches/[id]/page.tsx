@@ -213,8 +213,8 @@ export default function BranchDetailPage() {
         </div>
       ),
     },
-    { key: 'checkIn', header: 'Check In', cell: (row) => <span className="text-sm">{formatDate(row.checkInTime, 'MMM dd, HH:mm')}</span> },
-    { key: 'checkOut', header: 'Check Out', cell: (row) => <span className="text-sm">{row.checkOutTime ? formatDate(row.checkOutTime, 'MMM dd, HH:mm') : '—'}</span> },
+    { key: 'checkIn', header: 'Check In', cell: (row) => <span className="text-sm">{formatDate(row.checkInAt, 'MMM dd, HH:mm')}</span> },
+    { key: 'checkOut', header: 'Check Out', cell: (row) => <span className="text-sm">{row.checkOutAt ? formatDate(row.checkOutAt, 'MMM dd, HH:mm') : '—'}</span> },
   ]
 
   const paymentColumns: Column<Payment>[] = [

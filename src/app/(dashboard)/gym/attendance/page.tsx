@@ -154,14 +154,14 @@ export default function AttendancePage() {
     {
       key: 'checkIn',
       header: 'Check In',
-      cell: (row) => <span className="text-sm font-medium">{formatDate(row.checkInTime, 'HH:mm')}</span>,
+      cell: (row) => <span className="text-sm font-medium">{formatDate(row.checkInAt, 'HH:mm')}</span>,
     },
     {
       key: 'checkOut',
       header: 'Check Out',
       cell: (row) => (
-        <span className={`text-sm ${row.checkOutTime ? '' : 'text-muted-foreground'}`}>
-          {row.checkOutTime ? formatDate(row.checkOutTime, 'HH:mm') : 'Still in'}
+        <span className={`text-sm ${row.checkOutAt ? '' : 'text-muted-foreground'}`}>
+          {row.checkOutAt ? formatDate(row.checkOutAt, 'HH:mm') : 'Still in'}
         </span>
       ),
     },
@@ -203,7 +203,7 @@ export default function AttendancePage() {
           />
           <StatsCard
             title="Currently In Gym"
-            value={todayData?.data?.logs?.filter(l => !l.checkOutTime)?.length ?? 0}
+            value={todayData?.data?.logs?.filter(l => !l.checkOutAt)?.length ?? 0}
             icon={UserCheck}
             iconColor="text-purple-500"
             iconBg="bg-purple-500/10"
