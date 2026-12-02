@@ -26,6 +26,7 @@ import { MemberSubscription, Payment, Invoice } from '@/types'
 import { formatDate, formatCurrency, getInitials } from '@/lib/utils'
 import { useDebounce } from '@/hooks/use-debounce'
 import { useGymAccess } from '@/hooks/use-gym-access'
+import { activateErrorMessage, ACTIVATE_WITHOUT_PAYMENT_PERMISSION } from '@/lib/subscriptions/activate'
 import { holdsAtBranch } from '@/lib/access/menu'
 import { ChargeBreakdown } from '@/components/features/payments/charge-breakdown'
 import { readCharge, WAIVE_JOINING_FEE_PERMISSION } from '@/lib/payments/charge'
@@ -105,7 +106,7 @@ export default function SubscriptionsPage() {
   const activateMutation = useMutation({
     mutationFn: (id: string) => subscriptionsApi.activateSubscription(id),
     onSuccess: () => { invalidate(); toast({ title: 'Subscription activated' }) },
-    onError: (err: any) => toast({ title: 'Error', description: err?.response?.data?.message ?? 'Failed', variant: 'destructive' }),
+    onError: (err) => toast({ title: 'Error', description: activateErrorMessage(err), variant: 'destructive' }),
   })
 
   const verifyMutation = useMutation({
@@ -480,7 +481,8 @@ export default function SubscriptionsPage() {
                 )}
 
                 {/* Manual activate (bypass payment) */}
-                {detail.subscription.status === 'PENDING' && (
+                {detail.subscription.status === 'PENDING' &&
+                  holdsAtBranch(organization, detail.subscription.branchId, ACTIVATE_WITHOUT_PAYMENT_PERMISSION) && (
                   <Button
                     size="sm"
                     variant="outline"

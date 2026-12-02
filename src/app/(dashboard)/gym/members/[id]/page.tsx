@@ -36,6 +36,7 @@ import { MemberDevicesPanel } from '@/components/features/devices/member-devices
 import { MemberPhotoButton, MEMBER_PHOTO_PERMISSION } from '@/components/features/members/member-photo-button'
 import { holdsAtBranch, holdsPermission } from '@/lib/access/menu'
 import { useGymAccess } from '@/hooks/use-gym-access'
+import { activateErrorMessage, ACTIVATE_WITHOUT_PAYMENT_PERMISSION } from '@/lib/subscriptions/activate'
 import { ChargeBreakdown } from '@/components/features/payments/charge-breakdown'
 import { VerifyPaymentDialog, hasMembershipBreakdown } from '@/components/features/payments/verify-payment-dialog'
 import { readCharge } from '@/lib/payments/charge'
@@ -106,7 +107,7 @@ export default function MemberDetailPage() {
   const activateSubMutation = useMutation({
     mutationFn: (id: string) => subscriptionsApi.activateSubscription(id),
     onSuccess: () => { invalidate(); toast({ title: 'Subscription activated' }) },
-    onError: (err: any) => toast({ title: 'Error', description: err?.response?.data?.message ?? 'Failed', variant: 'destructive' }),
+    onError: (err) => toast({ title: 'Error', description: activateErrorMessage(err), variant: 'destructive' }),
   })
 
   const cancelSubMutation = useMutation({
@@ -226,7 +227,7 @@ export default function MemberDetailPage() {
                 Pay
               </Button>
             )}
-            {row.status === 'PENDING' && (
+            {row.status === 'PENDING' && holdsAtBranch(organization, row.branchId, ACTIVATE_WITHOUT_PAYMENT_PERMISSION) && (
               <Button
                 size="sm"
                 variant="ghost"
