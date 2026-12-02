@@ -11,6 +11,10 @@ export interface GetSubscriptionsParams {
 
 export interface PreviewSubscriptionPayload {
   planId: string
+  branchId?: string
+  /** NEW-407: who it is for (the one-time joining fee); an older API ignores both. */
+  userId?: string
+  waiveJoiningFee?: boolean
   startDate?: string
   autoRenew?: boolean
 }

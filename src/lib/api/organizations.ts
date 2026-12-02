@@ -74,6 +74,8 @@ export interface EnrollMemberPayload {
   planId: string
   branchId: string
   startDate?: string
+  /** NEW-407: sent only when true; needs payments.waive_joining_fee. */
+  waiveJoiningFee?: boolean
 }
 
 export interface DeleteBranchPayload {

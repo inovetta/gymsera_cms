@@ -25,6 +25,10 @@ import { newIdempotencyKey } from '@/lib/api/idempotency'
 import { MemberSubscription, Payment, Invoice } from '@/types'
 import { formatDate, formatCurrency, getInitials } from '@/lib/utils'
 import { useDebounce } from '@/hooks/use-debounce'
+import { useGymAccess } from '@/hooks/use-gym-access'
+import { holdsAtBranch } from '@/lib/access/menu'
+import { ChargeBreakdown } from '@/components/features/payments/charge-breakdown'
+import { readCharge, WAIVE_JOINING_FEE_PERMISSION } from '@/lib/payments/charge'
 import { useToast } from '@/hooks/use-toast'
 import { pendingPlanChange, startsOnApproval } from '@/lib/subscriptions/dates'
 import { PaymentProofView } from '@/components/features/payment-proof-view'
@@ -60,6 +64,9 @@ export default function SubscriptionsPage() {
   const [policyOpen, setPolicyOpen] = useState(false)
 
   const debouncedSearch = useDebounce(search, 400)
+  const { organization } = useGymAccess()
+  // NEW-407: the payment the joining fee is waived on; another payment starts with it off.
+  const [waiveForPayment, setWaiveForPayment] = useState<string | null>(null)
 
   const { data, isLoading, error: listError, refetch } = useQuery({
     queryKey: ['staff-subscriptions', statusFilter, page],
@@ -99,7 +106,10 @@ export default function SubscriptionsPage() {
 
   const verifyMutation = useMutation({
     mutationFn: ({ id, action }: { id: string; action: 'verify' | 'reject' }) =>
-      paymentsApi.verifyOrRejectPayment(id, { action }),
+      paymentsApi.verifyOrRejectPayment(id, {
+        action,
+        ...(action === 'verify' && waiveForPayment === id ? { waiveJoiningFee: true } : {}),
+      }),
     onSuccess: (_, vars) => {
       invalidate()
       toast({ title: vars.action === 'verify' ? 'Payment verified — subscription activated' : 'Payment rejected' })
@@ -110,12 +120,14 @@ export default function SubscriptionsPage() {
   // POST /payments needs an Idempotency-Key. Same key for a retry of this request; a new one once it succeeded.
   const recordKey = useRef(newIdempotencyKey())
   const recordPaymentMutation = useMutation({
-    mutationFn: (values: RecordPaymentForm) => {
+    mutationFn: async (values: RecordPaymentForm) => {
       const sub = detailData?.data?.subscription ?? selectedSub!
-      const plan = (sub as any).plan
-      const totalAmount = plan
-        ? (parseFloat(plan.price) + parseFloat(plan.joiningFee ?? 0) + parseFloat(plan.securityFee ?? 0))
-        : 0
+      // NEW-407: the amount is the server's (a returning member pays no joining fee), not a sum made here.
+      const charge = readCharge(
+        (await subscriptionsApi.previewSubscription({ planId: sub.membershipPlanId, branchId: sub.branchId, userId: sub.userId })).data
+      )
+      if (!charge) throw new Error('The amount could not be worked out')
+      const totalAmount = charge.total
       return paymentsApi.recordPayment({
         userId: sub.userId,
         paymentFor: 'MEMBERSHIP',
@@ -266,7 +278,7 @@ export default function SubscriptionsPage() {
       </div>
 
       {/* Subscription Detail Dialog */}
-      <Dialog open={detailOpen} onOpenChange={setDetailOpen}>
+      <Dialog open={detailOpen} onOpenChange={(open) => { setDetailOpen(open); if (!open) setWaiveForPayment(null) }}>
         <DialogContent className="max-w-2xl">
           <DialogHeader>
             <DialogTitle>Subscription Detail</DialogTitle>
@@ -404,6 +416,20 @@ export default function SubscriptionsPage() {
                 </Card>
               )}
 
+              {/* NEW-407: what this approval is for */}
+              {latestPayment?.status === 'PENDING' && (
+                <ChargeBreakdown
+                  planId={detail.subscription.membershipPlanId}
+                  branchId={detail.subscription.branchId}
+                  userId={detail.subscription.userId}
+                  currency={latestPayment.currency}
+                  recordedAmount={latestPayment.amount}
+                  mayWaive={holdsAtBranch(organization, detail.subscription.branchId, WAIVE_JOINING_FEE_PERMISSION)}
+                  waive={waiveForPayment === latestPayment.id}
+                  onWaiveChange={(on) => setWaiveForPayment(on ? latestPayment.id : null)}
+                />
+              )}
+
               {/* Actions */}
               <div className="flex flex-wrap gap-2 pt-1">
                 {/* Pending payment: verify or reject */}
@@ -482,6 +508,14 @@ export default function SubscriptionsPage() {
           </DialogHeader>
           <Form {...recordPaymentForm}>
             <form onSubmit={recordPaymentForm.handleSubmit((v) => recordPaymentMutation.mutate(v))} className="space-y-4">
+              {recordPaymentOpen && detail && (
+                <ChargeBreakdown
+                  planId={detail.subscription.membershipPlanId}
+                  branchId={detail.subscription.branchId}
+                  userId={detail.subscription.userId}
+                  currency={(detail.subscription as any).plan?.currency}
+                />
+              )}
               <FormField
                 control={recordPaymentForm.control}
                 name="method"

@@ -36,6 +36,9 @@ import { MemberDevicesPanel } from '@/components/features/devices/member-devices
 import { MemberPhotoButton, MEMBER_PHOTO_PERMISSION } from '@/components/features/members/member-photo-button'
 import { holdsPermission } from '@/lib/access/menu'
 import { useGymAccess } from '@/hooks/use-gym-access'
+import { ChargeBreakdown } from '@/components/features/payments/charge-breakdown'
+import { VerifyPaymentDialog, hasMembershipBreakdown } from '@/components/features/payments/verify-payment-dialog'
+import { readCharge } from '@/lib/payments/charge'
 
 const recordPaymentSchema = z.object({
   method: z.enum(['CASH', 'BANK_TRANSFER', 'CARD', 'WALLET']),
@@ -58,6 +61,7 @@ export default function MemberDetailPage() {
   const [activateDialog, setActivateDialog] = useState(false)
   const [recordPaymentOpen, setRecordPaymentOpen] = useState(false)
   const [actionSub, setActionSub] = useState<MemberSubscription | null>(null)
+  const [verifyTarget, setVerifyTarget] = useState<Payment | null>(null)
 
   const recordPaymentForm = useForm<RecordPaymentForm>({
     resolver: zodResolver(recordPaymentSchema),
@@ -113,10 +117,11 @@ export default function MemberDetailPage() {
   })
 
   const verifyPaymentMutation = useMutation({
-    mutationFn: ({ id, action }: { id: string; action: 'verify' | 'reject' }) =>
-      paymentsApi.verifyOrRejectPayment(id, { action }),
+    mutationFn: ({ id, action, waiveJoiningFee }: { id: string; action: 'verify' | 'reject'; waiveJoiningFee?: boolean }) =>
+      paymentsApi.verifyOrRejectPayment(id, { action, ...(waiveJoiningFee ? { waiveJoiningFee: true } : {}) }),
     onSuccess: (_, vars) => {
       invalidate()
+      setVerifyTarget(null)
       toast({ title: vars.action === 'verify' ? 'Payment verified — subscription activated' : 'Payment rejected' })
     },
     onError: (err: any) => toast({ title: 'Error', description: err?.response?.data?.message ?? 'Failed', variant: 'destructive' }),
@@ -125,11 +130,13 @@ export default function MemberDetailPage() {
   // POST /payments needs an Idempotency-Key. Same key for a retry of this request; a new one once it succeeded.
   const recordKey = useRef(newIdempotencyKey())
   const recordPaymentMutation = useMutation({
-    mutationFn: (values: RecordPaymentForm) => {
-      const plan = (actionSub as any)?.plan
-      const totalAmount = plan
-        ? (parseFloat(plan.price) + parseFloat(plan.joiningFee ?? 0) + parseFloat(plan.securityFee ?? 0))
-        : 0
+    mutationFn: async (values: RecordPaymentForm) => {
+      // NEW-407: the amount is the server's (a returning member pays no joining fee), not a sum made here.
+      const charge = readCharge(
+        (await subscriptionsApi.previewSubscription({ planId: actionSub!.membershipPlanId, branchId: actionSub!.branchId, userId })).data
+      )
+      if (!charge) throw new Error('The amount could not be worked out')
+      const totalAmount = charge.total
       return paymentsApi.recordPayment({
         userId,
         paymentFor: 'MEMBERSHIP',
@@ -150,6 +157,16 @@ export default function MemberDetailPage() {
   })
 
   const user = userData?.data?.user
+
+  // NEW-407: a membership payment is approved from a dialog that shows its breakdown. A row from
+  // the subscriptions list carries only part of the payment, so the missing fields are filled in.
+  const approve = (payment: Payment, sub?: MemberSubscription) => {
+    const full: Payment = sub
+      ? { ...payment, paymentFor: 'MEMBERSHIP', referenceEntityId: sub.id, userId, branchId: sub.branchId }
+      : payment
+    if (hasMembershipBreakdown(full)) setVerifyTarget(full)
+    else verifyPaymentMutation.mutate({ id: full.id, action: 'verify' })
+  }
 
   const subsColumns: Column<MemberSubscription>[] = [
     { key: 'plan', header: 'Plan', cell: (row) => <span className="font-medium text-sm">{(row as any).plan?.name ?? row.membershipPlan?.name ?? '—'}</span> },
@@ -180,7 +197,7 @@ export default function MemberDetailPage() {
                   size="sm"
                   variant="ghost"
                   className="h-7 px-2 text-xs text-success hover:text-success"
-                  onClick={() => verifyPaymentMutation.mutate({ id: latestPayment.id, action: 'verify' })}
+                  onClick={() => approve(latestPayment, row)}
                 >
                   <CheckCircle className="h-3.5 w-3.5 mr-1" />
                   Verify
@@ -247,7 +264,7 @@ export default function MemberDetailPage() {
         ? (
           <div className="flex gap-1">
             <Button size="sm" variant="ghost" className="h-7 px-2 text-xs text-success hover:text-success"
-              onClick={(e) => { e.stopPropagation(); verifyPaymentMutation.mutate({ id: row.id, action: 'verify' }) }}>
+              onClick={(e) => { e.stopPropagation(); approve(row) }}>
               Verify
             </Button>
             <Button size="sm" variant="ghost" className="h-7 px-2 text-xs text-destructive hover:text-destructive"
@@ -444,6 +461,13 @@ export default function MemberDetailPage() {
           loading={statusMutation.isPending}
         />
 
+        <VerifyPaymentDialog
+          payment={verifyTarget}
+          onClose={() => setVerifyTarget(null)}
+          loading={verifyPaymentMutation.isPending}
+          onConfirm={(p, waiveJoiningFee) => verifyPaymentMutation.mutate({ id: p.id, action: 'verify', waiveJoiningFee })}
+        />
+
         {/* Record Payment Dialog */}
         <Dialog open={recordPaymentOpen} onOpenChange={setRecordPaymentOpen}>
           <DialogContent className="max-w-sm">
@@ -452,6 +476,14 @@ export default function MemberDetailPage() {
             </DialogHeader>
             <Form {...recordPaymentForm}>
               <form onSubmit={recordPaymentForm.handleSubmit((v) => recordPaymentMutation.mutate(v))} className="space-y-4">
+                {recordPaymentOpen && actionSub && (
+                  <ChargeBreakdown
+                    planId={actionSub.membershipPlanId}
+                    branchId={actionSub.branchId}
+                    userId={userId}
+                    currency={(actionSub as any).plan?.currency}
+                  />
+                )}
                 <FormField
                   control={recordPaymentForm.control}
                   name="method"
