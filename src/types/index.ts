@@ -40,6 +40,11 @@ export interface OrganizationMember extends Omit<User, 'role' | 'isVerified'> {
   branchName?: string | null
 }
 
+/** GET /users/:id (gymsera_be user.service.js `getUserById`): the join date is `memberSince`, not `createdAt`. */
+export interface UserDetail extends Omit<User, 'createdAt'> {
+  memberSince: string
+}
+
 /** R-84 (NEW-158): a photo the approval would publish (GET /admin/organizations/:organizationId). */
 export interface ApprovalPhoto {
   url: string
