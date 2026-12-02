@@ -20,6 +20,11 @@ const envelope = (errors?: Array<{ field?: string; message?: string }>) => ({
   ...(errors && { errors, data: { errors } }),
 })
 const reply = (data: unknown) => ({ response: { status: 422, data } })
+/** API contract A6 M3 (R-124): `error.details` is the list; `errors` and `data.errors` stay. */
+const listEnvelope = (errors: Array<{ field?: string; message?: string }>) => ({
+  ...envelope(errors),
+  error: { code: 'validation_error', message: 'Validation failed', details: errors },
+})
 const TWO = [{ field: 'visitLimit', message: 'Invalid value' }, { field: 'branchId', message: 'Unknown field' }]
 
 describe('NEW-401: validation toasts name the fields', () => {
@@ -27,6 +32,11 @@ describe('NEW-401: validation toasts name the fields', () => {
     const wanted = `${GENERIC} Fields: Visit Limit, Branch.`
     expect(plainRequestError(reply(envelope(TWO)), 'x')).toBe(wanted)
     expect(resolveApiError(reply(envelope(TWO))).message).toBe(wanted)
+  })
+
+  it('reads error.details as the list itself too (A6 M3)', () => {
+    expect(plainRequestError(reply(listEnvelope(TWO)), 'x')).toBe(`${GENERIC} Fields: Visit Limit, Branch.`)
+    expect(describeRequestError(reply(listEnvelope(TWO)), 'x')).toBe('Visit Limit: Invalid value, Branch: Unknown field')
   })
 
   it('names each field once, and reads nested paths', () => {

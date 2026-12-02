@@ -1,6 +1,7 @@
 /**
- * NEW-401: the fields a 422 `validation_error` names, from `error.details.errors[]`
- * (gymsera_be response.utils.js `sendError`). Empty when the server sent no details.
+ * NEW-401: the fields a 422 `validation_error` names, from `error.details` (gymsera_be
+ * response.utils.js `sendError`): the list itself (API contract A6 M3, R-124), or `{ errors: [] }`
+ * as before it and still for model validation errors. Empty when the server sent no details.
  */
 export interface FieldError {
   field?: string
@@ -8,9 +9,12 @@ export interface FieldError {
 }
 
 export function validationDetails(data: unknown): FieldError[] {
-  const body = data as { code?: string; error?: { code?: string; details?: { errors?: FieldError[] } } } | undefined
+  const body = data as
+    | { code?: string; error?: { code?: string; details?: FieldError[] | { errors?: FieldError[] } } }
+    | undefined
   if ((body?.error?.code ?? body?.code) !== 'validation_error') return []
-  const errors = body?.error?.details?.errors
+  const details = body?.error?.details
+  const errors = Array.isArray(details) ? details : details?.errors
   return Array.isArray(errors) ? errors : []
 }
 
