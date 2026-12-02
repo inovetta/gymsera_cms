@@ -34,7 +34,7 @@ import { MembershipPlan } from '@/types'
 import { formatCurrency } from '@/lib/utils'
 import { ERROR_COPY_FALLBACK } from '@/lib/api/error-copy'
 import { plainRequestError } from '@/lib/api/request-errors'
-import { branchesWithoutVisiblePlan, isLastVisiblePlan, isTravellerVisible, planDisplayName, planDurationLabel } from '@/lib/plans/plan-display'
+import { branchesWithoutVisiblePlan, isDeletedPlan, isLastVisiblePlan, isTravellerVisible, planDisplayName, planDurationLabel } from '@/lib/plans/plan-display'
 import { useToast } from '@/hooks/use-toast'
 
 const planSchema = z.object({
@@ -99,6 +99,11 @@ function PlanCard({ plan, onEdit, onDelete, onToggle, onTogglePublic }: {
 }) {
   const gradient = durationColors[plan.durationType] || 'from-gray-500 to-gray-600'
   const visible = isTravellerVisible(plan)
+  // NEW-405: a deleted plan (status INACTIVE) has no action: edit, status and delete all answer
+  // "Plan not found" (membership-plan.service.js), and no route brings it back. A deactivated plan
+  // keeps status ACTIVE with isDeactivated, and POST /:id/status reactivates it.
+  const deleted = isDeletedPlan(plan)
+  const deactivated = !!plan.isDeactivated
   const money = (amount: number | string) => formatCurrency(Number(amount), plan.currency || undefined)
 
   return (
@@ -109,23 +114,25 @@ function PlanCard({ plan, onEdit, onDelete, onToggle, onTogglePublic }: {
             <h3 className="font-bold text-lg">{planDisplayName(plan.name)}</h3>
             <p className="text-white/80 text-sm">{planDurationLabel(plan.durationType, plan.durationValue)}</p>
           </div>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon-sm" className="text-white hover:bg-white/20" aria-label={`Actions for ${planDisplayName(plan.name)}`}>
-                <MoreHorizontal className="h-4 w-4" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem onClick={() => onEdit(plan)}>Edit Plan</DropdownMenuItem>
-              <DropdownMenuItem onClick={() => onTogglePublic(plan)}>
-                {plan.isPublic ? 'Hide from Travellers' : 'Show to Travellers'}
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => onToggle(plan)}>
-                {plan.status === 'ACTIVE' ? 'Deactivate' : 'Activate'}
-              </DropdownMenuItem>
-              <DropdownMenuItem className="text-destructive" onClick={() => onDelete(plan)}>Delete Plan</DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+          {!deleted && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="ghost" size="icon-sm" className="text-white hover:bg-white/20" aria-label={`Actions for ${planDisplayName(plan.name)}`}>
+                  <MoreHorizontal className="h-4 w-4" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem onClick={() => onEdit(plan)}>Edit Plan</DropdownMenuItem>
+                <DropdownMenuItem onClick={() => onTogglePublic(plan)}>
+                  {plan.isPublic ? 'Hide from Travellers' : 'Show to Travellers'}
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => onToggle(plan)}>
+                  {deactivated ? 'Activate' : 'Deactivate'}
+                </DropdownMenuItem>
+                <DropdownMenuItem className="text-destructive" onClick={() => onDelete(plan)}>Delete Plan</DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
         </div>
         <p className="text-3xl font-bold mt-2">{money(plan.price)}</p>
       </div>
@@ -175,7 +182,7 @@ function PlanCard({ plan, onEdit, onDelete, onToggle, onTogglePublic }: {
         </div>
 
         <div className="flex items-center justify-between">
-          <StatusBadge status={plan.status} />
+          <StatusBadge status={deleted || deactivated ? 'INACTIVE' : plan.status} />
           {plan.isTrial && <span className="text-xs bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400 px-2 py-0.5 rounded-full">Trial</span>}
         </div>
       </CardContent>
@@ -366,7 +373,7 @@ export default function PlansPage() {
                 plan={plan}
                 onEdit={openEdit}
                 onDelete={(p) => guard(p, () => setDeletePlan(p))}
-                onToggle={(p) => (p.status === 'ACTIVE' ? guard(p, () => toggleMutation.mutate(p.id)) : toggleMutation.mutate(p.id))}
+                onToggle={(p) => (p.isDeactivated ? toggleMutation.mutate(p.id) : guard(p, () => toggleMutation.mutate(p.id)))}
                 onTogglePublic={(p) => (p.isPublic ? guard(p, () => setPublicTarget(p)) : setPublicTarget(p))}
               />
             ))}
