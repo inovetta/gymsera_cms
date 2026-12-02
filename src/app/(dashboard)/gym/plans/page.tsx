@@ -28,7 +28,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Switch } from '@/components/ui/switch'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Skeleton } from '@/components/ui/skeleton'
-import { plansApi } from '@/lib/api/plans'
+import { plansApi, CreatePlanPayload, UpdatePlanPayload } from '@/lib/api/plans'
 import { organizationsApi } from '@/lib/api/organizations'
 import { MembershipPlan } from '@/types'
 import { formatCurrency } from '@/lib/utils'
@@ -46,7 +46,11 @@ const planSchema = z.object({
   price: z.coerce.number().min(0),
   joiningFee: z.coerce.number().min(0),
   securityFee: z.coerce.number().min(0),
-  visitLimit: z.coerce.number().optional(),
+  // NEW-400: empty = unlimited (null). Coercing '' or null gave 0, which the API refuses (min 1).
+  visitLimit: z.preprocess(
+    (v) => (v === '' || v === undefined ? null : v),
+    z.coerce.number().int('Whole number').min(1, 'At least 1, or leave empty').nullable()
+  ),
   freezeLimitDays: z.coerce.number().min(0),
   isTrial: z.boolean(),
   // NEW-112: Show to Travellers. On by default, as in the app (create_or_edit_plan_dialog.dart).
@@ -54,6 +58,26 @@ const planSchema = z.object({
 })
 
 type PlanForm = z.infer<typeof planSchema>
+
+/** NEW-400: the fields PATCH /membership-plans/:id declares. The route refuses any other (a plan keeps its branch). */
+const updatePayload = (v: PlanForm): UpdatePlanPayload => ({
+  name: v.name,
+  description: v.description,
+  durationType: v.durationType,
+  durationValue: v.durationValue,
+  price: v.price,
+  joiningFee: v.joiningFee,
+  securityFee: v.securityFee,
+  visitLimit: v.visitLimit,
+  freezeLimitDays: v.freezeLimitDays,
+  isTrial: v.isTrial,
+  isPublic: v.isPublic,
+})
+
+const createPayload = (v: PlanForm): CreatePlanPayload => ({
+  ...(updatePayload(v) as CreatePlanPayload),
+  branchId: v.branchId === 'gym-wide' ? undefined : v.branchId || undefined,
+})
 
 const durationColors: Record<string, string> = {
   DAILY: 'from-blue-500 to-blue-600',
@@ -185,14 +209,14 @@ export default function PlansPage() {
     resolver: zodResolver(planSchema),
     defaultValues: {
       name: '', description: '', durationType: 'MONTHLY', durationValue: 1,
-      price: 0, joiningFee: 0, securityFee: 0, freezeLimitDays: 0, isTrial: false, isPublic: true,
+      price: 0, joiningFee: 0, securityFee: 0, visitLimit: null, freezeLimitDays: 0, isTrial: false, isPublic: true,
     },
   })
   const failed = (fallback: string) => (err: unknown) =>
     toast({ title: 'Error', description: plainRequestError(err, fallback), variant: 'destructive' })
 
   const createMutation = useMutation({
-    mutationFn: (payload: PlanForm) => plansApi.createPlan(payload),
+    mutationFn: (payload: CreatePlanPayload) => plansApi.createPlan(payload),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['plans'] })
       setDialogOpen(false)
@@ -203,7 +227,7 @@ export default function PlansPage() {
   })
 
   const updateMutation = useMutation({
-    mutationFn: ({ id, payload }: { id: string; payload: PlanForm }) => plansApi.updatePlan(id, payload),
+    mutationFn: ({ id, payload }: { id: string; payload: UpdatePlanPayload }) => plansApi.updatePlan(id, payload),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['plans'] })
       setDialogOpen(false)
@@ -250,7 +274,7 @@ export default function PlansPage() {
 
   const openCreate = () => {
     setEditPlan(null)
-    form.reset({ name: '', description: '', branchId: 'gym-wide', durationType: 'MONTHLY', durationValue: 1, price: 0, joiningFee: 0, securityFee: 0, freezeLimitDays: 0, isTrial: false, isPublic: true })
+    form.reset({ name: '', description: '', branchId: 'gym-wide', durationType: 'MONTHLY', durationValue: 1, price: 0, joiningFee: 0, securityFee: 0, visitLimit: null, freezeLimitDays: 0, isTrial: false, isPublic: true })
     setDialogOpen(true)
   }
 
@@ -265,7 +289,7 @@ export default function PlansPage() {
       price: Number(plan.price),
       joiningFee: Number(plan.joiningFee),
       securityFee: Number(plan.securityFee),
-      visitLimit: plan.visitLimit,
+      visitLimit: plan.visitLimit ?? null,
       freezeLimitDays: plan.freezeLimitDays,
       isTrial: plan.isTrial,
       isPublic: !!plan.isPublic || mustStay(plan),
@@ -274,11 +298,10 @@ export default function PlansPage() {
   }
 
   const onSubmit = (values: PlanForm) => {
-    const payload = { ...values, branchId: values.branchId === 'gym-wide' ? undefined : values.branchId || undefined }
     if (editPlan) {
-      updateMutation.mutate({ id: editPlan.id, payload })
+      updateMutation.mutate({ id: editPlan.id, payload: updatePayload(values) })
     } else {
-      createMutation.mutate(payload)
+      createMutation.mutate(createPayload(values))
     }
   }
 
@@ -387,7 +410,7 @@ export default function PlansPage() {
                 render={({ field }) => (
                   <FormItem>
                     <FormLabel className="flex items-center gap-1.5"><GitBranch className="h-3.5 w-3.5" /> Branch</FormLabel>
-                    <Select onValueChange={field.onChange} value={field.value ?? ''}>
+                    <Select onValueChange={field.onChange} value={field.value ?? ''} disabled={!!editPlan}>
                       <FormControl>
                         <SelectTrigger><SelectValue placeholder="Gym-wide (applies to all branches)" /></SelectTrigger>
                       </FormControl>
@@ -398,7 +421,9 @@ export default function PlansPage() {
                         ))}
                       </SelectContent>
                     </Select>
-                    <p className="text-xs text-muted-foreground">Gym-wide plans are shown to all members regardless of branch.</p>
+                    <p className="text-xs text-muted-foreground">
+                      {editPlan ? 'A plan keeps its branch. Create a new plan for another branch.' : 'Gym-wide plans are shown to all members regardless of branch.'}
+                    </p>
                     <FormMessage />
                   </FormItem>
                 )}
@@ -480,7 +505,7 @@ export default function PlansPage() {
                   render={({ field }) => (
                     <FormItem>
                       <FormLabel>Visit Limit (optional)</FormLabel>
-                      <FormControl><Input type="number" min="0" placeholder="Unlimited" {...field} /></FormControl>
+                      <FormControl><Input type="number" min="0" placeholder="Unlimited" {...field} value={field.value ?? ''} /></FormControl>
                       <FormMessage />
                     </FormItem>
                   )}
