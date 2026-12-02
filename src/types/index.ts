@@ -213,6 +213,8 @@ export interface BusinessSummary {
 }
 
 export interface Branch {
+  /** IANA name; the branch's "today". */
+  timezone?: string | null
   /** NEW-265: the branch's own area request while pending or refused (A4 reads). */
   pendingArea?: import('@/lib/api/area-requests').PendingArea | null
   id: string
@@ -309,10 +311,11 @@ export interface AttendanceLog {
   userId: string
   branchId: string
   subscriptionId?: string
-  checkInTime: string
-  checkOutTime?: string
-  user?: User
-  branch?: Branch
+  /** GET /attendance (API contract A10 P5). `checkOutAt` is null while the member is inside. */
+  checkInAt: string
+  checkOutAt?: string | null
+  user?: User | null
+  branch?: Pick<Branch, 'id' | 'branchName'> | null
 }
 
 export interface Payment {

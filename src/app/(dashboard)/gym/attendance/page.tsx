@@ -19,7 +19,7 @@ import { Input } from '@/components/ui/input'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form'
-import { Avatar, AvatarFallback } from '@/components/ui/avatar'
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { attendanceApi } from '@/lib/api/attendance'
 import { resolveManualCheckIn, describeCheckInError, CheckInOption } from '@/lib/attendance/manual-checkin'
 import { useGymAccess } from '@/hooks/use-gym-access'
@@ -134,6 +134,7 @@ export default function AttendancePage() {
       cell: (row) => (
         <div className="flex items-center gap-3">
           <Avatar className="h-8 w-8">
+            <AvatarImage src={row.user?.profileImageUrl} />
             <AvatarFallback className="text-xs bg-primary/10 text-primary">
               {row.user?.fullName ? getInitials(row.user.fullName) : 'M'}
             </AvatarFallback>
@@ -153,14 +154,14 @@ export default function AttendancePage() {
     {
       key: 'checkIn',
       header: 'Check In',
-      cell: (row) => <span className="text-sm font-medium">{formatDate(row.checkInTime, 'HH:mm')}</span>,
+      cell: (row) => <span className="text-sm font-medium">{formatDate(row.checkInAt, 'HH:mm')}</span>,
     },
     {
       key: 'checkOut',
       header: 'Check Out',
       cell: (row) => (
-        <span className={`text-sm ${row.checkOutTime ? '' : 'text-muted-foreground'}`}>
-          {row.checkOutTime ? formatDate(row.checkOutTime, 'HH:mm') : 'Still in'}
+        <span className={`text-sm ${row.checkOutAt ? '' : 'text-muted-foreground'}`}>
+          {row.checkOutAt ? formatDate(row.checkOutAt, 'HH:mm') : 'Still in'}
         </span>
       ),
     },
@@ -202,7 +203,7 @@ export default function AttendancePage() {
           />
           <StatsCard
             title="Currently In Gym"
-            value={todayData?.data?.logs?.filter(l => !l.checkOutTime)?.length ?? 0}
+            value={todayData?.data?.logs?.filter(l => !l.checkOutAt)?.length ?? 0}
             icon={UserCheck}
             iconColor="text-purple-500"
             iconBg="bg-purple-500/10"

@@ -461,6 +461,16 @@ export const hostApi = {
     return data
   },
 
+  /** A9 N3: replaces a member's photo (members.update at a branch they subscribe at). Field `image`. */
+  updateMemberPhoto: async (branchId: string, userId: string, file: File): Promise<ApiResponse<{ profileImageUrl: string }>> => {
+    const formData = new FormData()
+    formData.append('image', file)
+    const { data } = await apiClient.post(`/host/branches/${branchId}/members/${userId}/photo`, formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    })
+    return data
+  },
+
   /** GET /host/branches/:branchId/public-content: every storefront field of one branch. */
   getBranchPublicContent: async (branchId: string): Promise<ApiResponse<{ branch: BranchPublicContent }>> => {
     const { data } = await apiClient.get(`/host/branches/${branchId}/public-content`)

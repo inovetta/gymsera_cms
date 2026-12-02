@@ -65,3 +65,6 @@ export const firstPlanPackage = (name: string, price: number, durationType: stri
   durationType,
   durationValue: 1,
 })
+
+/** NEW-405: DELETE /membership-plans/:id sets status INACTIVE; no route edits or restores such a plan. */
+export const isDeletedPlan = (p: Pick<VisibilityFields, 'status'>): boolean => (p.status || '').toUpperCase() === 'INACTIVE'

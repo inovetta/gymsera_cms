@@ -1,0 +1,32 @@
+import { toMinor } from '@/lib/money'
+
+/**
+ * NEW-407: what the API says a member pays for a plan (POST /subscriptions/preview). The server
+ * decides the joining fee (one-time) and the waiver; the CMS only shows its answer.
+ * `isNewMember` and `joiningFeeWaived` are absent on an API without the rule.
+ */
+export interface ChargePreview {
+  price: number
+  /** What is charged: 0 for a returning member or a waived fee. */
+  joiningFee: number
+  securityFee: number
+  total: number
+  isNewMember?: boolean
+  joiningFeeWaived?: boolean
+}
+
+export const WAIVE_JOINING_FEE_PERMISSION = 'payments.waive_joining_fee'
+
+/** Reads the preview reply; the older API names the sum `totalPrice`. Null when it is not a charge. */
+export function readCharge(data: any): ChargePreview | null {
+  const total = data?.total ?? data?.totalPrice
+  if (toMinor(total) === null || toMinor(data?.price) === null) return null
+  return {
+    price: Number(data.price),
+    joiningFee: Number(data.joiningFee ?? 0),
+    securityFee: Number(data.securityFee ?? 0),
+    total: Number(total),
+    isNewMember: typeof data.isNewMember === 'boolean' ? data.isNewMember : undefined,
+    joiningFeeWaived: data.joiningFeeWaived === true,
+  }
+}

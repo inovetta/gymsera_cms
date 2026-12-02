@@ -50,15 +50,6 @@ export const usersApi = {
     return data
   },
 
-  uploadProfileImage: async (id: string, file: File): Promise<ApiResponse<{ profileImageUrl: string }>> => {
-    const formData = new FormData()
-    formData.append('image', file)
-    const { data } = await apiClient.post(`/users/${id}/profile-image`, formData, {
-      headers: { 'Content-Type': 'multipart/form-data' },
-    })
-    return data
-  },
-
   getAccountStatement: async (id: string, params?: AccountStatementParams): Promise<ApiResponse<unknown>> => {
     const { data } = await apiClient.get(`/users/${id}/account-statement`, { params })
     return data

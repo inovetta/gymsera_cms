@@ -37,6 +37,7 @@ import { useGymAccess } from '@/hooks/use-gym-access'
 import { holdsAtBranch, holdsPermission } from '@/lib/access/menu'
 import { tierAt } from '@/lib/access/tier'
 import { PaymentProofView } from '@/components/features/payment-proof-view'
+import { VerifyPaymentDialog, hasMembershipBreakdown } from '@/components/features/payments/verify-payment-dialog'
 
 // NEW-57: the staff member types the member's email; the member lookup turns it into the userId
 // the server wants. The server needs a branch for every payment recorded this way, and the lookup
@@ -118,6 +119,7 @@ export default function PaymentsPage() {
   const [collectTarget, setCollectTarget] = useState<Payment | null>(null)
   const [collectShift, setCollectShift] = useState('')
   const [rejectTarget, setRejectTarget] = useState<Payment | null>(null)
+  const [verifyTarget, setVerifyTarget] = useState<Payment | null>(null)
   const [rejectReason, setRejectReason] = useState('')
   const [actionError, setActionError] = useState<string | null>(null)
   // Refund (PAY-07): goes through the approval engine, so it may answer 202.
@@ -230,12 +232,13 @@ export default function PaymentsPage() {
   })
 
   const actionMutation = useMutation({
-    mutationFn: ({ id, ...payload }: { id: string; action: 'collect' | 'verify' | 'reject'; shift?: string; rejectedReason?: string }) =>
+    mutationFn: ({ id, ...payload }: { id: string; action: 'collect' | 'verify' | 'reject'; shift?: string; rejectedReason?: string; waiveJoiningFee?: boolean; startDate?: string }) =>
       paymentsApi.paymentAction(id, payload),
     onSuccess: (_, vars) => {
       queryClient.invalidateQueries({ queryKey: ['payments'] })
       setCollectTarget(null)
       setRejectTarget(null)
+      setVerifyTarget(null)
       setActionError(null)
       const msgs = { collect: 'Payment marked as collected', verify: 'Payment approved', reject: 'Payment rejected' }
       toast({ title: msgs[vars.action] })
@@ -406,7 +409,12 @@ export default function PaymentsPage() {
                 variant="ghost"
                 className="text-success hover:text-success hover:bg-success/10"
                 disabled={actionMutation.isPending}
-                onClick={(e) => { e.stopPropagation(); actionMutation.mutate({ id: row.id, action: 'verify' }) }}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  // NEW-407: a membership payment shows its breakdown before it is approved.
+                  if (hasMembershipBreakdown(row)) setVerifyTarget(row)
+                  else actionMutation.mutate({ id: row.id, action: 'verify' })
+                }}
                 title={row.status === 'STAFF_COLLECTED' ? 'Final Approval (Step 2)' : 'Approve'}
               >
                 {row.status === 'STAFF_COLLECTED'
@@ -540,6 +548,13 @@ export default function PaymentsPage() {
           </CardContent>
         </Card>
       </div>
+
+      <VerifyPaymentDialog
+        payment={verifyTarget}
+        onClose={() => setVerifyTarget(null)}
+        loading={actionMutation.isPending}
+        onConfirm={(p, choices) => actionMutation.mutate({ id: p.id, action: 'verify', ...choices })}
+      />
 
       {/* Record Payment Dialog */}
       <Dialog open={recordOpen} onOpenChange={setRecordOpen}>

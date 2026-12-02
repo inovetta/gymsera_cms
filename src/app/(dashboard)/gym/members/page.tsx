@@ -24,6 +24,10 @@ import { OrganizationMember, MembershipDisplayStatus, User } from '@/types'
 import { formatDate, getInitials } from '@/lib/utils'
 import { useDebounce } from '@/hooks/use-debounce'
 import { useToast } from '@/hooks/use-toast'
+import { useGymAccess } from '@/hooks/use-gym-access'
+import { holdsAtBranch } from '@/lib/access/menu'
+import { ChargeBreakdown } from '@/components/features/payments/charge-breakdown'
+import { WAIVE_JOINING_FEE_PERMISSION } from '@/lib/payments/charge'
 
 const enrollSchema = z.object({
   email: z.string().email('Valid email required'),
@@ -50,6 +54,9 @@ export default function MembersPage() {
   const [lookingUp, setLookingUp] = useState(false)
 
   const debouncedSearch = useDebounce(search, 400)
+  const { organization } = useGymAccess()
+  // NEW-407: the waiver belongs to the plan, branch and person it was switched on for.
+  const [waiveFor, setWaiveFor] = useState<string | null>(null)
 
   const { data, isLoading, error: listError, refetch } = useQuery({
     queryKey: ['gym-members', debouncedSearch, statusFilter, page],
@@ -85,6 +92,7 @@ export default function MembersPage() {
       planId: values.planId,
       branchId: values.branchId,
       startDate: values.startDate || undefined,
+      ...(waiveFor === chargeKey(values.planId, values.branchId) ? { waiveJoiningFee: true } : {}),
     }),
     onSuccess: (res) => {
       queryClient.invalidateQueries({ queryKey: ['gym-members'] })
@@ -105,8 +113,11 @@ export default function MembersPage() {
     },
   })
 
+  const chargeKey = (planId: string, branchId: string) => `${planId}|${branchId}|${foundUser?.id ?? ''}`
+
   const resetEnrollDialog = () => {
     form.reset()
+    setWaiveFor(null)
     setLookupEmail('')
     setFoundUser(undefined)
   }
@@ -134,6 +145,8 @@ export default function MembersPage() {
 
   const activePlans = (plansData?.data?.plans ?? []).filter((p) => p.status === 'ACTIVE')
   const branches = branchesData?.data?.branches ?? []
+  const planId = form.watch('planId')
+  const branchId = form.watch('branchId')
 
   const columns: Column<OrganizationMember>[] = [
     {
@@ -415,6 +428,18 @@ export default function MembersPage() {
                     </FormItem>
                   )}
                 />
+
+                {planId && branchId && (
+                  <ChargeBreakdown
+                    planId={planId}
+                    branchId={branchId}
+                    userId={foundUser?.id}
+                    currency={activePlans.find((p) => p.id === planId)?.currency}
+                    mayWaive={holdsAtBranch(organization, branchId, WAIVE_JOINING_FEE_PERMISSION)}
+                    waive={waiveFor === chargeKey(planId, branchId)}
+                    onWaiveChange={(on) => setWaiveFor(on ? chargeKey(planId, branchId) : null)}
+                  />
+                )}
 
                 <DialogFooter>
                   <Button type="button" variant="outline" onClick={() => setEnrollOpen(false)}>Cancel</Button>
