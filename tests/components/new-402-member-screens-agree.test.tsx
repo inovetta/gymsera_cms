@@ -1,5 +1,5 @@
 /**
- * NEW-402 / NEW-247: the Members list and the member detail must show the same Verified value and
+ * NEW-402 / NEW-404: the Members list and the member detail must show the same Verified value and
  * join date. GET /organizations/me/members sends `isVerified` and `createdAt`; GET /users/:id sends
  * `isVerified` and `memberSince` (no `createdAt`), so the detail header read "Joined –".
  */
