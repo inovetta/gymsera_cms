@@ -3,10 +3,11 @@
 Branch `feat/new-423b-cms` from `main` `033cd67` (#74). Server: `gymsera_be`
 `feat/new-423-ledger-followups` `5ff1dbc`; contract: `docs/API_CONTRACT_V2.md` §21.1.
 
-## Retest on server `7a282f5` (`fix/new-423-hotfix`), unpatched
+## Retest on server `ca51270` (`fix/new-423-hotfix`), unpatched
 
 Local server, own temporary MySQL, fake data, no test-only patches. This replaces the `5ff1dbc`
 results below: both defects found there (membership status overwritten, every flag false) are fixed.
+Run first on `7a282f5`, then again in full on `ca51270`.
 
 ### Flags (`canRecordCollection`, `canVerify`, `canReject`; T = true, f = false)
 
@@ -17,15 +18,19 @@ results below: both defects found there (membership status overwritten, every fl
 | Verified, failed, cancelled | f f f | f f f |
 | Ledger entries: weekly, monthly, `/entries` | as above | 403 |
 
-Exception: `GET /subscriptions/staff/:id` sends `canVerify: null, canReject: null` (not `false`) for
-money not yet collected.
+A payment recorded by the desk: cash is stored with `collectedBy`, so it reads as collected (f T T
+for the owner); a bank transfer reads as not collected (T f f).
+
+On `7a282f5` only, `GET /subscriptions/staff/:id` sent `canVerify: null, canReject: null` for money not
+yet collected, and the CMS offered Verify and Reject. `ca51270` sends `false`; the CMS also treats
+`null` as "no" now.
 
 ### Scenarios
 
 | Scenario | Result |
 |---|---|
 | Subscription `status` not overwritten | Pass |
-| Subscription detail, uncollected request | **Fail on the server** (`null` flags); the CMS offered Verify and Reject. Fixed here |
+| Subscription detail, uncollected request: boolean flags, no Verify / Reject | Pass (failed on `7a282f5`) |
 | `membershipStatus` on the branch member list and lookup | Pass |
 | Second payment while an uncollected one is pending (also two at once) | Pass: 409 `pending_payment_exists` |
 | Second payment while a **staff-recorded** one is pending | **Fail:** `201 "Payment recorded"` |
@@ -34,7 +39,7 @@ money not yet collected.
 | `/ledger/today`, `/ledger/day` contacts without it | Pass |
 | Subscription and payment responses contacts without it | **Fail:** nested `creator`, `user`, `collector`, `verifier` |
 | CMS screens without it | Pass: no contact shown |
-| Requests: pending, collected, rejected, failed, cancelled, old cancelled | Pass (with the CMS fix) |
+| Requests: pending, collected, rejected, failed, cancelled, old cancelled | Pass |
 | Verify money on a cancelled membership (stays cancelled) | Pass |
 | Reject (after collection) then record again | Pass |
 | Renewal, expired, staff-created, Add Member "Verified by" | Pass |
@@ -46,14 +51,13 @@ money not yet collected.
 | Receipt after Verify; week and month paging with names | Pass |
 | Payments tabs, actions and wording; voided row reads Cancelled | Pass |
 
-### Server problems open on `7a282f5`
+### Server problems open on `ca51270`
 
-1. **Staff-recorded money can be left out of the ledger for good.** A desk cash payment is stored
-   `PENDING` with `collectedBy`. It is not in ledger rows or totals and does not block a close. Once
-   the day is closed, verify answers `409 ledger_day_closed`. The flags call it collected, so
-   `canRecordCollection` is false and the CMS offers no way to move it to the ledger first; it still
-   reads "Not collected". A second payment for the same request is accepted.
-2. `null` instead of `false` on the subscription detail (above).
+1. **Desk-recorded cash can be left out of the ledger for good.** It is stored `PENDING` with
+   `collectedBy`. It is not in ledger rows or totals and does not block a close. Once the day is closed,
+   verify answers `409 ledger_day_closed`. The flags call it collected (`canRecordCollection: false`), so
+   the CMS offers no way to move it into the ledger first, and it still reads "Not collected".
+2. A second payment is accepted (`201 "Payment recorded"`) while that desk-recorded cash is pending.
 3. Contacts in nested objects (above). No built-in role is affected; tested with a manager whose
    `members.pii.view` was denied by override.
 4. Flags and routes disagree: an owner can still reject an uncollected payment (flag false, 200), and a
