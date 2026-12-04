@@ -27,7 +27,20 @@ export interface LedgerTotals {
   pending?: number
   awaitingVerification?: LedgerBucket
   verifiedBucket?: LedgerBucket
-  total?: number
+  /** NEW-423 sends a bucket; NEW-420 sent the amount alone. Read it with `ledgerBuckets`. */
+  total?: LedgerBucket | number
+}
+
+/** The three figures every ledger view shows, as the server totalled them. */
+export function ledgerBuckets(totals?: LedgerTotals) {
+  const total = totals?.total
+  return {
+    awaiting: { amount: totals?.awaitingVerification?.amount ?? totals?.pending ?? 0, count: totals?.awaitingVerification?.count },
+    verified: { amount: totals?.verifiedBucket?.amount ?? totals?.verified ?? 0, count: totals?.verifiedBucket?.count },
+    total: typeof total === 'object'
+      ? { amount: total.amount, count: total.count as number | undefined }
+      : { amount: total ?? totals?.expected ?? 0, count: undefined },
+  }
 }
 
 export interface LedgerShift {
@@ -69,6 +82,22 @@ export interface LedgerPayment {
   verifiedByName?: string | null
   source?: 'STAFF' | 'PROVIDER' | null
   provider?: string | null
+  /** NEW-423. `email` / `phone` come only when the caller may see them. */
+  memberName?: string | null
+  email?: string | null
+  phone?: string | null
+  canVerify?: boolean
+  /** `GET /ledger/entries` rows name people through these instead of the fields above. */
+  user?: { fullName?: string | null } | null
+  collector?: { fullName?: string | null } | null
+}
+
+export interface LedgerEntriesPage {
+  entries: LedgerPayment[]
+  pagination: { total: number; page: number; limit: number; totalPages: number }
+  fromDate: string
+  toDate: string
+  branchId: string
 }
 
 export interface LedgerAdjustment {
@@ -177,6 +206,14 @@ export const ledgerApi = {
 
   monthly: async (branchId?: string | null, businessDate?: string): Promise<ApiResponse<LedgerRangeView>> => {
     const { data } = await apiClient.get('/ledger/monthly', { params: params(branchId, { businessDate }) })
+    return data
+  },
+
+  /** NEW-423: the collected and verified entries of a period, one branch, paged. */
+  entries: async (
+    query: { branchId: string; from: string; to: string; page: number; limit: number }
+  ): Promise<ApiResponse<LedgerEntriesPage>> => {
+    const { data } = await apiClient.get('/ledger/entries', { params: query })
     return data
   },
 

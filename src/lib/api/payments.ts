@@ -37,6 +37,8 @@ export interface PaymentActionPayload {
   startDate?: string
   /** The shift a collection belongs to (PAY-06). */
   shift?: string
+  /** NEW-423: with `collect` only; how the money was really taken. */
+  method?: string
 }
 
 export interface RefundPayload {
@@ -85,6 +87,11 @@ export const paymentsApi = {
   batchCollect: async (paymentIds: string[]): Promise<ApiResponse<{ collected: number }>> => {
     const { data } = await apiClient.post('/payments/collection-action', { paymentIds })
     return data
+  },
+
+  /** NEW-423: records on the payment that its receipt was printed. */
+  markPrinted: async (id: string): Promise<void> => {
+    await apiClient.post(`/payments/${id}/printed`, {})
   },
 
   uploadProof: async (id: string, file: File): Promise<ApiResponse<{ payment: Payment }>> => {

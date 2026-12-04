@@ -10,6 +10,7 @@ import { Header } from '@/components/layout/header'
 import { PageHeader } from '@/components/features/page-header'
 import { DataTable, Column } from '@/components/features/data-table'
 import { Button } from '@/components/ui/button'
+import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { Label } from '@/components/ui/label'
@@ -38,6 +39,8 @@ import { holdsAtBranch, holdsPermission } from '@/lib/access/menu'
 import { tierAt } from '@/lib/access/tier'
 import { PaymentProofView } from '@/components/features/payment-proof-view'
 import { VerifyPaymentDialog, hasMembershipBreakdown } from '@/components/features/payments/verify-payment-dialog'
+import { RecordCollectionDialog } from '@/components/features/payments/record-collection-dialog'
+import { paymentState } from '@/lib/payments/status'
 
 // NEW-57: the staff member types the member's email; the member lookup turns it into the userId
 // the server wants. The server needs a branch for every payment recorded this way, and the lookup
@@ -69,9 +72,9 @@ class MemberLookupFailedError extends Error {}
 
 const STATUS_TABS = [
   { value: 'all',             label: 'All' },
-  { value: 'PENDING',         label: 'Pending' },
-  { value: 'STAFF_COLLECTED', label: 'Collected' },
-  { value: 'COMPLETED',       label: 'Approved' },
+  { value: 'PENDING',         label: 'Not collected' },
+  { value: 'STAFF_COLLECTED', label: 'Awaiting verification' },
+  { value: 'COMPLETED',       label: 'Verified' },
   { value: 'FAILED',          label: 'Rejected' },
 ]
 
@@ -84,17 +87,11 @@ const STATUS_TABS = [
 const CLIENT_FILTERED_STATUS = 'STAFF_COLLECTED'
 const CLIENT_FILTER_LIMIT = 100
 
+// NEW-420 / NEW-423: the same words as Subscriptions and the Ledger. On this list a failed payment
+// has always meant a rejected one (there is a "Rejected" tab).
 function PaymentStatusBadge({ status }: { status: string }) {
-  const map: Record<string, { label: string; cls: string }> = {
-    PENDING:         { label: 'Pending',   cls: 'bg-yellow-100 text-yellow-800' },
-    STAFF_COLLECTED: { label: 'Collected', cls: 'bg-blue-100 text-blue-800' },
-    COMPLETED:       { label: 'Approved',  cls: 'bg-green-100 text-green-800' },
-    FAILED:          { label: 'Rejected',  cls: 'bg-red-100 text-red-800' },
-    REFUNDED:        { label: 'Refunded',  cls: 'bg-purple-100 text-purple-800' },
-    EXPIRED:         { label: 'Expired',   cls: 'bg-gray-100 text-gray-800' },
-  }
-  const s = map[status] ?? { label: status, cls: 'bg-gray-100 text-gray-800' }
-  return <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${s.cls}`}>{s.label}</span>
+  const state = paymentState({ status })
+  return <Badge variant={status === 'FAILED' ? 'destructive' : state.tone}>{status === 'FAILED' ? 'Rejected' : state.label}</Badge>
 }
 
 export default function PaymentsPage() {
@@ -117,7 +114,6 @@ export default function PaymentsPage() {
   const [recordOpen, setRecordOpen] = useState(false)
   const [recordError, setRecordError] = useState<string | null>(null)
   const [collectTarget, setCollectTarget] = useState<Payment | null>(null)
-  const [collectShift, setCollectShift] = useState('')
   const [rejectTarget, setRejectTarget] = useState<Payment | null>(null)
   const [verifyTarget, setVerifyTarget] = useState<Payment | null>(null)
   const [rejectReason, setRejectReason] = useState('')
@@ -232,21 +228,20 @@ export default function PaymentsPage() {
   })
 
   const actionMutation = useMutation({
-    mutationFn: ({ id, ...payload }: { id: string; action: 'collect' | 'verify' | 'reject'; shift?: string; rejectedReason?: string; waiveJoiningFee?: boolean; startDate?: string }) =>
+    mutationFn: ({ id, ...payload }: { id: string; action: 'verify' | 'reject'; rejectedReason?: string; waiveJoiningFee?: boolean; startDate?: string }) =>
       paymentsApi.paymentAction(id, payload),
     onSuccess: (_, vars) => {
       queryClient.invalidateQueries({ queryKey: ['payments'] })
-      setCollectTarget(null)
       setRejectTarget(null)
       setVerifyTarget(null)
       setActionError(null)
-      const msgs = { collect: 'Payment marked as collected', verify: 'Payment approved', reject: 'Payment rejected' }
+      const msgs = { verify: 'Payment verified', reject: 'Payment rejected' }
       toast({ title: msgs[vars.action] })
     },
     onError: (err) => {
       const message = describeRequestError(err, 'The payment was not updated. Refresh the list and try again.')
       // A dialog shows its own error; a one-click approve has no dialog, so it uses a toast.
-      if (collectTarget || rejectTarget) setActionError(message)
+      if (rejectTarget) setActionError(message)
       else toast({ title: 'Could not update the payment', description: message, variant: 'destructive' })
     },
   })
@@ -338,7 +333,7 @@ export default function PaymentsPage() {
           )}
           {row.status === 'COMPLETED' && (
             <p className="text-xs text-muted-foreground">
-              Approved {row.verifiedAt ? formatDate(row.verifiedAt) : ''}
+              Verified {row.verifiedAt ? formatDate(row.verifiedAt) : ''}
             </p>
           )}
           {row.status === 'FAILED' && row.rejectedReason && (
@@ -380,7 +375,7 @@ export default function PaymentsPage() {
             </Button>
           )
         }
-        if (row.status === 'FAILED' || row.status === 'REFUNDED' || row.status === 'EXPIRED') {
+        if (['FAILED', 'REFUNDED', 'EXPIRED', 'CANCELLED'].includes(row.status)) {
           return <span className="text-muted-foreground text-xs">—</span>
         }
         const mayRecord = canRecordAt(row.branchId)
@@ -395,7 +390,7 @@ export default function PaymentsPage() {
                 size="icon-sm"
                 variant="ghost"
                 className="text-blue-600 hover:text-blue-600 hover:bg-blue-50"
-                onClick={(e) => { e.stopPropagation(); setActionError(null); setCollectShift(''); setCollectTarget(row) }}
+                onClick={(e) => { e.stopPropagation(); setCollectTarget(row) }}
                 title="Mark as Collected (Step 1)"
               >
                 <Inbox className="h-4 w-4" />
@@ -473,12 +468,12 @@ export default function PaymentsPage() {
         <div className="mb-4 p-4 rounded-lg border border-primary/20 bg-primary/5 text-sm">
           <p className="font-medium text-primary mb-1">2-Step Payment Verification</p>
           <div className="text-muted-foreground space-y-0.5">
-            <p><span className="font-medium text-blue-600">Step 1 (Staff):</span> Click <Inbox className="inline h-3.5 w-3.5 mx-0.5" /> to mark payment as collected after receiving cash/proof.</p>
+            <p><span className="font-medium text-blue-600">Step 1 (Staff):</span> Click <Inbox className="inline h-3.5 w-3.5 mx-0.5" /> to record the collection after receiving cash/proof. It then shows as Awaiting verification.</p>
             {canVerify && (
-              <p><span className="font-medium text-green-600">Step 2 (You):</span> Click <ShieldCheck className="inline h-3.5 w-3.5 mx-0.5" /> to give final approval — this activates the member&apos;s subscription.</p>
+              <p><span className="font-medium text-green-600">Step 2 (You):</span> Click <ShieldCheck className="inline h-3.5 w-3.5 mx-0.5" /> to verify it — this activates the member&apos;s subscription.</p>
             )}
             {!canVerify && (
-              <p><span className="font-medium">Step 2 (Approver):</span> Someone with approval rights will give final approval to activate subscriptions.</p>
+              <p><span className="font-medium">Step 2 (Approver):</span> Someone with approval rights will verify it to activate subscriptions.</p>
             )}
           </div>
         </div>
@@ -535,7 +530,7 @@ export default function PaymentsPage() {
               emptyTitle="No payments found"
               emptyDescription={
                 clientFiltered
-                  ? 'None of the latest 100 payments are waiting for final approval.'
+                  ? 'None of the latest 100 payments are awaiting verification.'
                   : 'No payment records match the current filter'
               }
               page={clientFiltered ? 1 : page}
@@ -543,7 +538,7 @@ export default function PaymentsPage() {
               onPageChange={setPage}
             />
             {clientFiltered && rows.length > 0 && (
-              <p className="mt-3 text-xs text-muted-foreground">Showing collected payments among the latest {CLIENT_FILTER_LIMIT}.</p>
+              <p className="mt-3 text-xs text-muted-foreground">Showing payments awaiting verification among the latest {CLIENT_FILTER_LIMIT}.</p>
             )}
           </CardContent>
         </Card>
@@ -682,7 +677,7 @@ export default function PaymentsPage() {
               )}
               {!recordsDirectly && (
                 <p className="text-xs text-muted-foreground bg-blue-50 border border-blue-200 rounded p-2">
-                  This payment will go to the collect box. Mark it as collected after receiving cash, then someone with approval rights will give final approval.
+                  This payment will go to the collect box as Not collected. Record the collection after receiving cash; it is then Awaiting verification until someone with approval rights verifies it.
                 </p>
               )}
 
@@ -699,41 +694,11 @@ export default function PaymentsPage() {
         </DialogContent>
       </Dialog>
 
-      {/* Collect (step 1): optionally name the shift the money was taken in (PAY-06) */}
-      <Dialog open={!!collectTarget} onOpenChange={(open) => !open && setCollectTarget(null)}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Mark as collected</DialogTitle>
-            <DialogDescription>
-              {collectTarget ? `${formatMoney(collectTarget.amount, collectTarget.currency || 'PKR')} from ${collectTarget.user?.fullName ?? 'the member'}. ` : ''}
-              This records that you have the money. Someone with approval rights still gives the final approval.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-2">
-            <Label htmlFor="collect-shift">Shift (optional)</Label>
-            <Input
-              id="collect-shift"
-              placeholder="e.g. Morning"
-              maxLength={20}
-              value={collectShift}
-              onChange={(e) => setCollectShift(e.target.value)}
-            />
-          </div>
-          {actionError && <p className="text-sm font-medium text-destructive" role="alert">{actionError}</p>}
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => setCollectTarget(null)}>Cancel</Button>
-            <Button
-              loading={actionMutation.isPending}
-              onClick={() =>
-                collectTarget &&
-                actionMutation.mutate({ id: collectTarget.id, action: 'collect', ...(collectShift.trim() ? { shift: collectShift.trim() } : {}) })
-              }
-            >
-              Mark as collected
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <RecordCollectionDialog
+        payment={collectTarget}
+        memberName={collectTarget?.user?.fullName}
+        onClose={() => setCollectTarget(null)}
+      />
 
       {/* Refund (PAY-07): full by default, or part of it; always with a reason */}
       <Dialog open={!!refundTarget} onOpenChange={(open) => !open && setRefundTarget(null)}>

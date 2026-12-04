@@ -41,12 +41,16 @@ const enrollSchema = z.object({
 
 type EnrollForm = z.infer<typeof enrollSchema>
 
+// NEW-423: a member is someone activated at least once, so the server's list has nobody "Pending"
+// (a first request is under Subscriptions → New Member Requests).
+const FILTER_OPTIONS = MEMBERSHIP_STATUS_OPTIONS.filter((o) => o.value !== 'PENDING')
+
 export default function MembersPage() {
   const router = useRouter()
   const { toast } = useToast()
   const queryClient = useQueryClient()
   const [search, setSearch] = useState('')
-  // NEW-244: the plan status (Active, Expiring soon, Expired, On hold, Pending), the app's values.
+  // NEW-244: the plan status (Active, Expiring soon, Expired, On hold), the app's values.
   const [statusFilter, setStatusFilter] = useState<'all' | MembershipDisplayStatus>('all')
   const [page, setPage] = useState(1)
   const [enrollOpen, setEnrollOpen] = useState(false)
@@ -256,7 +260,7 @@ export default function MembersPage() {
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All Status</SelectItem>
-              {MEMBERSHIP_STATUS_OPTIONS.map((o) => (
+              {FILTER_OPTIONS.map((o) => (
                 <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>
               ))}
             </SelectContent>

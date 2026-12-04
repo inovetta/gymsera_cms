@@ -22,7 +22,8 @@ import { Separator } from '@/components/ui/separator'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import { isOpenPayment, paymentState } from '@/lib/payments/status'
+import { isAwaitingVerification, isOpenPayment, paymentActions, paymentState } from '@/lib/payments/status'
+import { RecordCollectionDialog } from '@/components/features/payments/record-collection-dialog'
 import { subscriptionsApi, staffActionToast } from '@/lib/api/subscriptions'
 import { paymentsApi } from '@/lib/api/payments'
 import { newIdempotencyKey } from '@/lib/api/idempotency'
@@ -64,7 +65,6 @@ export default function SubscriptionsPage() {
   const [view, setView] = useState<'regular' | 'new_member_requests'>('regular')
   const requestsView = view === 'new_member_requests'
   const [collectOpen, setCollectOpen] = useState(false)
-  const [collectShift, setCollectShift] = useState('')
   const [rejectOpen, setRejectOpen] = useState(false)
   const [rejectReason, setRejectReason] = useState('')
   const [page, setPage] = useState(1)
@@ -141,20 +141,6 @@ export default function SubscriptionsPage() {
     onError: (err: any) => toast({ title: 'Error', description: err?.response?.data?.message ?? 'Failed', variant: 'destructive' }),
   })
 
-  // NEW-420: collects the member's existing payment; it never creates a second one.
-  const collectMutation = useMutation({
-    mutationFn: ({ id, shift }: { id: string; shift?: string }) =>
-      paymentsApi.paymentAction(id, { action: 'collect', ...(shift ? { shift } : {}) }),
-    onSuccess: () => {
-      invalidate()
-      queryClient.invalidateQueries({ queryKey: ['payments'] })
-      setCollectOpen(false)
-      setCollectShift('')
-      toast({ title: 'Collection recorded', description: 'It is now awaiting verification.' })
-    },
-    onError: (err: any) => toast({ title: 'Error', description: err?.response?.data?.message ?? 'Failed', variant: 'destructive' }),
-  })
-
   // POST /payments needs an Idempotency-Key. Same key for a retry of this request; a new one once it succeeded.
   const recordKey = useRef(newIdempotencyKey())
   const recordPaymentMutation = useMutation({
@@ -202,9 +188,14 @@ export default function SubscriptionsPage() {
   const invoice: Invoice | null = detail?.invoice ?? null
   // A9 N2: only a payment approval takes a start date, and only for the member's own request.
   const openPayment = latestPayment && isOpenPayment(latestPayment.status) ? latestPayment : null
-  const mayRecordCollection = !!detail && !!detail.subscription.newMemberRequest && detail.subscription.status === 'PENDING' &&
-    latestPayment?.status === 'PENDING' && holdsAtBranch(organization, detail.subscription.branchId, 'payments.record')
-  const maySetStart = !!detail && !!openPayment && startsOnApproval(detail.subscription) &&
+  // NEW-423: the server's flags say what is still possible; permissions say who may do it.
+  const actions = paymentActions(latestPayment, detail?.subscription.status)
+  const holds = (key: string) => !!detail && holdsAtBranch(organization, detail.subscription.branchId, key)
+  const mayRecordCollection = actions.record && holds('payments.record')
+  const mayVerify = actions.verify && holds('payments.verify')
+  // The server lets either permission reject.
+  const mayReject = actions.reject && (holds('payments.record') || holds('payments.verify'))
+  const maySetStart = !!detail && mayVerify && startsOnApproval(detail.subscription) &&
     holdsAtBranch(organization, detail.subscription.branchId, SET_START_DATE_PERMISSION)
   const timeZone = useBranchTimezone(detail?.subscription.branchId, maySetStart)
   const startDate = maySetStart && startChoice && startChoice.id === detail?.subscription.id ? startChoice.date : ''
@@ -479,7 +470,7 @@ export default function SubscriptionsPage() {
               )}
 
               {/* NEW-407: what this approval is for */}
-              {openPayment && (
+              {openPayment && actions.verify && (
                 <ChargeBreakdown
                   planId={detail.subscription.membershipPlanId}
                   branchId={detail.subscription.branchId}
@@ -506,8 +497,7 @@ export default function SubscriptionsPage() {
                 )}
 
                 {/* Open payment (not collected, or collected and awaiting verification): verify or reject */}
-                {openPayment && (
-                  <>
+                {openPayment && mayVerify && (
                     <Button
                       size="sm"
                       disabled={startInvalid}
@@ -517,6 +507,8 @@ export default function SubscriptionsPage() {
                       <CheckCircle className="h-4 w-4 mr-1" />
                       Verify Payment
                     </Button>
+                )}
+                {openPayment && mayReject && (
                     <Button
                       size="sm"
                       variant="destructive"
@@ -525,7 +517,6 @@ export default function SubscriptionsPage() {
                       <XCircle className="h-4 w-4 mr-1" />
                       Reject Payment
                     </Button>
-                  </>
                 )}
 
                 {/* Record cash payment: only when no payment is open, or the money would be entered twice. */}
@@ -574,31 +565,12 @@ export default function SubscriptionsPage() {
         </DialogContent>
       </Dialog>
 
-      {/* NEW-420: record the collection of a member's own request */}
-      <Dialog open={collectOpen} onOpenChange={setCollectOpen}>
-        <DialogContent className="max-w-sm">
-          <DialogHeader>
-            <DialogTitle>Record collection</DialogTitle>
-          </DialogHeader>
-          <p className="text-sm text-muted-foreground">
-            {openPayment ? `${formatCurrency(openPayment.amount)} · ${openPayment.method.replace(/_/g, ' ')}. ` : ''}
-            Confirm the money has been received. It stays awaiting verification until someone verifies it.
-          </p>
-          <div className="space-y-2">
-            <Label htmlFor="sub-collect-shift">Shift (optional)</Label>
-            <Input id="sub-collect-shift" maxLength={20} value={collectShift} onChange={(e) => setCollectShift(e.target.value)} />
-          </div>
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => setCollectOpen(false)}>Cancel</Button>
-            <Button
-              loading={collectMutation.isPending}
-              onClick={() => openPayment && collectMutation.mutate({ id: openPayment.id, shift: collectShift.trim() || undefined })}
-            >
-              Record collection
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <RecordCollectionDialog
+        payment={collectOpen && mayRecordCollection ? openPayment : null}
+        branchId={detail?.subscription.branchId}
+        memberName={(detail?.subscription as any)?.user?.fullName}
+        onClose={() => setCollectOpen(false)}
+      />
 
       {/* NEW-420: a rejection needs a reason */}
       <Dialog open={rejectOpen} onOpenChange={setRejectOpen}>
@@ -690,6 +662,7 @@ export default function SubscriptionsPage() {
         open={cancelOpen}
         onOpenChange={setCancelOpen}
         onDone={() => invalidate()}
+        voidsCollection={isAwaitingVerification(latestPayment?.status)}
       />
       <RefundPolicyDialog open={policyOpen} onOpenChange={setPolicyOpen} />
 
