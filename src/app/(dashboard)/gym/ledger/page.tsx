@@ -1,6 +1,6 @@
 'use client'
 
-import { useRef, useState } from 'react'
+import { ReactNode, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertCircle, Lock, NotebookPen, Wallet } from 'lucide-react'
 import { Header } from '@/components/layout/header'
@@ -22,11 +22,19 @@ import {
   AdjustmentType,
   LedgerCollector,
   LedgerDayView,
+  LedgerPayment,
   LedgerRangeView,
-  LedgerTotals,
+  UnverifiedBlock,
   isAllBranchesView,
   ledgerApi,
+  readUnverifiedBlock,
 } from '@/lib/api/ledger'
+import { TotalsCards } from '@/components/features/ledger/totals-cards'
+import { EntriesTable } from '@/components/features/ledger/entries-table'
+import { UnverifiedBlockDialog } from '@/components/features/ledger/unverified-block-dialog'
+import { VerifyPaymentDialog, hasMembershipBreakdown } from '@/components/features/payments/verify-payment-dialog'
+import { paymentsApi } from '@/lib/api/payments'
+import { Payment } from '@/types'
 import { ApprovalOutcome, readApprovalOutcome } from '@/lib/api/approvals'
 import { newIdempotencyKey } from '@/lib/api/idempotency'
 import { describeRequestError } from '@/lib/api/request-errors'
@@ -40,34 +48,12 @@ type LedgerTab = 'today' | 'open' | 'weekly' | 'monthly'
 
 const ADJUSTMENT_TYPES: { value: AdjustmentType; label: string }[] = [
   { value: 'DISCREPANCY_NOTE', label: 'Discrepancy note' },
-  { value: 'VARIANCE_ADJUSTMENT', label: 'Variance adjustment' },
+  { value: 'VARIANCE_ADJUSTMENT', label: 'Amount adjustment' },
   { value: 'REVERSAL', label: 'Reversal' },
   { value: 'MISSED_DAY_RECONCILIATION', label: 'Missed-day reconciliation' },
 ]
 
 const adjustmentLabel = (type: string) => ADJUSTMENT_TYPES.find((t) => t.value === type)?.label ?? type.replace(/_/g, ' ')
-
-function TotalsGrid({ totals }: { totals: LedgerTotals }) {
-  const cells: { label: string; value: number; tone?: string }[] = [
-    { label: 'Expected', value: totals.expected },
-    { label: 'Collected', value: totals.collected },
-    { label: 'Verified', value: totals.verified },
-    { label: 'Pending', value: totals.pending },
-    { label: 'Variance', value: totals.variance, tone: toMinor(totals.variance) === 0 ? undefined : 'text-destructive' },
-  ]
-  return (
-    <div className="grid grid-cols-2 gap-3 sm:grid-cols-5" data-testid="ledger-totals">
-      {cells.map((c) => (
-        <Card key={c.label}>
-          <CardContent className="p-4">
-            <p className="text-xs font-medium text-muted-foreground">{c.label}</p>
-            <p className={`mt-1 text-lg font-bold ${c.tone ?? ''}`}>{formatMoney(c.value)}</p>
-          </CardContent>
-        </Card>
-      ))}
-    </div>
-  )
-}
 
 function ByMethod({ byMethod }: { byMethod: Record<string, number> }) {
   const entries = Object.entries(byMethod)
@@ -141,8 +127,8 @@ function ByCollector({ collectors }: { collectors: LedgerCollector[] }) {
 function PanelSkeleton() {
   return (
     <div className="space-y-4" aria-busy="true" data-testid="ledger-loading">
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-        {[1, 2, 3, 4, 5].map((i) => <Skeleton key={i} className="h-20 w-full" />)}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        {[1, 2, 3].map((i) => <Skeleton key={i} className="h-20 w-full" />)}
       </div>
       <Skeleton className="h-40 w-full" />
     </div>
@@ -162,13 +148,14 @@ function LoadError({ error, onRetry }: { error: unknown; onRetry: () => void }) 
   )
 }
 
-function RangePanel({ range, title }: { range: LedgerRangeView; title: string }) {
+function RangePanel({ range, title, entries }: { range: LedgerRangeView; title: string; entries?: ReactNode }) {
   return (
     <div className="space-y-4">
       <p className="text-sm text-muted-foreground">
-        {title}: {range.fromDate} to {range.toDate}
+        {range.fromDate && range.toDate ? `${title}: ${range.fromDate} to ${range.toDate}` : title}
       </p>
-      <TotalsGrid totals={range.totals} />
+      <TotalsCards totals={range.totals} branches={range.branches} />
+      {entries}
       {range.branches && range.branches.length > 0 && (
         <Card>
           <CardHeader className="pb-2"><CardTitle className="text-base">By branch</CardTitle></CardHeader>
@@ -176,7 +163,7 @@ function RangePanel({ range, title }: { range: LedgerRangeView; title: string })
             {range.branches.map((b) => (
               <div key={b.branchId} className="flex justify-between text-sm">
                 <span>{b.branchName}</span>
-                <span className="font-medium">{formatMoney(b.totals.collected)}</span>
+                <span className="font-medium">{formatMoney(b.totals.total ?? b.totals.collected ?? 0)}</span>
               </div>
             ))}
           </CardContent>
@@ -192,7 +179,7 @@ function RangePanel({ range, title }: { range: LedgerRangeView; title: string })
                   {d.businessDate}
                   <Badge variant={d.status === 'CLOSED' ? 'secondary' : 'outline'}>{d.status === 'CLOSED' ? 'Closed' : 'Open'}</Badge>
                 </span>
-                <span className="font-medium">{formatMoney(d.collected)} of {formatMoney(d.expected)}</span>
+                <span className="font-medium">Verified {formatMoney(d.verified ?? 0)} · Total {formatMoney(d.collected ?? 0)}</span>
               </div>
             ))}
           </CardContent>
@@ -220,6 +207,8 @@ export default function LedgerPage() {
   const [notice, setNotice] = useState<ApprovalOutcome | null>(null)
   const [closeOpen, setCloseOpen] = useState(false)
   const [closeError, setCloseError] = useState<string | null>(null)
+  const [closeBlock, setCloseBlock] = useState<UnverifiedBlock | null>(null)
+  const [verifyTarget, setVerifyTarget] = useState<Payment | null>(null)
   const [noteOpen, setNoteOpen] = useState(false)
   const [noteError, setNoteError] = useState<string | null>(null)
   const [noteType, setNoteType] = useState<AdjustmentType>('DISCREPANCY_NOTE')
@@ -292,8 +281,54 @@ export default function LedgerPage() {
       }
       invalidateLedger()
     },
-    onError: (error) => setCloseError(describeRequestError(error, 'The day was not closed. Reload the ledger and try again.')),
+    onError: (error) => {
+      const block = readUnverifiedBlock(error)
+      if (block) {
+        // NEW-420: nothing is closed; show what is in the way, from a fresh read of the day.
+        setCloseOpen(false)
+        setCloseBlock(block)
+        invalidateLedger()
+        return
+      }
+      setCloseError(describeRequestError(error, 'The day was not closed. Reload the ledger and try again.'))
+    },
   })
+
+  const verifyMutation = useMutation({
+    mutationFn: ({ id, ...choices }: { id: string; waiveJoiningFee?: boolean; startDate?: string }) =>
+      paymentsApi.paymentAction(id, { action: 'verify', ...choices }),
+    onSuccess: () => {
+      setVerifyTarget(null)
+      toast({ title: 'Payment verified' })
+      invalidateLedger()
+      for (const key of ['payments', 'staff-subscriptions', 'subscription-detail', 'gym-members']) {
+        queryClient.invalidateQueries({ queryKey: [key] })
+      }
+    },
+    onError: (error) => toast({ title: 'Could not verify the payment', description: describeRequestError(error, 'Reload the ledger and try again.'), variant: 'destructive' }),
+  })
+
+  // A membership payment is approved through the same dialog as on Payments (joining fee, start date).
+  const openVerify = useMutation({
+    mutationFn: async (entry: LedgerPayment) => (await paymentsApi.getPayment(entry.id)).data.payment,
+    onSuccess: (payment) => {
+      if (hasMembershipBreakdown(payment)) setVerifyTarget(payment)
+      else verifyMutation.mutate({ id: payment.id })
+    },
+    onError: (error) => toast({ title: 'Could not open the payment', description: describeRequestError(error, 'Reload the ledger and try again.'), variant: 'destructive' }),
+  })
+  const verifyingId = openVerify.isPending ? openVerify.variables?.id : verifyMutation.isPending ? verifyMutation.variables?.id : null
+  const entriesTable = (payments: LedgerPayment[]) => (
+    <EntriesTable
+      payments={payments}
+      mayVerify={(p) => {
+        const at = p.branchId ?? branchId
+        return !!at && holdsAtBranch(organization, at, 'payments.verify')
+      }}
+      onVerify={(p) => openVerify.mutate(p)}
+      verifyingId={verifyingId}
+    />
+  )
 
   const noteMutation = useMutation({
     mutationFn: ({ ledgerDayId, minor }: { ledgerDayId: string; minor: number | null }) => {
@@ -364,7 +399,14 @@ export default function LedgerPage() {
     if (!data) return null
 
     if (isAllBranchesView(data as never)) {
-      return <RangePanel range={data as unknown as LedgerRangeView} title="Every branch, today" />
+      const merged = data as unknown as LedgerRangeView
+      return (
+        <RangePanel
+          range={merged}
+          title="Every branch, today"
+          entries={merged.payments?.length ? <Card><CardContent className="p-0">{entriesTable(merged.payments)}</CardContent></Card> : null}
+        />
+      )
     }
     const view = data as LedgerDayView
     const open = view.ledgerDay.status === 'OPEN'
@@ -395,13 +437,12 @@ export default function LedgerPage() {
           )}
         </div>
 
-        <TotalsGrid totals={view.totals} />
+        <TotalsCards totals={view.totals} />
 
         {!open && view.ledgerDay.closedAt && (
           <p className="text-xs text-muted-foreground">
             Closed {view.ledgerDay.closedAt.slice(0, 10)}
-            {view.ledgerDay.closedExpectedTotal != null && <> · expected {formatMoney(view.ledgerDay.closedExpectedTotal)}</>}
-            {view.ledgerDay.closedCollectedTotal != null && <> · collected {formatMoney(view.ledgerDay.closedCollectedTotal)}</>}
+            {view.ledgerDay.closedCollectedTotal != null && <> · total at close {formatMoney(view.ledgerDay.closedCollectedTotal)}</>}
             . A closed day is locked: a correction afterwards is a note on an open day.
           </p>
         )}
@@ -430,15 +471,8 @@ export default function LedgerPage() {
           <EmptyState icon={Wallet} title="No collections on this day" description="Payments collected at this branch on this business date will appear here." />
         ) : (
           <Card>
-            <CardHeader className="pb-2"><CardTitle className="text-base">Collections</CardTitle></CardHeader>
-            <CardContent className="space-y-1">
-              {view.payments.map((p) => (
-                <div key={p.id} className="flex items-center justify-between text-sm">
-                  <span className="text-muted-foreground">{p.method.replace(/_/g, ' ')} · {p.status.replace(/_/g, ' ').toLowerCase()}</span>
-                  <span className="font-medium">{formatMoney(p.amount)}</span>
-                </div>
-              ))}
-            </CardContent>
+            <CardHeader className="pb-2"><CardTitle className="text-base">Entries</CardTitle></CardHeader>
+            <CardContent className="p-0">{entriesTable(view.payments)}</CardContent>
           </Card>
         )}
       </div>
@@ -555,6 +589,14 @@ export default function LedgerPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <UnverifiedBlockDialog block={closeBlock} payments={closeDay?.payments ?? []} onClose={() => setCloseBlock(null)} />
+      <VerifyPaymentDialog
+        payment={verifyTarget}
+        onClose={() => setVerifyTarget(null)}
+        loading={verifyMutation.isPending}
+        onConfirm={(p, choices) => verifyMutation.mutate({ id: p.id, ...choices })}
+      />
 
       {/* Reconciliation note / adjustment (PAY-12): a reason is required */}
       <Dialog open={noteOpen} onOpenChange={setNoteOpen}>

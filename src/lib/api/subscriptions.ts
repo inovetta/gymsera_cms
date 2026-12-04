@@ -7,6 +7,8 @@ export interface GetSubscriptionsParams {
   status?: string
   branchId?: string
   userId?: string
+  /** NEW-420 (contract A12): leave out for every row. */
+  view?: 'new_member_requests' | 'regular'
 }
 
 export interface PreviewSubscriptionPayload {
@@ -28,7 +30,9 @@ export interface RecordPaymentForSubPayload {
 }
 
 export const subscriptionsApi = {
-  getStaffSubscriptions: async (params?: GetSubscriptionsParams): Promise<ApiResponse<{ subscriptions: MemberSubscription[] }>> => {
+  getStaffSubscriptions: async (
+    params?: GetSubscriptionsParams
+  ): Promise<ApiResponse<{ subscriptions: MemberSubscription[] }> & { meta?: { pendingNewMemberRequests?: number } }> => {
     const { data } = await apiClient.get('/subscriptions/staff', { params })
     return data
   },

@@ -281,6 +281,9 @@ export interface MemberSubscription {
   id: string
   /** BUG-31: who created it (MEMBER = a request that starts on approval) and a scheduled plan change. */
   createdByRole?: string | null
+  /** NEW-420: a member's own request before their first activation at the branch (server decides). */
+  newMemberRequest?: boolean | null
+  activatedAt?: string | null
   pendingPlanId?: string | null
   pendingPlan?: { id?: string; name?: string | null } | null
   pendingChangeEffectiveDate?: string | null

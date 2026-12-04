@@ -19,6 +19,10 @@ import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Card, CardContent } from '@/components/ui/card'
 import { Separator } from '@/components/ui/separator'
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Label } from '@/components/ui/label'
+import { Textarea } from '@/components/ui/textarea'
+import { isOpenPayment, paymentState } from '@/lib/payments/status'
 import { subscriptionsApi, staffActionToast } from '@/lib/api/subscriptions'
 import { paymentsApi } from '@/lib/api/payments'
 import { newIdempotencyKey } from '@/lib/api/idempotency'
@@ -56,6 +60,13 @@ export default function SubscriptionsPage() {
 
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState<string>('all')
+  // NEW-420: members' own first-time requests are their own list; the server splits them.
+  const [view, setView] = useState<'regular' | 'new_member_requests'>('regular')
+  const requestsView = view === 'new_member_requests'
+  const [collectOpen, setCollectOpen] = useState(false)
+  const [collectShift, setCollectShift] = useState('')
+  const [rejectOpen, setRejectOpen] = useState(false)
+  const [rejectReason, setRejectReason] = useState('')
   const [page, setPage] = useState(1)
 
   const [selectedSub, setSelectedSub] = useState<MemberSubscription | null>(null)
@@ -74,9 +85,11 @@ export default function SubscriptionsPage() {
   const [startChoice, setStartChoice] = useState<{ id: string; date: string } | null>(null)
 
   const { data, isLoading, error: listError, refetch } = useQuery({
-    queryKey: ['staff-subscriptions', statusFilter, page],
+    queryKey: ['staff-subscriptions', view, statusFilter, page],
     queryFn: () => subscriptionsApi.getStaffSubscriptions({
-      status: statusFilter !== 'all' ? statusFilter : undefined,
+      view,
+      // The requests tab always shows every status.
+      status: !requestsView && statusFilter !== 'all' ? statusFilter : undefined,
       page,
       limit: 20,
     }),
@@ -101,6 +114,8 @@ export default function SubscriptionsPage() {
   const invalidate = () => {
     queryClient.invalidateQueries({ queryKey: ['staff-subscriptions'] })
     queryClient.invalidateQueries({ queryKey: ['subscription-detail', selectedSub?.id] })
+    queryClient.invalidateQueries({ queryKey: ['gym-members'] })
+    queryClient.invalidateQueries({ queryKey: ['ledger'] })
   }
 
   const activateMutation = useMutation({
@@ -110,15 +125,32 @@ export default function SubscriptionsPage() {
   })
 
   const verifyMutation = useMutation({
-    mutationFn: ({ id, action, startDate }: { id: string; action: 'verify' | 'reject'; startDate?: string }) =>
+    mutationFn: ({ id, action, startDate, rejectedReason }: { id: string; action: 'verify' | 'reject'; startDate?: string; rejectedReason?: string }) =>
       paymentsApi.verifyOrRejectPayment(id, {
         action,
+        ...(rejectedReason ? { rejectedReason } : {}),
         ...(startDate ? { startDate } : {}),
         ...(action === 'verify' && waiveForPayment === id ? { waiveJoiningFee: true } : {}),
       }),
     onSuccess: (_, vars) => {
       invalidate()
+      setRejectOpen(false)
+      setRejectReason('')
       toast({ title: vars.action === 'verify' ? 'Payment verified — subscription activated' : 'Payment rejected' })
+    },
+    onError: (err: any) => toast({ title: 'Error', description: err?.response?.data?.message ?? 'Failed', variant: 'destructive' }),
+  })
+
+  // NEW-420: collects the member's existing payment; it never creates a second one.
+  const collectMutation = useMutation({
+    mutationFn: ({ id, shift }: { id: string; shift?: string }) =>
+      paymentsApi.paymentAction(id, { action: 'collect', ...(shift ? { shift } : {}) }),
+    onSuccess: () => {
+      invalidate()
+      queryClient.invalidateQueries({ queryKey: ['payments'] })
+      setCollectOpen(false)
+      setCollectShift('')
+      toast({ title: 'Collection recorded', description: 'It is now awaiting verification.' })
     },
     onError: (err: any) => toast({ title: 'Error', description: err?.response?.data?.message ?? 'Failed', variant: 'destructive' }),
   })
@@ -169,7 +201,10 @@ export default function SubscriptionsPage() {
   const latestPayment: Payment | null = detail?.payments?.[0] ?? null
   const invoice: Invoice | null = detail?.invoice ?? null
   // A9 N2: only a payment approval takes a start date, and only for the member's own request.
-  const maySetStart = !!detail && latestPayment?.status === 'PENDING' && startsOnApproval(detail.subscription) &&
+  const openPayment = latestPayment && isOpenPayment(latestPayment.status) ? latestPayment : null
+  const mayRecordCollection = !!detail && !!detail.subscription.newMemberRequest && detail.subscription.status === 'PENDING' &&
+    latestPayment?.status === 'PENDING' && holdsAtBranch(organization, detail.subscription.branchId, 'payments.record')
+  const maySetStart = !!detail && !!openPayment && startsOnApproval(detail.subscription) &&
     holdsAtBranch(organization, detail.subscription.branchId, SET_START_DATE_PERMISSION)
   const timeZone = useBranchTimezone(detail?.subscription.branchId, maySetStart)
   const startDate = maySetStart && startChoice && startChoice.id === detail?.subscription.id ? startChoice.date : ''
@@ -177,13 +212,14 @@ export default function SubscriptionsPage() {
 
   const paymentBadge = (p: Payment | null | undefined) => {
     if (!p) return <Badge variant="outline" className="text-xs">No Payment</Badge>
-    const variant = p.status === 'COMPLETED' ? 'success' : p.status === 'FAILED' ? 'destructive' : 'warning'
-    return <Badge variant={variant as any} className="text-xs">{p.status}</Badge>
+    const state = paymentState(p)
+    return <Badge variant={state.tone} className="text-xs">{state.label}</Badge>
   }
 
   const allSubscriptions = data?.data?.subscriptions ?? []
   const pagination = data?.pagination
   const totalPages = pagination?.totalPages ?? 1
+  const pendingRequests = data?.meta?.pendingNewMemberRequests ?? 0
 
   const columns: Column<MemberSubscription>[] = [
     {
@@ -253,10 +289,23 @@ export default function SubscriptionsPage() {
       <div className="p-6 animate-fade-in">
         <PageHeader
           title="Subscriptions"
-          description={`${pagination?.total ?? 0} total subscriptions`}
+          description={`${pagination?.total ?? 0} ${requestsView ? 'new member requests' : 'total subscriptions'}`}
           action={<Button variant="outline" size="sm" onClick={() => setPolicyOpen(true)}>Refund policy</Button>}
         />
 
+        <Tabs value={view} onValueChange={(v) => { setView(v as typeof view); setPage(1) }} className="mb-4">
+          <TabsList>
+            <TabsTrigger value="regular">Subscriptions</TabsTrigger>
+            <TabsTrigger value="new_member_requests">
+              New Member Requests
+              {pendingRequests > 0 && (
+                <Badge className="ml-2 text-xs" data-testid="pending-requests-badge">{pendingRequests}</Badge>
+              )}
+            </TabsTrigger>
+          </TabsList>
+        </Tabs>
+
+        {!requestsView && (
         <div className="flex flex-col sm:flex-row gap-3 mb-6">
           <Select value={statusFilter} onValueChange={(v) => { setStatusFilter(v); setPage(1) }}>
             <SelectTrigger className="w-48">
@@ -272,6 +321,7 @@ export default function SubscriptionsPage() {
             </SelectContent>
           </Select>
         </div>
+        )}
 
         <DataTable
           columns={columns}
@@ -280,8 +330,8 @@ export default function SubscriptionsPage() {
           error={listError}
           errorWhat="the subscription list"
           onRetry={() => refetch()}
-          emptyTitle="No subscriptions found"
-          emptyDescription="No subscriptions match the selected filters"
+          emptyTitle={requestsView ? 'No new member requests' : 'No subscriptions found'}
+          emptyDescription={requestsView ? 'Requests from people who are not members yet appear here' : 'No subscriptions match the selected filters'}
           page={page}
           totalPages={totalPages}
           onPageChange={setPage}
@@ -398,7 +448,7 @@ export default function SubscriptionsPage() {
                   <CardContent className="p-4 space-y-2">
                     <div className="flex items-center justify-between">
                       <p className="text-sm font-semibold">Payment</p>
-                      <StatusBadge status={latestPayment.status} />
+                      <Badge variant={paymentState(latestPayment).tone}>{paymentState(latestPayment).label}</Badge>
                     </div>
                     <div className="grid grid-cols-3 gap-2 text-xs">
                       <div>
@@ -411,7 +461,7 @@ export default function SubscriptionsPage() {
                       </div>
                       <div>
                         <p className="text-muted-foreground">Date</p>
-                        <p className="font-medium">{formatDate(latestPayment.createdAt)}</p>
+                        <p className="font-medium">{latestPayment.createdAt ? formatDate(latestPayment.createdAt) : '—'}</p>
                       </div>
                     </div>
                     {(latestPayment.proofUrl || latestPayment.proofMissing) && (
@@ -429,16 +479,16 @@ export default function SubscriptionsPage() {
               )}
 
               {/* NEW-407: what this approval is for */}
-              {latestPayment?.status === 'PENDING' && (
+              {openPayment && (
                 <ChargeBreakdown
                   planId={detail.subscription.membershipPlanId}
                   branchId={detail.subscription.branchId}
                   userId={detail.subscription.userId}
-                  currency={latestPayment.currency}
-                  recordedAmount={latestPayment.amount}
+                  currency={openPayment.currency}
+                  recordedAmount={openPayment.amount}
                   mayWaive={holdsAtBranch(organization, detail.subscription.branchId, WAIVE_JOINING_FEE_PERMISSION)}
-                  waive={waiveForPayment === latestPayment.id}
-                  onWaiveChange={(on) => setWaiveForPayment(on ? latestPayment.id : null)}
+                  waive={waiveForPayment === openPayment.id}
+                  onWaiveChange={(on) => setWaiveForPayment(on ? openPayment.id : null)}
                 />
               )}
 
@@ -448,13 +498,20 @@ export default function SubscriptionsPage() {
 
               {/* Actions */}
               <div className="flex flex-wrap gap-2 pt-1">
-                {/* Pending payment: verify or reject */}
-                {latestPayment?.status === 'PENDING' && (
+                {mayRecordCollection && (
+                  <Button size="sm" onClick={() => setCollectOpen(true)}>
+                    <DollarSign className="h-4 w-4 mr-1" />
+                    Record collection
+                  </Button>
+                )}
+
+                {/* Open payment (not collected, or collected and awaiting verification): verify or reject */}
+                {openPayment && (
                   <>
                     <Button
                       size="sm"
                       disabled={startInvalid}
-                      onClick={() => verifyMutation.mutate({ id: latestPayment.id, action: 'verify', startDate: startDate || undefined })}
+                      onClick={() => verifyMutation.mutate({ id: openPayment.id, action: 'verify', startDate: startDate || undefined })}
                       loading={verifyMutation.isPending && (verifyMutation.variables as any)?.action === 'verify'}
                     >
                       <CheckCircle className="h-4 w-4 mr-1" />
@@ -463,8 +520,7 @@ export default function SubscriptionsPage() {
                     <Button
                       size="sm"
                       variant="destructive"
-                      onClick={() => verifyMutation.mutate({ id: latestPayment.id, action: 'reject' })}
-                      loading={verifyMutation.isPending && (verifyMutation.variables as any)?.action === 'reject'}
+                      onClick={() => { setRejectReason(''); setRejectOpen(true) }}
                     >
                       <XCircle className="h-4 w-4 mr-1" />
                       Reject Payment
@@ -472,8 +528,8 @@ export default function SubscriptionsPage() {
                   </>
                 )}
 
-                {/* Record cash payment (for PENDING subscriptions without a verified payment) */}
-                {detail.subscription.status === 'PENDING' && (
+                {/* Record cash payment: only when no payment is open, or the money would be entered twice. */}
+                {detail.subscription.status === 'PENDING' && !openPayment && (
                   <Button size="sm" variant="outline" onClick={() => setRecordPaymentOpen(true)}>
                     <DollarSign className="h-4 w-4 mr-1" />
                     Record Cash Payment
@@ -515,6 +571,56 @@ export default function SubscriptionsPage() {
               </div>
             </div>
           ) : null}
+        </DialogContent>
+      </Dialog>
+
+      {/* NEW-420: record the collection of a member's own request */}
+      <Dialog open={collectOpen} onOpenChange={setCollectOpen}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Record collection</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm text-muted-foreground">
+            {openPayment ? `${formatCurrency(openPayment.amount)} · ${openPayment.method.replace(/_/g, ' ')}. ` : ''}
+            Confirm the money has been received. It stays awaiting verification until someone verifies it.
+          </p>
+          <div className="space-y-2">
+            <Label htmlFor="sub-collect-shift">Shift (optional)</Label>
+            <Input id="sub-collect-shift" maxLength={20} value={collectShift} onChange={(e) => setCollectShift(e.target.value)} />
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setCollectOpen(false)}>Cancel</Button>
+            <Button
+              loading={collectMutation.isPending}
+              onClick={() => openPayment && collectMutation.mutate({ id: openPayment.id, shift: collectShift.trim() || undefined })}
+            >
+              Record collection
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* NEW-420: a rejection needs a reason */}
+      <Dialog open={rejectOpen} onOpenChange={setRejectOpen}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Reject payment</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-2">
+            <Label htmlFor="sub-reject-reason">Reason *</Label>
+            <Textarea id="sub-reject-reason" rows={3} value={rejectReason} onChange={(e) => setRejectReason(e.target.value)} />
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setRejectOpen(false)}>Cancel</Button>
+            <Button
+              variant="destructive"
+              disabled={!rejectReason.trim()}
+              loading={verifyMutation.isPending}
+              onClick={() => openPayment && verifyMutation.mutate({ id: openPayment.id, action: 'reject', rejectedReason: rejectReason.trim() })}
+            >
+              Reject payment
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
 

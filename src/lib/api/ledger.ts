@@ -11,12 +11,23 @@ import { ApiResponse } from '@/types'
  * the CMS formats them and never adds them up.
  */
 
+export interface LedgerBucket {
+  count: number
+  amount: number
+}
+
+/**
+ * NEW-420 (contract A12). The server also sends `variance` for old clients; it is not read here.
+ * The merged every-branch view sends only the plain amounts, so the buckets are optional.
+ */
 export interface LedgerTotals {
-  expected: number
-  collected: number
-  verified: number
-  pending: number
-  variance: number
+  expected?: number
+  collected?: number
+  verified?: number
+  pending?: number
+  awaitingVerification?: LedgerBucket
+  verifiedBucket?: LedgerBucket
+  total?: number
 }
 
 export interface LedgerShift {
@@ -48,6 +59,16 @@ export interface LedgerPayment {
   shift?: string | null
   branchId?: string
   branchName?: string
+  referenceEntityId?: string | null
+  /** NEW-420; all may be null on old records. */
+  collectedAt?: string | null
+  verifiedAt?: string | null
+  collectedBy?: string | null
+  verifiedBy?: string | null
+  collectedByName?: string | null
+  verifiedByName?: string | null
+  source?: 'STAFF' | 'PROVIDER' | null
+  provider?: string | null
 }
 
 export interface LedgerAdjustment {
@@ -177,6 +198,24 @@ export const ledgerApi = {
     idempotencyKey: string
   ): Promise<AxiosResponse> =>
     apiClient.post('/actions/ledger.close', { branchId, payload: day, idempotencyKey }),
+}
+
+/** NEW-420: 409 on a close while collected payments are still unverified. */
+export interface UnverifiedBlock {
+  count: number
+  totalAmount: number
+  paymentIds: string[]
+}
+
+export function readUnverifiedBlock(error: unknown): UnverifiedBlock | null {
+  const body = (error as { response?: { data?: any } })?.response?.data
+  if (body?.code !== 'unverified_payments_block_close') return null
+  const details = body.data ?? body.error?.details ?? {}
+  return {
+    count: details.count ?? details.paymentIds?.length ?? 0,
+    totalAmount: details.totalAmount ?? 0,
+    paymentIds: details.paymentIds ?? [],
+  }
 }
 
 export const isAllBranchesView = (v: LedgerDayView | LedgerAllBranchesView): v is LedgerAllBranchesView =>

@@ -26,6 +26,7 @@ import { useDebounce } from '@/hooks/use-debounce'
 import { useToast } from '@/hooks/use-toast'
 import { useGymAccess } from '@/hooks/use-gym-access'
 import { holdsAtBranch } from '@/lib/access/menu'
+import { enrollToast } from '@/lib/members/enroll-toast'
 import { ChargeBreakdown } from '@/components/features/payments/charge-breakdown'
 import { WAIVE_JOINING_FEE_PERMISSION } from '@/lib/payments/charge'
 
@@ -96,11 +97,7 @@ export default function MembersPage() {
     }),
     onSuccess: (res) => {
       queryClient.invalidateQueries({ queryKey: ['gym-members'] })
-      const { userCreated } = res.data
-      toast({
-        title: 'Member enrolled successfully',
-        description: userCreated ? 'A new account was created for this member.' : 'Member added to this gym.',
-      })
+      toast(enrollToast(res.data))
       setEnrollOpen(false)
       resetEnrollDialog()
     },
