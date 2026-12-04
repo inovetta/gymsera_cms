@@ -15,6 +15,8 @@ export interface ApprovalRequest {
   module: string | null
   dangerous: boolean
   summary: string | null
+  /** The action's own input; `ledger.close` sends the day it wants closed. */
+  payload?: { ledgerDayId?: string; businessDate?: string } | null
   status: ApprovalStatus
   branch: { id: string; name: string } | null
   requestedBy: string | null

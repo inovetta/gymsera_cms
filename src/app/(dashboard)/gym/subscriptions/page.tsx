@@ -22,7 +22,7 @@ import { Separator } from '@/components/ui/separator'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import { isAwaitingVerification, isOpenPayment, paymentActions, paymentState } from '@/lib/payments/status'
+import { isOpenPayment, paymentActions, paymentState } from '@/lib/payments/status'
 import { RecordCollectionDialog } from '@/components/features/payments/record-collection-dialog'
 import { subscriptionsApi, staffActionToast } from '@/lib/api/subscriptions'
 import { paymentsApi } from '@/lib/api/payments'
@@ -189,7 +189,7 @@ export default function SubscriptionsPage() {
   // A9 N2: only a payment approval takes a start date, and only for the member's own request.
   const openPayment = latestPayment && isOpenPayment(latestPayment.status) ? latestPayment : null
   // NEW-423: the server's flags say what is still possible; permissions say who may do it.
-  const actions = paymentActions(latestPayment, detail?.subscription.status)
+  const actions = paymentActions(latestPayment)
   const holds = (key: string) => !!detail && holdsAtBranch(organization, detail.subscription.branchId, key)
   const mayRecordCollection = actions.record && holds('payments.record')
   const mayVerify = actions.verify && holds('payments.verify')
@@ -662,7 +662,6 @@ export default function SubscriptionsPage() {
         open={cancelOpen}
         onOpenChange={setCancelOpen}
         onDone={() => invalidate()}
-        voidsCollection={isAwaitingVerification(latestPayment?.status)}
       />
       <RefundPolicyDialog open={policyOpen} onOpenChange={setPolicyOpen} />
 

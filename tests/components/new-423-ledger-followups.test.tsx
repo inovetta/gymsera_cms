@@ -10,7 +10,7 @@ import { ledgerApi } from '@/lib/api/ledger'
 import { refundsApi } from '@/lib/api/refunds'
 import { organizationsApi } from '@/lib/api/organizations'
 import { meApi, MyContext } from '@/lib/api/me'
-import { paymentActions } from '@/lib/payments/status'
+import { paymentActions, paymentState } from '@/lib/payments/status'
 import { ok } from '../fixtures/team'
 import { frontDeskContext, withPermissions } from '../fixtures/context'
 
@@ -44,31 +44,26 @@ beforeEach(() => {
 })
 afterEach(() => { vi.restoreAllMocks(); toast.mockClear() })
 
-describe('paymentActions: the server flags, narrowed', () => {
+describe('paymentActions: the server flags decide', () => {
   const flags = (canRecordCollection: boolean, canVerify: boolean, canReject: boolean) => ({ canRecordCollection, canVerify, canReject })
 
-  it('no collection once collected, even though the flag stays true', () => {
-    expect(paymentActions({ status: 'STAFF_COLLECTED', ...flags(true, true, true) }, 'PENDING'))
+  it('follows the flags exactly: collected money on a closed request can be verified or rejected', () => {
+    expect(paymentActions({ status: 'STAFF_COLLECTED', ...flags(false, true, true) }))
       .toEqual({ record: false, verify: true, reject: true })
   })
-  it('nothing on a cancelled, rejected or failed request with no money held', () => {
-    expect(paymentActions({ status: 'PENDING', ...flags(false, false, true) }, 'CANCELLED'))
-      .toEqual({ record: false, verify: false, reject: false })
-    expect(paymentActions({ status: 'FAILED', ...flags(false, false, false) }, 'PENDING'))
-      .toEqual({ record: false, verify: false, reject: false })
-  })
-  it('money already collected on a cancelled membership can still be rejected', () => {
-    expect(paymentActions({ status: 'STAFF_COLLECTED', ...flags(false, false, true) }, 'CANCELLED'))
-      .toEqual({ record: false, verify: false, reject: true })
-  })
   it('a false flag hides the action whatever the state', () => {
-    expect(paymentActions({ status: 'PENDING', ...flags(false, false, false) }, 'PENDING'))
+    expect(paymentActions({ status: 'PENDING', ...flags(false, false, false) }))
       .toEqual({ record: false, verify: false, reject: false })
+  })
+  it('without flags, a voided payment (status FAILED, paymentStatus CANCELLED) offers nothing and reads Cancelled', () => {
+    const voided = { status: 'FAILED', paymentStatus: 'CANCELLED' }
+    expect(paymentActions(voided)).toEqual({ record: false, verify: false, reject: false })
+    expect(paymentState(voided).label).toBe('Cancelled')
   })
 })
 
 describe('Subscriptions detail', () => {
-  const seed = (status: string, flags: Record<string, boolean> = {}, subStatus = 'PENDING') => {
+  const seed = (status: string, flags: Record<string, boolean | string> = {}, subStatus = 'PENDING') => {
     const payment = { id: 'pay-1', status, amount: 1000, method: 'BANK_TRANSFER', currency: 'PKR', ...flags }
     const row = {
       id: 's1', userId: 'u1', branchId: 'branch-1', membershipPlanId: 'p1', status: subStatus, newMemberRequest: true,
@@ -87,7 +82,7 @@ describe('Subscriptions detail', () => {
   const names = ['Record collection', 'Verify Payment', 'Reject Payment']
 
   it('offers nothing on a cancelled request', async () => {
-    seed('CANCELLED', { canRecordCollection: false, canVerify: false, canReject: false }, 'CANCELLED')
+    seed('FAILED', { paymentStatus: 'CANCELLED', canRecordCollection: false, canVerify: false, canReject: false }, 'CANCELLED')
     mount(<SubscriptionsPage />, withPermissions(frontDeskContext, both))
     const detail = await openDetail()
     expect((await within(detail).findAllByText('Cancelled')).length).toBeGreaterThan(0)
@@ -120,17 +115,25 @@ describe('Subscriptions detail', () => {
     expect(await screen.findByRole('alert', { hidden: true })).toHaveTextContent('Ledger day 2026-12-04 for this branch is closed.')
   })
 
-  it('cancelling after collection asks why and sends it', async () => {
+  it('verifies or rejects collected money on a cancelled request, as the flags say', async () => {
+    seed('STAFF_COLLECTED', { canRecordCollection: false, canVerify: true, canReject: true }, 'CANCELLED')
+    mount(<SubscriptionsPage />, withPermissions(frontDeskContext, both))
+    const detail = await openDetail()
+    expect(await within(detail).findByRole('button', { name: 'Verify Payment' })).toBeInTheDocument()
+    expect(within(detail).getByRole('button', { name: 'Reject Payment' })).toBeInTheDocument()
+    expect(within(detail).queryByRole('button', { name: 'Record collection' })).not.toBeInTheDocument()
+  })
+
+  it('cancels a membership with collected money without asking a reason', async () => {
     seed('STAFF_COLLECTED')
     const cancel = vi.spyOn(subscriptionsApi, 'cancelSubscription').mockResolvedValue(ok({ status: 'EXECUTED' }) as never)
     mount(<SubscriptionsPage />, withPermissions(frontDeskContext, both))
     const detail = await openDetail()
     fireEvent.click(await within(detail).findByRole('button', { name: 'Cancel' }))
     const confirm = await screen.findByRole('button', { name: 'Cancel subscription' })
-    expect(confirm).toBeDisabled()
-    fireEvent.change(screen.getByLabelText(/being voided/), { target: { value: 'Returned in cash' } })
+    expect(screen.queryByLabelText(/being voided/)).not.toBeInTheDocument()
     fireEvent.click(confirm)
-    await waitFor(() => expect(cancel).toHaveBeenCalledWith('s1', undefined, 'Returned in cash'))
+    await waitFor(() => expect(cancel).toHaveBeenCalledWith('s1', undefined))
   })
 })
 
@@ -140,7 +143,8 @@ describe('Ledger', () => {
     memberName: 'Mina Mixed', email: 'qa+mina@example.test', collectedByName: 'Dana Desk', source: 'STAFF', branchId: 'branch-1',
   }
   const totals = {
-    awaitingVerification: { count: 1, amount: 1000 }, verifiedBucket: { count: 2, amount: 300 }, total: { count: 3, amount: 1300 },
+    awaitingVerification: { count: 1, amount: 1000 }, verifiedBucket: { count: 2, amount: 300 },
+    total: 1300, totalBucket: { count: 3, amount: 1300 },
   }
   const day = {
     ledgerDay: { id: 'day-1', branchId: 'branch-1', businessDate: '2026-12-04', status: 'OPEN' },
@@ -153,7 +157,7 @@ describe('Ledger', () => {
     vi.spyOn(ledgerApi, 'openDays').mockResolvedValue(ok({ days: [] }) as never)
   })
 
-  it('reads the total bucket and names the member with the contact the server sent', async () => {
+  it('reads totalBucket beside the numeric total and names the member with the contact the server sent', async () => {
     mount(<LedgerPage />, withPermissions(frontDeskContext, keys))
     expect(await screen.findByTestId('ledger-totals')).toHaveTextContent(/Total.*1,300.*3 payments/)
     expect(screen.getByTestId('ledger-entry')).toHaveTextContent('Mina Mixed')
@@ -174,11 +178,11 @@ describe('Ledger', () => {
     expect(receipt).toHaveTextContent('Dana Desk')
   })
 
-  it('This month pages the entries from the server, reading the other row shape', async () => {
+  it('This month pages the entries from the server, with member and collector names', async () => {
     vi.spyOn(ledgerApi, 'monthly').mockResolvedValue(ok({ fromDate: '2026-12-01', toDate: '2026-12-31', totals, byMethod: {}, byCollector: [] }) as never)
     const entries = vi.spyOn(ledgerApi, 'entries').mockImplementation(async (q) => ok({
       entries: [{ id: `e${q.page}`, userId: 'u', amount: 10, method: 'CASH', status: 'VERIFIED',
-        user: { fullName: `Page ${q.page}` }, collector: { fullName: 'Dana Desk' }, verifiedByName: 'Olive Owner' }],
+        memberName: `Page ${q.page}`, collectedByName: 'Dana Desk', verifiedByName: 'Olive Owner' }],
       pagination: { total: 21, page: q.page, limit: 20, totalPages: 2 },
     }) as never)
     mount(<LedgerPage />, withPermissions(frontDeskContext, keys))

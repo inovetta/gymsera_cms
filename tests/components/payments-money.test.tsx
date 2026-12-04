@@ -136,6 +136,19 @@ describe('Payments — money rules (PAY-02, REL-01)', () => {
 })
 
 describe('Payments — actions and states', () => {
+  it('NEW-423: a row offers only what the server’s flags allow; a voided payment reads Cancelled', async () => {
+    getPayments.mockResolvedValue(ok({ payments: [
+      row('p1', 'PENDING', { paymentStatus: 'PENDING', canRecordCollection: false, canVerify: false, canReject: false }),
+      row('p3', 'FAILED', { paymentStatus: 'CANCELLED', canRecordCollection: false, canVerify: false, canReject: false }),
+    ] }) as never)
+    renderPage()
+    await screen.findByText('Member p3')
+    const voided = screen.getByRole('row', { name: /Member p3/ })
+    expect(within(voided).getByText('Cancelled')).toBeInTheDocument()
+    expect(within(voided).queryByRole('button')).not.toBeInTheDocument()
+    expect(within(screen.getByRole('row', { name: /Member p1/ })).queryByRole('button')).not.toBeInTheDocument()
+  })
+
   it('collect asks for the shift and posts it', async () => {
     renderPage()
     await screen.findByText('Member p1')

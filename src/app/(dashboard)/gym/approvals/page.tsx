@@ -21,6 +21,8 @@ import { teamErrorMessage } from '@/lib/team/access'
 import { useToast } from '@/hooks/use-toast'
 import { cn } from '@/lib/utils'
 import { MemberRefundRequests } from '@/components/features/refunds/member-refund-requests'
+import { UnverifiedBlockDialog } from '@/components/features/ledger/unverified-block-dialog'
+import { ledgerApi, readUnverifiedBlock, UnverifiedBlock } from '@/lib/api/ledger'
 
 const APPROVALS_MINE_KEY = ['approvals', 'mine'] as const
 
@@ -53,6 +55,15 @@ function ApprovalsPageContent() {
   const [rejectReason, setRejectReason] = useState('')
   const [withdrawTarget, setWithdrawTarget] = useState<ApprovalRequest | null>(null)
   const [decisionError, setDecisionError] = useState<string | null>(null)
+  // NEW-423: a close approved after another collection is refused like a direct close.
+  const [closeBlock, setCloseBlock] = useState<{ block: UnverifiedBlock; branchId?: string; businessDate?: string } | null>(null)
+  // For the dialog's rows only; without the right to read the day it names the payments by id.
+  const blockedDay = useQuery({
+    queryKey: ['ledger', 'day', closeBlock?.branchId, closeBlock?.businessDate],
+    queryFn: () => ledgerApi.day(closeBlock!.businessDate!, closeBlock!.branchId!),
+    enabled: !!closeBlock?.branchId && !!closeBlock?.businessDate,
+    retry: false,
+  })
 
   const waitingQuery = useQuery({
     queryKey: APPROVALS_WAITING_KEY,
@@ -72,7 +83,15 @@ function ApprovalsPageContent() {
       refresh()
       toast({ title: reason === undefined ? 'Approved' : 'Rejected' })
     },
-    onError: (err) => {
+    onError: (err, { request }) => {
+      const block = readUnverifiedBlock(err)
+      if (block) {
+        // Nothing was closed and the request still waits.
+        setCloseBlock({ block, branchId: request.branch?.id, businessDate: request.payload?.businessDate })
+        setDecisionError(null)
+        refresh()
+        return
+      }
       // The server re-checks at decision time (RBAC-04): the request may already be
       // decided, the approver may have lost the right, or the requester may be gone.
       // Say why, and reload so a card that can no longer be decided is not left behind.
@@ -227,6 +246,12 @@ function ApprovalsPageContent() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <UnverifiedBlockDialog
+        block={closeBlock?.block ?? null}
+        payments={blockedDay.data?.data?.payments ?? []}
+        onClose={() => setCloseBlock(null)}
+      />
 
       <ConfirmDialog
         open={!!withdrawTarget}

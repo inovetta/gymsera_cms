@@ -18,17 +18,24 @@ const STATES: Record<string, { label: string; tone: Tone }> = {
   CANCELLED: { label: 'Cancelled', tone: 'secondary' },
 }
 
-export function paymentState(payment: { status?: string | null; rejectedReason?: string | null }) {
+/**
+ * NEW-423 (A12.1): `status` stays in the old set for old clients (a voided payment reads FAILED);
+ * `paymentStatus` is the exact value. Not for ledger entries, whose `status` is the ledger group.
+ */
+export const exactStatus = (payment: { status?: string | null; paymentStatus?: string | null }) =>
+  payment.paymentStatus ?? payment.status ?? ''
+
+export function paymentState(payment: { status?: string | null; paymentStatus?: string | null; rejectedReason?: string | null }) {
   // A rejection leaves FAILED with the reason; the list rows carry no reason and read "Failed".
-  if (payment.status === 'FAILED' && payment.rejectedReason) return { label: 'Rejected', tone: 'destructive' as Tone }
-  const status = payment.status ?? ''
-  return STATES[status] ?? { label: status ? status.replace(/_/g, ' ') : '—', tone: 'secondary' as Tone }
+  const raw = payment.status === 'FAILED' ? exactStatus(payment) : payment.status ?? ''
+  if (raw === 'FAILED' && payment.rejectedReason) return { label: 'Rejected', tone: 'destructive' as Tone }
+  return STATES[raw] ?? { label: raw ? raw.replace(/_/g, ' ') : '—', tone: 'secondary' as Tone }
 }
 
 export const isAwaitingVerification = (status?: string | null) =>
   status === 'STAFF_COLLECTED' || status === 'COLLECTED_AWAITING_VERIFICATION'
 
-/** Not yet verified or refused: the payment can still be verified or rejected. */
+/** Not yet verified or refused. */
 export const isOpenPayment = (status?: string | null) => status === 'PENDING' || isAwaitingVerification(status)
 
 /** NEW-423 (contract A12.1): the server's answer to what may still be done with a payment. */
@@ -38,27 +45,18 @@ export interface PaymentFlags {
   canReject?: boolean
 }
 
-const CLOSED_MEMBERSHIP = ['CANCELLED', 'REJECTED', 'FAILED']
-
 /**
- * What the screens may offer for a payment, before permissions. The server's flags decide; where it
- * sends none (ledger entries, an older API) the payment's own state does. Two narrowings, because the
- * flags are wider than the actions:
- * - `canRecordCollection` stays true after collection, so it also needs an uncollected payment;
- * - `canReject` stays true on a cancelled membership: kept only when money was collected, since
- *   rejecting it is then the one way to clear it from the day.
+ * What the screens may offer for a payment, before the screen's own permission check. The server's
+ * flags decide; the payment's state is read only where a payload carries none.
  */
 export function paymentActions(
-  payment: ({ status?: string | null } & PaymentFlags) | null | undefined,
-  membershipStatus?: string | null
+  payment: ({ status?: string | null; paymentStatus?: string | null } & PaymentFlags) | null | undefined
 ) {
   if (!payment) return { record: false, verify: false, reject: false }
-  const open = isOpenPayment(payment.status)
-  const collected = isAwaitingVerification(payment.status)
-  const closed = CLOSED_MEMBERSHIP.includes(membershipStatus ?? '')
+  const status = payment.status === 'FAILED' ? exactStatus(payment) : payment.status
   return {
-    record: payment.status === 'PENDING' && (payment.canRecordCollection ?? !closed),
-    verify: open && (payment.canVerify ?? !closed),
-    reject: open && (payment.canReject ?? true) && (!closed || collected),
+    record: payment.canRecordCollection ?? status === 'PENDING',
+    verify: payment.canVerify ?? isOpenPayment(status),
+    reject: payment.canReject ?? isOpenPayment(status),
   }
 }

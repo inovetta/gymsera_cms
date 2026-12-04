@@ -6,6 +6,7 @@ import ApprovalsPage from '@/app/(dashboard)/gym/approvals/page'
 import { SubmittedForApprovalNotice } from '@/components/features/approvals/submitted-for-approval-notice'
 import { approvalsApi, readApprovalOutcome, ApprovalRequest } from '@/lib/api/approvals'
 import apiClient from '@/lib/api/client'
+import { ledgerApi } from '@/lib/api/ledger'
 import { apiError, ok } from '../fixtures/team'
 
 let tabParam: string | null = null
@@ -82,6 +83,26 @@ describe('approvalsApi — the endpoints the mobile app calls (UX-13)', () => {
 })
 
 describe('ApprovalsPage (UX-13)', () => {
+  it('NEW-423: a close approved after another collection opens the direct close’s dialog, from the day it names', async () => {
+    vi.spyOn(approvalsApi, 'list').mockResolvedValue(ok([request({
+      actionKey: 'ledger.close', summary: 'Close the ledger day', payload: { ledgerDayId: 'day-1', businessDate: '2026-12-04' },
+    })]) as never)
+    vi.spyOn(approvalsApi, 'mine').mockResolvedValue(ok([]) as never)
+    vi.spyOn(approvalsApi, 'approve').mockRejectedValue({ response: { status: 409, data: {
+      code: 'unverified_payments_block_close', message: 'Unverified payments block closing this day',
+      data: { count: 1, totalAmount: 1000, paymentIds: ['pay-await'] },
+    } } })
+    const day = vi.spyOn(ledgerApi, 'day').mockResolvedValue(ok({
+      payments: [{ id: 'pay-await', amount: 1000, method: 'CASH', status: 'COLLECTED_AWAITING_VERIFICATION', collectedByName: 'Dana Desk' }],
+    }) as never)
+    renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: /approve/i }))
+    expect(await screen.findByText('This day cannot be closed yet')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByTestId('unverified-payments')).toHaveTextContent('Dana Desk'))
+    expect(day).toHaveBeenCalledWith('2026-12-04', 'branch-1')
+    expect(screen.queryByTestId('decision-error')).not.toBeInTheDocument()
+  })
+
   it('shows "Waiting on you" with who asked, where and when, and approves with POST /approvals/:id/approve', async () => {
     vi.spyOn(approvalsApi, 'list').mockResolvedValue(ok([request()]) as never)
     vi.spyOn(approvalsApi, 'mine').mockResolvedValue(ok([]) as never)

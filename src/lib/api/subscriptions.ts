@@ -62,16 +62,11 @@ export const subscriptionsApi = {
   // NEW-253: with `refund`, the payment is returned too (the server checks policy, amount and who may refund).
   cancelSubscription: async (
     id: string,
-    refund?: { amount?: number; reason?: string },
-    /** NEW-423: required by the server once money was collected for it. */
-    voidReason?: string
+    refund?: { amount?: number; reason?: string }
   ): Promise<ApiResponse<StaffSubscriptionActionResult>> => {
-    const body = {
-      ...(refund
-        ? { refund: true, ...(refund.amount !== undefined ? { refundAmount: refund.amount } : {}), ...(refund.reason ? { refundReason: refund.reason } : {}) }
-        : {}),
-      ...(voidReason ? { voidReason } : {}),
-    }
+    const body = refund
+      ? { refund: true, ...(refund.amount !== undefined ? { refundAmount: refund.amount } : {}), ...(refund.reason ? { refundReason: refund.reason } : {}) }
+      : {}
     const { data } = await apiClient.post(`/subscriptions/staff/${id}/cancel`, body)
     return data
   },

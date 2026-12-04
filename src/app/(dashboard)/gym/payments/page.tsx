@@ -40,7 +40,7 @@ import { tierAt } from '@/lib/access/tier'
 import { PaymentProofView } from '@/components/features/payment-proof-view'
 import { VerifyPaymentDialog, hasMembershipBreakdown } from '@/components/features/payments/verify-payment-dialog'
 import { RecordCollectionDialog } from '@/components/features/payments/record-collection-dialog'
-import { paymentState } from '@/lib/payments/status'
+import { exactStatus, paymentActions, paymentState } from '@/lib/payments/status'
 
 // NEW-57: the staff member types the member's email; the member lookup turns it into the userId
 // the server wants. The server needs a branch for every payment recorded this way, and the lookup
@@ -88,8 +88,9 @@ const CLIENT_FILTERED_STATUS = 'STAFF_COLLECTED'
 const CLIENT_FILTER_LIMIT = 100
 
 // NEW-420 / NEW-423: the same words as Subscriptions and the Ledger. On this list a failed payment
-// has always meant a rejected one (there is a "Rejected" tab).
-function PaymentStatusBadge({ status }: { status: string }) {
+// has always meant a rejected one (there is a "Rejected" tab); a voided one reads "Cancelled".
+function PaymentStatusBadge({ payment }: { payment: Payment }) {
+  const status = exactStatus(payment)
   const state = paymentState({ status })
   return <Badge variant={status === 'FAILED' ? 'destructive' : state.tone}>{status === 'FAILED' ? 'Rejected' : state.label}</Badge>
 }
@@ -325,7 +326,7 @@ export default function PaymentsPage() {
       header: 'Status',
       cell: (row) => (
         <div className="space-y-1">
-          <PaymentStatusBadge status={row.status} />
+          <PaymentStatusBadge payment={row} />
           {row.status === 'STAFF_COLLECTED' && (
             <p className="text-xs text-muted-foreground">
               Collected {row.collectedAt ? formatDate(row.collectedAt) : ''}
@@ -375,17 +376,17 @@ export default function PaymentsPage() {
             </Button>
           )
         }
-        if (['FAILED', 'REFUNDED', 'EXPIRED', 'CANCELLED'].includes(row.status)) {
-          return <span className="text-muted-foreground text-xs">—</span>
-        }
-        const mayRecord = canRecordAt(row.branchId)
-        const mayVerify = canVerifyAt(row.branchId)
-        if (!mayRecord && !mayVerify) return <span className="text-muted-foreground text-xs">—</span>
+        // NEW-423: the server's flags say what is still possible; permissions say who may do it.
+        const actions = paymentActions(row)
+        const mayRecord = actions.record && canRecordAt(row.branchId)
+        const mayVerify = actions.verify && canVerifyAt(row.branchId)
+        const mayReject = actions.reject && canRecordAt(row.branchId)
+        if (!mayRecord && !mayVerify && !mayReject) return <span className="text-muted-foreground text-xs">—</span>
 
         return (
           <div className="flex items-center gap-1">
             {/* Collect — payments.record, when PENDING */}
-            {mayRecord && row.status === 'PENDING' && (
+            {mayRecord && (
               <Button
                 size="icon-sm"
                 variant="ghost"
@@ -420,7 +421,7 @@ export default function PaymentsPage() {
             )}
 
             {/* Reject — payments.record (the same key the server asks for); needs a reason, as in the app */}
-            {mayRecord && (
+            {mayReject && (
             <Button
               size="icon-sm"
               variant="ghost"

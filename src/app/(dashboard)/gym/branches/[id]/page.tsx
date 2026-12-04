@@ -29,6 +29,7 @@ import { formatDate, formatCurrency, getInitials } from '@/lib/utils'
 import { useToast } from '@/hooks/use-toast'
 import { useGymAccess } from '@/hooks/use-gym-access'
 import { holdsAtBranch } from '@/lib/access/menu'
+import { exactStatus, paymentActions } from '@/lib/payments/status'
 
 function StatCard({ title, value, subtitle, icon: Icon, colorClass = 'text-primary' }: {
   title: string
@@ -62,6 +63,7 @@ function PaymentStatusBadge({ status }: { status: string }) {
     COMPLETED:       { label: 'Approved',  cls: 'bg-green-100 text-green-800' },
     FAILED:          { label: 'Rejected',  cls: 'bg-red-100 text-red-800' },
     REFUNDED:        { label: 'Refunded',  cls: 'bg-purple-100 text-purple-800' },
+    CANCELLED:       { label: 'Cancelled', cls: 'bg-gray-100 text-gray-800' },
   }
   const s = map[status] ?? { label: status, cls: 'bg-gray-100 text-gray-800' }
   return <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${s.cls}`}>{s.label}</span>
@@ -237,7 +239,7 @@ export default function BranchDetailPage() {
     },
     { key: 'amount', header: 'Amount', cell: (row) => <span className="font-semibold text-sm">{formatCurrency(row.amount)}</span> },
     { key: 'method', header: 'Method', cell: (row) => <span className="text-xs bg-secondary px-2 py-0.5 rounded-full">{row.method}</span> },
-    { key: 'status', header: 'Status', cell: (row) => <PaymentStatusBadge status={row.status} /> },
+    { key: 'status', header: 'Status', cell: (row) => <PaymentStatusBadge status={exactStatus(row)} /> },
     {
       key: 'date',
       header: 'Date',
@@ -247,26 +249,28 @@ export default function BranchDetailPage() {
       key: 'actions',
       header: 'Actions',
       cell: (row) => {
-        if (row.status === 'COMPLETED' || row.status === 'FAILED' || row.status === 'REFUNDED') {
+        // NEW-423: the server's flags say what is still possible.
+        const actions = paymentActions(row)
+        if (!(actions.record && canRecord) && !(actions.verify && canVerify) && !(actions.reject && canRecord)) {
           return <span className="text-muted-foreground text-xs">—</span>
         }
         return (
           <div className="flex items-center gap-1">
-            {canRecord && row.status === 'PENDING' && (
+            {canRecord && actions.record && (
               <Button size="icon-sm" variant="ghost" className="text-blue-600 hover:bg-blue-50"
                 onClick={(e) => { e.stopPropagation(); paymentActionMutation.mutate({ id: row.id, action: 'collect' }) }}
                 title="Mark as Collected">
                 <Inbox className="h-4 w-4" />
               </Button>
             )}
-            {canVerify && (
+            {canVerify && actions.verify && (
               <Button size="icon-sm" variant="ghost" className="text-success hover:bg-success/10"
                 onClick={(e) => { e.stopPropagation(); paymentActionMutation.mutate({ id: row.id, action: 'verify' }) }}
                 title="Final Approval">
                 <ShieldCheck className="h-4 w-4" />
               </Button>
             )}
-            {canRecord && (
+            {canRecord && actions.reject && (
               <Button size="icon-sm" variant="ghost" className="text-destructive hover:bg-destructive/10"
                 onClick={(e) => { e.stopPropagation(); paymentActionMutation.mutate({ id: row.id, action: 'reject' }) }}
                 title="Reject">
