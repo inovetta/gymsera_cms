@@ -89,13 +89,14 @@ describe('Subscriptions detail', () => {
     for (const name of names) expect(within(detail).queryByRole('button', { name })).not.toBeInTheDocument()
   })
 
-  it('hides Verify without payments.verify', async () => {
+  // NEW-423 hotfix: the server asks payments.verify to reject (gymsera_be c0f5b82).
+  it('hides Verify and Reject without payments.verify', async () => {
     seed('PENDING', { canRecordCollection: true, canVerify: true, canReject: true })
     mount(<SubscriptionsPage />, frontDeskContext)
     const detail = await openDetail()
     expect(await within(detail).findByRole('button', { name: 'Record collection' })).toBeInTheDocument()
     expect(within(detail).queryByRole('button', { name: 'Verify Payment' })).not.toBeInTheDocument()
-    expect(within(detail).getByRole('button', { name: 'Reject Payment' })).toBeInTheDocument()
+    expect(within(detail).queryByRole('button', { name: 'Reject Payment' })).not.toBeInTheDocument()
   })
 
   it('Record collection preselects the requested method, names the business day and sends the chosen one', async () => {

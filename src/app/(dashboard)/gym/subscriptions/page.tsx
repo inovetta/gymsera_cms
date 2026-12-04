@@ -193,8 +193,8 @@ export default function SubscriptionsPage() {
   const holds = (key: string) => !!detail && holdsAtBranch(organization, detail.subscription.branchId, key)
   const mayRecordCollection = actions.record && holds('payments.record')
   const mayVerify = actions.verify && holds('payments.verify')
-  // The server lets either permission reject.
-  const mayReject = actions.reject && (holds('payments.record') || holds('payments.verify'))
+  // NEW-423 hotfix: rejecting asks for payments.verify, as verifying does.
+  const mayReject = actions.reject && holds('payments.verify')
   const maySetStart = !!detail && mayVerify && startsOnApproval(detail.subscription) &&
     holdsAtBranch(organization, detail.subscription.branchId, SET_START_DATE_PERMISSION)
   const timeZone = useBranchTimezone(detail?.subscription.branchId, maySetStart)

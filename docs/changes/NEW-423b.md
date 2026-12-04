@@ -3,6 +3,64 @@
 Branch `feat/new-423b-cms` from `main` `033cd67` (#74). Server: `gymsera_be`
 `feat/new-423-ledger-followups` `5ff1dbc`; contract: `docs/API_CONTRACT_V2.md` §21.1.
 
+## Retest on server `c0f5b82`, unpatched
+
+Local server, own MySQL 5.7, fake data, default settings.
+
+### CMS fixes in this round
+
+| Server change | CMS |
+|---|---|
+| Collected money is `status: "PENDING"`, exact value in `paymentStatus` | Reads "Awaiting verification" again; the Payments "Awaiting verification" tab was empty and lists it again |
+| Cash stored by older code as `PENDING` with a collector | Reads "Awaiting verification", as the server counts it |
+| Reject now asks for `payments.verify` | Payments, Subscriptions and the branch tab use that key |
+| Member detail offered Verify and Reject on any `PENDING` payment | Follows the server flags and `payments.verify`; shows the same status words as elsewhere |
+
+Tests: `tests/components/new-423-collected-reads-pending.test.tsx` (new). Four older tests expected the
+front desk to see Reject; they now expect the server's rule.
+
+### Confirmed
+
+| Item | Result |
+|---|---|
+| Front desk cash is `STAFF_COLLECTED`, in the ledger and totals, blocks Close Day and a close approval until verified | Pass (cash, bank transfer, with and without `referenceEntityId`) |
+| Second payment refused: uncollected, collected, desk cash, active paid, renewal; with and without `referenceEntityId` | Pass, `409 pending_payment_exists` |
+| Subscription list, detail, payments list, by id and ledger agree on payment status | Pass (16 memberships, three roles) |
+| Front desk verify and reject on `/payments/:id/action` | Pass, `403 permission_denied` |
+| Owner verifies an old uncollected payment | Pass; lands on today; refused with `409 ledger_day_closed` when today is closed |
+| Old `PENDING` row with a collector (set up by hand) | In the ledger, blocks close, owner can verify |
+
+### Failed on the server
+
+1. **Three payments recorded at once stall the server.** Default tenant pool (3 connections): three
+   simultaneous `POST /payments`, same member or three different members, all answer
+   `408 request_timeout` after 15 s. In the same-member runs one payment was still created afterwards.
+   Cause: inside the transaction, `payment.service.js:331` (`branchCurrency`, no `transaction`) and
+   `invoice-sequence.service.js:78` need a second connection. The same code is on `main` and `044f6fc`.
+   With `TENANT_POOL_MAX_CONNECTIONS=20`, six at once gave one `201` and five `409`.
+2. **Contacts without `members.pii.view`** (manager with a DENY override; no built-in role): email and
+   phone in `GET /organizations/me/members` (no branch), `GET /organizations/me/members/search`,
+   `GET /users`, `GET /users/:id`, `GET /invoices?branchId=`. The CMS Members, member detail and
+   Invoices screens show them.
+3. **A second payment is accepted without a membership link** (`201`, `paymentFor MEMBERSHIP`, no
+   invoice) when the request omits `paymentFor`, or omits `branchId` (owner). The CMS sends both.
+4. `POST /payments/:id/verify` as front desk answers `404 Payment not found`, not 403.
+
+### Seen, not changed
+
+- A paid active member's second membership payment is now refused: "An open payment already exists
+  for this membership". The contract says so; confirm the wording and the behaviour are wanted.
+- Front desk "Add Member" with cash waits for approval; nothing is in the ledger until then.
+- CMS follows the flags, so an uncollected payment is verified in two steps (record collection, then
+  verify), although the server still accepts a one-step verify from an owner.
+- CMS member detail, Payments tab: `400` for non-owners (the request has no `branchId`). Older than
+  this change.
+
+### Checks
+
+`tsc` clean; vitest 145 files / 950 tests; lint: the 2 earlier warnings; Playwright 56 of 56.
+No build run. Package files unchanged. Migration 035 backfill not tested.
+
 ## Retest on server `ca51270` (`fix/new-423-hotfix`), unpatched
 
 Local server, own temporary MySQL, fake data, no test-only patches. This replaces the `5ff1dbc`

@@ -77,7 +77,7 @@ export default function BranchDetailPage() {
   const { organization } = useGymAccess()
   const branchId = params.id as string
   // NEW-45g: payment actions follow the permissions held at THIS branch (the server asks
-  // payments.record to collect or reject and payments.verify to approve), not the account role.
+  // payments.record to collect and payments.verify to approve or reject), not the account role.
   const canRecord = holdsAtBranch(organization, branchId, 'payments.record')
   const canVerify = holdsAtBranch(organization, branchId, 'payments.verify')
   const canEditListing = holdsAtBranch(organization, branchId, 'listing.manage')
@@ -251,7 +251,7 @@ export default function BranchDetailPage() {
       cell: (row) => {
         // NEW-423: the server's flags say what is still possible.
         const actions = paymentActions(row)
-        if (!(actions.record && canRecord) && !(actions.verify && canVerify) && !(actions.reject && canRecord)) {
+        if (!(actions.record && canRecord) && !(actions.verify && canVerify) && !(actions.reject && canVerify)) {
           return <span className="text-muted-foreground text-xs">—</span>
         }
         return (
@@ -270,7 +270,7 @@ export default function BranchDetailPage() {
                 <ShieldCheck className="h-4 w-4" />
               </Button>
             )}
-            {canRecord && actions.reject && (
+            {canVerify && actions.reject && (
               <Button size="icon-sm" variant="ghost" className="text-destructive hover:bg-destructive/10"
                 onClick={(e) => { e.stopPropagation(); paymentActionMutation.mutate({ id: row.id, action: 'reject' }) }}
                 title="Reject">

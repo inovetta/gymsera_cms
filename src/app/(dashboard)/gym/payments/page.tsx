@@ -159,7 +159,7 @@ export default function PaymentsPage() {
     enabled: canList && !!organization && mayView,
   })
   const allRows = (data?.data?.payments ?? []) as Payment[]
-  const rows = clientFiltered ? allRows.filter((p) => p.status === CLIENT_FILTERED_STATUS) : allRows
+  const rows = clientFiltered ? allRows.filter((p) => exactStatus(p) === CLIENT_FILTERED_STATUS) : allRows
 
   const form = useForm<PaymentForm>({
     resolver: zodResolver(paymentSchema),
@@ -327,7 +327,7 @@ export default function PaymentsPage() {
       cell: (row) => (
         <div className="space-y-1">
           <PaymentStatusBadge payment={row} />
-          {row.status === 'STAFF_COLLECTED' && (
+          {exactStatus(row) === 'STAFF_COLLECTED' && (
             <p className="text-xs text-muted-foreground">
               Collected {row.collectedAt ? formatDate(row.collectedAt) : ''}
             </p>
@@ -380,7 +380,7 @@ export default function PaymentsPage() {
         const actions = paymentActions(row)
         const mayRecord = actions.record && canRecordAt(row.branchId)
         const mayVerify = actions.verify && canVerifyAt(row.branchId)
-        const mayReject = actions.reject && canRecordAt(row.branchId)
+        const mayReject = actions.reject && canVerifyAt(row.branchId)
         if (!mayRecord && !mayVerify && !mayReject) return <span className="text-muted-foreground text-xs">—</span>
 
         return (
@@ -411,16 +411,16 @@ export default function PaymentsPage() {
                   if (hasMembershipBreakdown(row)) setVerifyTarget(row)
                   else actionMutation.mutate({ id: row.id, action: 'verify' })
                 }}
-                title={row.status === 'STAFF_COLLECTED' ? 'Final Approval (Step 2)' : 'Approve'}
+                title={exactStatus(row) === 'STAFF_COLLECTED' ? 'Final Approval (Step 2)' : 'Approve'}
               >
-                {row.status === 'STAFF_COLLECTED'
+                {exactStatus(row) === 'STAFF_COLLECTED'
                   ? <ShieldCheck className="h-4 w-4" />
                   : <CheckCircle className="h-4 w-4" />
                 }
               </Button>
             )}
 
-            {/* Reject — payments.record (the same key the server asks for); needs a reason, as in the app */}
+            {/* Reject — payments.verify (the same key the server asks for); needs a reason, as in the app */}
             {mayReject && (
             <Button
               size="icon-sm"

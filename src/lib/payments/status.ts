@@ -18,16 +18,31 @@ const STATES: Record<string, { label: string; tone: Tone }> = {
   CANCELLED: { label: 'Cancelled', tone: 'secondary' },
 }
 
-/**
- * NEW-423 (A12.1): `status` stays in the old set for old clients (a voided payment reads FAILED);
- * `paymentStatus` is the exact value. Not for ledger entries, whose `status` is the ledger group.
- */
-export const exactStatus = (payment: { status?: string | null; paymentStatus?: string | null }) =>
-  payment.paymentStatus ?? payment.status ?? ''
+type StatusFields = {
+  status?: string | null
+  paymentStatus?: string | null
+  collectedAt?: string | null
+  collectedBy?: unknown
+}
 
-export function paymentState(payment: { status?: string | null; paymentStatus?: string | null; rejectedReason?: string | null }) {
+/**
+ * NEW-423 (A12.1): `status` stays in the old set for old clients (a voided payment reads FAILED,
+ * collected money reads PENDING); `paymentStatus` is the exact value. Cash recorded before the
+ * hotfix is stored as PENDING with a collector: the server counts it as collected, so do we.
+ * Not for ledger entries, whose `status` is the ledger group.
+ */
+export const exactStatus = (payment: StatusFields) => {
+  const raw = payment.paymentStatus ?? payment.status ?? ''
+  return raw === 'PENDING' && (payment.collectedAt || payment.collectedBy) ? 'STAFF_COLLECTED' : raw
+}
+
+/** `status`, except for the two values the server folds other states into. */
+const shownStatus = (payment: StatusFields) =>
+  payment.status === 'FAILED' || payment.status === 'PENDING' ? exactStatus(payment) : payment.status ?? ''
+
+export function paymentState(payment: StatusFields & { rejectedReason?: string | null }) {
   // A rejection leaves FAILED with the reason; the list rows carry no reason and read "Failed".
-  const raw = payment.status === 'FAILED' ? exactStatus(payment) : payment.status ?? ''
+  const raw = shownStatus(payment)
   if (raw === 'FAILED' && payment.rejectedReason) return { label: 'Rejected', tone: 'destructive' as Tone }
   return STATES[raw] ?? { label: raw ? raw.replace(/_/g, ' ') : '—', tone: 'secondary' as Tone }
 }
@@ -50,11 +65,9 @@ export interface PaymentFlags {
  * flags decide; the payment's state is read only where a payload carries none. A flag sent as `null`
  * is a "no" (the subscription detail sends it for money not yet collected), not a missing flag.
  */
-export function paymentActions(
-  payment: ({ status?: string | null; paymentStatus?: string | null } & PaymentFlags) | null | undefined
-) {
+export function paymentActions(payment: (StatusFields & PaymentFlags) | null | undefined) {
   if (!payment) return { record: false, verify: false, reject: false }
-  const status = payment.status === 'FAILED' ? exactStatus(payment) : payment.status
+  const status = shownStatus(payment)
   const allowed = (flag: boolean | null | undefined, whenAbsent: boolean) =>
     flag === undefined ? whenAbsent : flag === true
   return {

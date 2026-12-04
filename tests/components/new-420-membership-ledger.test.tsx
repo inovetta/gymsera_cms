@@ -108,8 +108,9 @@ describe('Subscriptions: New Member Requests', () => {
   })
 
   it('a rejection sends the reason', async () => {
+    // NEW-423 hotfix: the server asks payments.verify to reject (gymsera_be c0f5b82).
     seed('STAFF_COLLECTED')
-    mount(<SubscriptionsPage />, frontDeskContext)
+    mount(<SubscriptionsPage />, withPermissions(frontDeskContext, ['payments.verify']))
     const detail = await openDetail()
     fireEvent.click(await within(detail).findByRole('button', { name: /reject payment/i }))
     const reason = await screen.findByLabelText('Reason *')

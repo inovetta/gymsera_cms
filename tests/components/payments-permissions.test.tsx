@@ -97,13 +97,14 @@ describe('Payments page — buttons follow permissions, not isGymHost (NEW-45g)'
     record: screen.queryByRole('button', { name: /record payment/i }),
   })
 
-  it('Front Desk (payments.record, no payments.verify): collect, reject and record, but no approve', async () => {
+  // NEW-423 hotfix: the server asks payments.verify to reject (gymsera_be c0f5b82).
+  it('Front Desk (payments.record, no payments.verify): collect and record, but no reject or approve', async () => {
     render_(frontDeskContext)
     await screen.findByText('Ali Raza')
 
     const t = titles()
     expect(t.collect).toBeInTheDocument()
-    expect(t.reject).toBeInTheDocument()
+    expect(t.reject).not.toBeInTheDocument()
     expect(t.record).toBeInTheDocument()
     expect(t.approve).not.toBeInTheDocument()
     expect(screen.queryByText(/Step 2 \(You\)/)).not.toBeInTheDocument()
