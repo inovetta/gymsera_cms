@@ -346,9 +346,9 @@ export interface Payment {
   /** NEW-423: the exact state; `status` reads FAILED for a voided (CANCELLED) payment. */
   paymentStatus?: PaymentStatus
   /** NEW-423: what the caller may still do, on every payment payload. */
-  canRecordCollection?: boolean
-  canVerify?: boolean
-  canReject?: boolean
+  canRecordCollection?: boolean | null
+  canVerify?: boolean | null
+  canReject?: boolean | null
   businessDate?: string
   verifiedByName?: string | null
   collector?: { fullName?: string | null } | null

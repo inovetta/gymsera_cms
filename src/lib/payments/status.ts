@@ -40,23 +40,26 @@ export const isOpenPayment = (status?: string | null) => status === 'PENDING' ||
 
 /** NEW-423 (contract A12.1): the server's answer to what may still be done with a payment. */
 export interface PaymentFlags {
-  canRecordCollection?: boolean
-  canVerify?: boolean
-  canReject?: boolean
+  canRecordCollection?: boolean | null
+  canVerify?: boolean | null
+  canReject?: boolean | null
 }
 
 /**
  * What the screens may offer for a payment, before the screen's own permission check. The server's
- * flags decide; the payment's state is read only where a payload carries none.
+ * flags decide; the payment's state is read only where a payload carries none. A flag sent as `null`
+ * is a "no" (the subscription detail sends it for money not yet collected), not a missing flag.
  */
 export function paymentActions(
   payment: ({ status?: string | null; paymentStatus?: string | null } & PaymentFlags) | null | undefined
 ) {
   if (!payment) return { record: false, verify: false, reject: false }
   const status = payment.status === 'FAILED' ? exactStatus(payment) : payment.status
+  const allowed = (flag: boolean | null | undefined, whenAbsent: boolean) =>
+    flag === undefined ? whenAbsent : flag === true
   return {
-    record: payment.canRecordCollection ?? status === 'PENDING',
-    verify: payment.canVerify ?? isOpenPayment(status),
-    reject: payment.canReject ?? isOpenPayment(status),
+    record: allowed(payment.canRecordCollection, status === 'PENDING'),
+    verify: allowed(payment.canVerify, isOpenPayment(status)),
+    reject: allowed(payment.canReject, isOpenPayment(status)),
   }
 }
