@@ -3,7 +3,7 @@ import { Button } from '@/components/ui/button'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { LedgerPayment } from '@/lib/api/ledger'
 import { formatMoney } from '@/lib/money'
-import { isAwaitingVerification, paymentState } from '@/lib/payments/status'
+import { isAwaitingVerification, paymentActions, paymentState } from '@/lib/payments/status'
 import { formatDate } from '@/lib/utils'
 
 export const entryDate = (p: LedgerPayment) => {
@@ -29,6 +29,7 @@ export function EntriesTable({ payments, mayVerify, onVerify, verifyingId }: Pro
     <Table data-testid="ledger-entries">
       <TableHeader>
         <TableRow>
+          <TableHead>Member</TableHead>
           <TableHead>Amount</TableHead>
           <TableHead>Method</TableHead>
           <TableHead>Date</TableHead>
@@ -45,16 +46,22 @@ export function EntriesTable({ payments, mayVerify, onVerify, verifyingId }: Pro
           const state = paymentState(p)
           return (
             <TableRow key={p.id} data-testid="ledger-entry">
+              <TableCell>
+                <p className="font-medium">{p.memberName ?? p.user?.fullName ?? '—'}</p>
+                {/* Only what the server sends beside the entry: it decides who sees contact details. */}
+                {p.email && <p className="text-xs text-muted-foreground">{p.email}</p>}
+                {p.phone && <p className="text-xs text-muted-foreground">{p.phone}</p>}
+              </TableCell>
               <TableCell className="font-medium">{formatMoney(p.amount)}</TableCell>
               <TableCell>{p.method?.replace(/_/g, ' ') ?? '—'}</TableCell>
               <TableCell className="whitespace-nowrap">{entryDate(p)}</TableCell>
               <TableCell><Badge variant={state.tone} className="whitespace-nowrap">{state.label}</Badge></TableCell>
-              <TableCell>{p.collectedByName ?? '—'}</TableCell>
+              <TableCell>{p.collectedByName ?? p.collector?.fullName ?? '—'}</TableCell>
               <TableCell>{p.verifiedByName ?? '—'}</TableCell>
               <TableCell>{sourceLabel(p)}</TableCell>
               {showBranch && <TableCell>{p.branchName ?? '—'}</TableCell>}
               <TableCell className="text-right">
-                {isAwaitingVerification(p.status) && mayVerify(p) && (
+                {paymentActions(p).verify && isAwaitingVerification(p.status) && mayVerify(p) && (
                   <Button size="sm" variant="outline" loading={verifyingId === p.id} disabled={!!verifyingId} onClick={() => onVerify(p)}>
                     Verify
                   </Button>

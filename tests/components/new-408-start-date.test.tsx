@@ -9,7 +9,7 @@ import { organizationsApi } from '@/lib/api/organizations'
 import { meApi, MyContext } from '@/lib/api/me'
 import { startDateBounds, startDateError } from '@/lib/subscriptions/start-date'
 import { ok } from '../fixtures/team'
-import { frontDeskContext, ownerContext } from '../fixtures/context'
+import { frontDeskContext, ownerContext, withPermissions } from '../fixtures/context'
 
 /**
  * NEW-408: a start date (today to 30 days ahead, branch timezone) when approving the payment of a
@@ -87,7 +87,7 @@ describe('NEW-408: start date on payment approval', () => {
   })
 
   it('without subscriptions.set_start_date there is no picker and verify sends no date', async () => {
-    await open(frontDeskContext)
+    await open(withPermissions(frontDeskContext, ['payments.verify']))
     expect(screen.queryByLabelText(/start date \(optional/i)).not.toBeInTheDocument()
     fireEvent.click(verifyButton())
     await waitFor(() => expect(verify).toHaveBeenCalledWith('pay-1', { action: 'verify' }))

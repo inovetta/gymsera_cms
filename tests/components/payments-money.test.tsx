@@ -142,9 +142,9 @@ describe('Payments — actions and states', () => {
     fireEvent.click(screen.getByTitle('Mark as Collected (Step 1)'))
     const dialog = await screen.findByRole('dialog')
     fireEvent.change(within(dialog).getByLabelText(/shift/i), { target: { value: 'Morning' } })
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Mark as collected' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Record collection' }))
 
-    await waitFor(() => expect(paymentAction).toHaveBeenCalledWith('p1', { action: 'collect', shift: 'Morning' }))
+    await waitFor(() => expect(paymentAction).toHaveBeenCalledWith('p1', { action: 'collect', method: expect.any(String), shift: 'Morning' }))
   })
 
   it('reject needs a reason and sends it, as the app does', async () => {
@@ -168,16 +168,16 @@ describe('Payments — actions and states', () => {
     await screen.findByText('Member p1')
     fireEvent.click(screen.getByTitle('Mark as Collected (Step 1)'))
     const dialog = await screen.findByRole('dialog')
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Mark as collected' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Record collection' }))
 
     expect(await within(dialog).findByText('Payment is already completed')).toBeInTheDocument()
   })
 
-  it('the Collected tab never sends status=STAFF_COLLECTED (the server answers 422) and keeps only collected rows', async () => {
+  it('the Awaiting verification tab never sends status=STAFF_COLLECTED (the server answers 422) and keeps only collected rows', async () => {
     renderPage()
     await screen.findByText('Member p1')
-    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Collected' }))
-    fireEvent.click(screen.getByRole('tab', { name: 'Collected' }))
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Awaiting verification' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Awaiting verification' }))
 
     expect(await screen.findByText('Member p2')).toBeInTheDocument()
     expect(screen.queryByText('Member p1')).not.toBeInTheDocument()

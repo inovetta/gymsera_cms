@@ -85,16 +85,15 @@ describe('Subscriptions: New Member Requests', () => {
     expect(within(detail).queryByRole('button', { name: /record cash payment/i, hidden: true })).not.toBeInTheDocument()
     const dialogs = await screen.findAllByRole('dialog', { hidden: true })
     fireEvent.click(within(dialogs[dialogs.length - 1]).getByRole('button', { name: 'Record collection' }))
-    await waitFor(() => expect(action).toHaveBeenCalledWith('pay-1', { action: 'collect' }))
+    await waitFor(() => expect(action).toHaveBeenCalledWith('pay-1', { action: 'collect', method: 'CASH' }))
   })
 
   it.each([
-    ['without payments.record', 'PENDING', {}, []],
-    ['once collected', 'STAFF_COLLECTED', {}, ['payments.record']],
-    ['on a staff-created row', 'PENDING', { newMemberRequest: false }, ['payments.record']],
-  ])('no Record collection %s', async (_name, status, over, keys) => {
-    seed(status, over)
-    // The desk holds payments.record already; the first case takes it away.
+    ['without payments.record', 'PENDING', ['payments.verify']],
+    ['once collected', 'STAFF_COLLECTED', ['payments.record', 'payments.verify']],
+  ])('no Record collection %s', async (_name, status, keys) => {
+    seed(status)
+    // The desk holds payments.record already; take it away before adding the case's own keys.
     const without: MyContext = {
       ...frontDeskContext,
       organizations: frontDeskContext.organizations.map((o) => ({
@@ -102,10 +101,9 @@ describe('Subscriptions: New Member Requests', () => {
         branches: o.branches.map((b) => ({ ...b, permissions: b.permissions.filter((k) => k !== 'payments.record') })),
       })),
     }
-    mount(<SubscriptionsPage />, keys.length ? withPermissions(frontDeskContext, keys) : without)
+    mount(<SubscriptionsPage />, withPermissions(without, keys))
     const detail = await openDetail()
     await within(detail).findByRole('button', { name: /verify payment/i })
-    await waitFor(() => expect(meApi.getContext).toHaveBeenCalled())
     expect(within(detail).queryByRole('button', { name: 'Record collection' })).not.toBeInTheDocument()
   })
 

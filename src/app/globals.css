@@ -15,3 +15,11 @@
   .scrollbar-hide::-webkit-scrollbar { display: none; }
   .scrollbar-hide { -ms-overflow-style: none; scrollbar-width: none; }
 }
+
+/* NEW-423: while a payment receipt prints, nothing else does. */
+@media print {
+  /* No transitions: a button or dialog would otherwise still be painted while it fades out. */
+  body.printing-receipt * { visibility: hidden; transition: none !important; box-shadow: none !important; }
+  body.printing-receipt [data-receipt],
+  body.printing-receipt [data-receipt] * { visibility: visible; }
+}

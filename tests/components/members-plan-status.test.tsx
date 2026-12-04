@@ -1,7 +1,7 @@
 /**
  * NEW-244: the Members list Status column is the member's plan status, as the app shows it
  * (Active, Expiring soon, Expired, On hold, Pending), not the account status. The account status
- * has its own column. The "All Status" filter sends the same values as `membershipStatus`.
+ * has its own column. The "All Status" filter sends the same values as `membershipStatus` (NEW-423: without Pending).
  *
  * Owner report (2026-11-13): branch "savvvv", four members, all "Active" in the CMS; the app showed
  * two as Expired (end dates 2026-10-13 and 2026-11-12).
@@ -123,7 +123,8 @@ describe('NEW-244: Members list shows the plan status like the app', () => {
     await screen.findByText('Ayesha Active')
     const filter = screen.getByLabelText('status filter')
     const options = within(filter).getAllByRole('option').map((o) => o.textContent)
-    expect(options).toEqual(['All Status', 'Active', 'Expiring soon', 'Expired', 'On hold', 'Pending'])
+    // NEW-423: no "Pending": every member has been activated.
+    expect(options).toEqual(['All Status', 'Active', 'Expiring soon', 'Expired', 'On hold'])
 
     fireEvent.change(filter, { target: { value: 'EXPIRED' } })
     await waitFor(() =>
