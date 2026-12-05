@@ -1,7 +1,97 @@
 # NEW-423b (CMS): the corrected server contract (2026-12-04)
 
 Branch `feat/new-423b-cms` from `main` `033cd67` (#74). Server: `gymsera_be`
-`feat/new-423-ledger-followups` `5ff1dbc`; contract: `docs/API_CONTRACT_V2.md` §21.1.
+`feat/new-423-ledger-followups` `5ff1dbc`; latest retest first; contract: `docs/API_CONTRACT_V2.md` §21.1.
+
+## Retest on server `ffb2df8` (`fix/new-423-hotfix`), unpatched (2026-12-06)
+
+CMS commit `f78af46`. Local server from `ffb2df8`, own MySQL 5.7, fake data. Roles: Owner, Branch
+Manager, Front Desk, Branch Admin (no `payments.verify`), and Manager and Front Desk with
+`members.pii.view` denied. Browser (Chromium) against a production build; "HTTP" marks steps with no
+CMS screen.
+
+**Not ready to release: the server bugs below include wrong money records.**
+
+### CMS fixes
+
+- Add Member by someone without `payments.verify` now asks the method received and sends
+  `paymentMethod` and `paymentCollected`, so the money is Awaiting verification, not Verified.
+- "Collect and verify" in one step; "Payment already collected?" on a request sent for approval.
+- Member detail Payments tab asks by branch (was `400` for non-owners).
+- Members list names the branch for someone who works at one, so contacts come back.
+- Record Payment wording follows `payments.verify`.
+- No Phone column or user-id fragment without contacts. Ledger and branch report dates formatted.
+
+### Nine cases
+
+| # | Case | Result |
+|---|---|---|
+| 1 | Front desk Add Member with cash | Pass: approved, `ACTIVE`, "Awaiting verification", check-in recorded |
+| 2 | Front desk assign-plan with cash (HTTP) | Pass |
+| 3 | Renewal with money | Pass for a paid member: one payment, second refused with a clear message. Lapsed: server bug 2 |
+| 4 | Collect and verify / record only | Pass |
+| 5 | No contacts without `members.pii.view` | Pass (only the person's own phone on `/me/context`) |
+| 6 | Members and New Member Requests | Pass; legacy `status` values only. Rejected money: server bug 7 |
+| 7 | Collected money on cancelled requests | Pass: verified one, rejected one |
+| 8 | Ledger and Close Day | Pass: buckets right, `totals.total` a number, `409` shows count and amount, no "Variance" label |
+| 9 | Member Payments tab, non-owner | Pass |
+
+### Ten extra checks
+
+| # | Check | Result |
+|---|---|---|
+| 1 | `/me/payment-request` reuses the open payment (HTTP) | Pass: client amount `1` ignored, `1000` kept |
+| 2 | Renewal `POST /payments`, paid and lapsed | Paid pass. Lapsed fail: server bugs 2, 10 |
+| 3 | 3, 5, 10 simultaneous (HTTP) | No `408`. Fail when no payment is open: `500` (server bug 4) |
+| 4 | Branch admin without verify, Add Member with cash | CMS pass after fix. Server fail: bug 5 |
+| 5 | `POST /payments` and `collect` activate | `collect` pass, including expired. `POST /payments` fails for expired: bug 2 |
+| 6 | Cash lands on today's business day | `collect` pass. `POST /payments` fail: bug 1 |
+| 7 | Front desk direct route `403`; request flow | Pass |
+| 8 | Contacts for Manager and Front Desk | `users/:id` pass. Member list without `branchId` fail: bug 8 (CMS names the branch) |
+| 9 | `GET /invoices?branchId=` | Pass |
+| 10 | Requests show status and reason | Payment reads "Rejected" with the reason; the request's status stays "Pending": bug 9 |
+
+### Server bugs (not patched)
+
+1. `POST /api/v1/payments` on an uncollected payment dated 3 days ago, that day closed
+   (`{"userId":U,"paymentFor":"MEMBERSHIP","referenceEntityId":S,"method":"CASH","amount":1000}`):
+   `201 Payment recorded`, `STAFF_COLLECTED`, business date stays on the closed day. Owner
+   `POST /payments/:id/action {"action":"verify"}` then answers `409 ledger_day_closed`.
+2. Same body, member `EXPIRED` with a renewal requested: `201`, subscription stays `EXPIRED`,
+   check-in `403`. After owner verify it reads `ACTIVE 2027-01-06..2027-02-06` on 2026-12-06.
+3. **Second charge for a paid period.** `POST /subscriptions/staff/:id/freeze` on a paid member, then
+   the same body: `201`, a second `STAFF_COLLECTED` payment. Before the freeze it answered `409`.
+4. Same body sent at once for a lapsed member with no open payment: 5 requests gave one `201`, one
+   `500 database_error`, three `409`; 10 gave one `201`, two `500`, seven `409` ("Lock wait timeout").
+   Ten on an open request took up to 8 s.
+5. `POST /api/v1/organizations/me/members/enroll` as Branch Admin
+   (`{"email":E,"fullName":N,"planId":P,"branchId":B}`, or with `"paymentMethod":"BANK_TRANSFER"`):
+   `201`, payment `COMPLETED` (Verified). The caller has no `payments.verify`. Any client that omits
+   `paymentCollected` gets this.
+6. The same route as Front Desk (`202`), never marked collected, then
+   `POST /approvals/:id/approve`: without `paymentMethod` the payment is `COMPLETED`; with
+   `"paymentMethod":"CASH"` (the app sends it) it is `STAFF_COLLECTED`. Neither can mean "not collected".
+7. Rejecting collected money (`{"action":"reject","rejectedReason":"Money not received"}`) leaves the
+   subscription `ACTIVE`; check-in `201`. Owner to confirm whether this is wanted.
+8. `GET /api/v1/organizations/me/members` with no `branchId`: Manager, Front Desk and Branch Admin
+   get no email or phone (12 members, 0 contacts). With `?branchId=` they do.
+9. `{"action":"reject","rejectedReason":"Wrong plan chosen"}` on an uncollected request: `200`;
+   `requestStatus` and the subscription stay `PENDING`.
+10. Expired member: `GET /host/branches/:id/members/lookup?email=` reports no member, and
+    `POST /payments` without `referenceEntityId` answers `422 membership_required`. The CMS Payments
+    "Record Payment" therefore says "No member with the email … was found". Record it from the
+    subscription's detail instead ("Record collection"), which passes.
+
+### Playwright `e2e/ledger.spec.ts:69`
+
+Not this change: with it in place the full run passes (56 of 56) and the file passes 20 of 20 over
+five repeats. The failing run's output was not kept; the nearly full disk is the likely cause, not
+a proven one.
+
+### Checks
+
+Lint: 0 errors. `tsc` clean. Vitest 146 files / 962 tests. Playwright 56 of 56. Clean `next build`
+(placeholder API URL). Package files unchanged.
 
 ## Retest on server `c0f5b82`, unpatched
 
