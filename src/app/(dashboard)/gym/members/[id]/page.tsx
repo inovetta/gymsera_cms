@@ -84,9 +84,24 @@ export default function MemberDetailPage() {
     queryFn: () => attendanceApi.getAttendance({ userId, limit: 10 }),
   })
 
+  // NEW-423b: GET /payments needs a branch from everyone but the owner (400 otherwise), so a team
+  // member asks once per branch where they may view payments, and the rows are merged.
+  const paymentBranchIds = organization?.isOwner
+    ? []
+    : (organization?.branches ?? []).filter((b) => holdsAtBranch(organization, b.id, 'payments.view')).map((b) => b.id)
+  const mayViewPayments = !!organization?.isOwner || paymentBranchIds.length > 0
+
   const { data: paymentsData, isLoading: paymentsLoading, error: paymentsLoadingError, refetch: refetch_paymentsLoading } = useQuery({
-    queryKey: ['user-payments', userId],
-    queryFn: () => paymentsApi.getPayments({ userId, limit: 10 }),
+    queryKey: ['user-payments', userId, organization?.isOwner ? 'all' : paymentBranchIds.join(',')],
+    queryFn: async () => {
+      if (organization?.isOwner) return (await paymentsApi.getPayments({ userId, limit: 10 })).data?.payments ?? []
+      const pages = await Promise.all(paymentBranchIds.map((branchId) => paymentsApi.getPayments({ userId, branchId, limit: 10 })))
+      return pages
+        .flatMap((page) => page.data?.payments ?? [])
+        .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
+        .slice(0, 10)
+    },
+    enabled: !!organization && mayViewPayments,
   })
 
   const invalidate = () => {
@@ -353,10 +368,12 @@ export default function MemberDetailPage() {
                   {user.isVerified && <Badge variant="success" className="text-xs">Verified</Badge>}
                 </div>
                 <div className="grid gap-2 text-sm text-muted-foreground sm:grid-cols-3">
-                  <div className="flex items-center gap-2">
-                    <Mail className="h-4 w-4" />
-                    <span>{user.email}</span>
-                  </div>
+                  {user.email && (
+                    <div className="flex items-center gap-2">
+                      <Mail className="h-4 w-4" />
+                      <span>{user.email}</span>
+                    </div>
+                  )}
                   {user.phone && (
                     <div className="flex items-center gap-2">
                       <Phone className="h-4 w-4" />
@@ -426,13 +443,17 @@ export default function MemberDetailPage() {
               <CardContent>
                 <DataTable
                   columns={paymentsColumns}
-                  data={(paymentsData?.data?.payments ?? []) as Payment[]}
+                  data={(paymentsData ?? []) as Payment[]}
                   loading={paymentsLoading}
                   error={paymentsLoadingError}
                   errorWhat="the payments"
                   onRetry={() => refetch_paymentsLoading()}
                   emptyTitle="No payments"
-                  emptyDescription="This member has no payment history"
+                  emptyDescription={
+                    organization && !mayViewPayments
+                      ? 'You do not have permission to view payments.'
+                      : 'This member has no payment history'
+                  }
                 />
               </CardContent>
             </Card>

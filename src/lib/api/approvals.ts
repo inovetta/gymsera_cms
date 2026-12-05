@@ -51,6 +51,15 @@ export const approvalsApi = {
     return data
   },
 
+  /**
+   * NEW-423b: the money was already taken for a request that is still waiting. The payment it creates
+   * on approval then reads Awaiting verification, in the collector's name. Needs `payments.record`.
+   */
+  collect: async (id: string, method: string): Promise<ApiResponse<{ request: ApprovalRequest }>> => {
+    const { data } = await apiClient.post(`/approvals/${id}/collect`, { method })
+    return data
+  },
+
   reject: async (id: string, reason: string): Promise<ApiResponse<{ request: ApprovalRequest }>> => {
     const { data } = await apiClient.post(`/approvals/${id}/reject`, { reason })
     return data

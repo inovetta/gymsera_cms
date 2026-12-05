@@ -529,7 +529,7 @@ export default function BranchDetailPage() {
                         <div className="space-y-2">
                           {report.revenueByDay.map((r) => (
                             <div key={r.day} className="flex items-center justify-between text-sm">
-                              <span className="text-muted-foreground">{r.day}</span>
+                              <span className="text-muted-foreground">{formatDate(r.day)}</span>
                               <div className="flex items-center gap-4">
                                 <span className="text-xs text-muted-foreground">{r.count} payment{parseInt(r.count) !== 1 ? 's' : ''}</span>
                                 <span className="font-medium">{formatCurrency(parseFloat(r.totalRevenue))}</span>

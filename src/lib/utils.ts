@@ -17,7 +17,9 @@ export function formatCurrency(amount: number | string | null | undefined, curre
 }
 
 export function formatDate(date: string | Date, pattern = 'MMM dd, yyyy') {
-  const d = new Date(date)
+  // NEW-423b: a date without a time is that calendar day; new Date() would read it as UTC midnight.
+  const day = typeof date === 'string' ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(date) : null
+  const d = day ? new Date(Number(day[1]), Number(day[2]) - 1, Number(day[3])) : new Date(date)
   if (isNaN(d.getTime())) return '—'
   return format(d, pattern)
 }

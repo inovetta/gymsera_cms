@@ -226,7 +226,7 @@ export default function SubscriptionsPage() {
             </Avatar>
             <div>
               <p className="text-sm font-medium leading-none">{u?.fullName ?? '—'}</p>
-              <p className="text-xs text-muted-foreground">{u?.email ?? row.userId.slice(0, 8) + '…'}</p>
+              {u?.email && <p className="text-xs text-muted-foreground">{u.email}</p>}
             </div>
           </div>
         )

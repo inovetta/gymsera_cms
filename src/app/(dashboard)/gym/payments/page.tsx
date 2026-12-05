@@ -109,7 +109,6 @@ export default function PaymentsPage() {
     branchId ? holdsAtBranch(organization, branchId, 'payments.verify') : can('payments.verify')
   const canRecord = can('payments.record')
   const canVerify = can('payments.verify')
-  const recordsDirectly = can('payments.record.direct')
   const [statusFilter, setStatusFilter] = useState<string>('all')
   const [page, setPage] = useState(1)
   const [recordOpen, setRecordOpen] = useState(false)
@@ -186,6 +185,11 @@ export default function PaymentsPage() {
     }
     return recordKey.current.key
   }
+
+  // NEW-423b: the server records a staff payment as collected at once, and verifies it too when the
+  // person holds payments.verify at that branch.
+  const chosenRecordBranch = form.watch('branchId')
+  const verifiesOnRecord = canVerifyAt(chosenRecordBranch)
 
   const recordMutation = useMutation({
     mutationFn: async ({ email, amount, shift, notes, ...payment }: PaymentForm) => {
@@ -671,14 +675,13 @@ export default function PaymentsPage() {
                 )}
               />
 
-              {recordsDirectly && (
+              {verifiesOnRecord ? (
                 <p className="text-xs text-muted-foreground bg-green-50 border border-green-200 rounded p-2">
-                  Your payments are automatically approved and subscriptions activated immediately.
+                  This records the money as collected and verifies it. A membership it pays for is activated immediately.
                 </p>
-              )}
-              {!recordsDirectly && (
+              ) : (
                 <p className="text-xs text-muted-foreground bg-blue-50 border border-blue-200 rounded p-2">
-                  This payment will go to the collect box as Not collected. Record the collection after receiving cash; it is then Awaiting verification until someone with approval rights verifies it.
+                  This records the money as collected, in the collect box. It is Awaiting verification until someone with approval rights verifies it.
                 </p>
               )}
 

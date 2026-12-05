@@ -109,7 +109,7 @@ describe('Subscriptions detail', () => {
     fireEvent.click(await within(detail).findByRole('button', { name: 'Record collection' }))
     const method = await screen.findByLabelText('Method received')
     expect(method).toHaveValue('BANK_TRANSFER')
-    await waitFor(() => expect(screen.getByTestId('collection-day')).toHaveTextContent('business day 2026-12-04 (today)'))
+    await waitFor(() => expect(screen.getByTestId('collection-day')).toHaveTextContent('business day Dec 04, 2026 (today)'))
     fireEvent.change(method, { target: { value: 'CASH' } })
     fireEvent.click(within(lastDialog()).getByRole('button', { name: 'Record collection' }))
     await waitFor(() => expect(action).toHaveBeenCalledWith('pay-1', { action: 'collect', method: 'CASH' }))

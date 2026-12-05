@@ -13,6 +13,7 @@ import { holdsAtBranch } from '@/lib/access/menu'
 import { useGymAccess } from '@/hooks/use-gym-access'
 import { useToast } from '@/hooks/use-toast'
 import { formatMoney } from '@/lib/money'
+import { formatDate } from '@/lib/utils'
 import { Payment } from '@/types'
 
 /** The methods the server takes for a real collection (everything but TEST). */
@@ -70,15 +71,37 @@ function Body({ payment, branchId, onClose }: { payment: Payment; branchId?: str
     retry: false,
   })
   const day = dayQuery.data?.data as LedgerDayView | undefined
+  // NEW-423b: someone who may also verify does both in one step.
+  const mayVerify = !!branchId && holdsAtBranch(organization, branchId, 'payments.verify')
 
+  const refresh = () => {
+    for (const key of ['payments', 'user-payments', 'user-subscriptions', 'staff-subscriptions', 'subscription-detail', 'ledger', 'gym-members']) {
+      queryClient.invalidateQueries({ queryKey: [key] })
+    }
+  }
+
+  // Two calls, in this order: `collect` puts the money on today's business day and is refused on a
+  // closed one; `verify` then approves it. A refused verify leaves the money recorded.
   const mutation = useMutation({
-    mutationFn: () =>
-      paymentsApi.paymentAction(payment.id, { action: 'collect', method, ...(shift.trim() ? { shift: shift.trim() } : {}) }),
-    onSuccess: () => {
-      for (const key of ['payments', 'staff-subscriptions', 'subscription-detail', 'ledger', 'gym-members']) {
-        queryClient.invalidateQueries({ queryKey: [key] })
+    mutationFn: async (verify: boolean) => {
+      await paymentsApi.paymentAction(payment.id, { action: 'collect', method, ...(shift.trim() ? { shift: shift.trim() } : {}) })
+      if (!verify) return { verified: false, refused: null as string | null }
+      try {
+        await paymentsApi.paymentAction(payment.id, { action: 'verify' })
+        return { verified: true, refused: null }
+      } catch (error) {
+        return { verified: false, refused: describeRequestError(error, 'Try verifying it again.') }
       }
-      toast({ title: 'Collection recorded', description: 'It is now awaiting verification.' })
+    },
+    onSuccess: ({ verified, refused }) => {
+      refresh()
+      if (refused) {
+        toast({ title: 'Collected, but not verified', description: `It is awaiting verification. ${refused}`, variant: 'destructive' })
+      } else if (verified) {
+        toast({ title: 'Collected and verified' })
+      } else {
+        toast({ title: 'Collection recorded', description: 'It is now awaiting verification.' })
+      }
       onClose()
     },
   })
@@ -104,10 +127,15 @@ function Body({ payment, branchId, onClose }: { payment: Payment; branchId?: str
       </div>
       <p className="text-sm text-muted-foreground" data-testid="collection-day">
         {day?.businessDate
-          ? `Recorded on business day ${day.businessDate} (today).`
+          ? `Recorded on business day ${formatDate(day.businessDate)} (today).`
           : 'Recorded on today’s business day at this branch.'}
         {day?.ledgerDay?.status === 'CLOSED' && ' That day is already closed.'}
       </p>
+      {mayVerify && (
+        <p className="text-xs text-muted-foreground">
+          To waive a joining fee or choose a start date, record the collection first, then verify.
+        </p>
+      )}
       {mutation.isError && (
         <p className="text-sm font-medium text-destructive" role="alert">
           {describeRequestError(mutation.error, 'The collection was not recorded. Reload and try again.')}
@@ -115,7 +143,25 @@ function Body({ payment, branchId, onClose }: { payment: Payment; branchId?: str
       )}
       <DialogFooter>
         <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
-        <Button type="button" loading={mutation.isPending} onClick={() => mutation.mutate()}>Record collection</Button>
+        <Button
+          type="button"
+          variant={mayVerify ? 'outline' : 'default'}
+          loading={mutation.isPending && !mutation.variables}
+          disabled={mutation.isPending}
+          onClick={() => mutation.mutate(false)}
+        >
+          Record collection
+        </Button>
+        {mayVerify && (
+          <Button
+            type="button"
+            loading={mutation.isPending && mutation.variables === true}
+            disabled={mutation.isPending}
+            onClick={() => mutation.mutate(true)}
+          >
+            Collect and verify
+          </Button>
+        )}
       </DialogFooter>
     </>
   )

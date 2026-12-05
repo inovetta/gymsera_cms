@@ -42,6 +42,7 @@ import { ApprovalOutcome, readApprovalOutcome } from '@/lib/api/approvals'
 import { newIdempotencyKey } from '@/lib/api/idempotency'
 import { describeRequestError } from '@/lib/api/request-errors'
 import { formatMoney, parseAmountInput, toApiAmount, toMinor } from '@/lib/money'
+import { formatDate } from '@/lib/utils'
 import { holdsAtBranch, holdsPermission } from '@/lib/access/menu'
 import { tierAt } from '@/lib/access/tier'
 import { useGymAccess } from '@/hooks/use-gym-access'
@@ -155,7 +156,7 @@ function RangePanel({ range, title, entries }: { range: LedgerRangeView; title: 
   return (
     <div className="space-y-4">
       <p className="text-sm text-muted-foreground">
-        {range.fromDate && range.toDate ? `${title}: ${range.fromDate} to ${range.toDate}` : title}
+        {range.fromDate && range.toDate ? `${title}: ${formatDate(range.fromDate)} to ${formatDate(range.toDate)}` : title}
       </p>
       <TotalsCards totals={range.totals} />
       {entries}
@@ -179,7 +180,7 @@ function RangePanel({ range, title, entries }: { range: LedgerRangeView; title: 
             {range.perDay.map((d) => (
               <div key={d.businessDate} className="flex items-center justify-between text-sm">
                 <span className="flex items-center gap-2">
-                  {d.businessDate}
+                  {formatDate(d.businessDate)}
                   <Badge variant={d.status === 'CLOSED' ? 'secondary' : 'outline'}>{d.status === 'CLOSED' ? 'Closed' : 'Open'}</Badge>
                 </span>
                 <span className="font-medium">Verified {formatMoney(d.verified ?? 0)} · Total {formatMoney(d.collected ?? 0)}</span>
@@ -419,7 +420,7 @@ export default function LedgerPage() {
       <div className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
-            <h3 className="text-lg font-semibold">{view.businessDate}</h3>
+            <h3 className="text-lg font-semibold">{formatDate(view.businessDate)}</h3>
             <Badge variant={open ? 'outline' : 'secondary'}>{open ? 'Open' : 'Closed'}</Badge>
             {view.isMissed && <Badge variant="destructive">Missed</Badge>}
             {reconcileDate && (
@@ -446,7 +447,7 @@ export default function LedgerPage() {
 
         {!open && view.ledgerDay.closedAt && (
           <p className="text-xs text-muted-foreground">
-            Closed {view.ledgerDay.closedAt.slice(0, 10)}
+            Closed {formatDate(view.ledgerDay.closedAt)}
             {view.ledgerDay.closedCollectedTotal != null && <> · total at close {formatMoney(view.ledgerDay.closedCollectedTotal)}</>}
             . A closed day is locked: a correction afterwards is a note on an open day.
           </p>
@@ -500,7 +501,7 @@ export default function LedgerPage() {
           {openDays.map((d) => (
             <div key={d.id} className="flex items-center justify-between rounded-md border p-3 text-sm">
               <span className="font-medium">
-                {d.businessDate}
+                {formatDate(d.businessDate)}
                 {allBranches && d.branchName ? ` · ${d.branchName}` : ''}
               </span>
               {branchId ? (
@@ -594,8 +595,8 @@ export default function LedgerPage() {
             <DialogTitle>{closeTier === 'DIRECT' ? 'Close this day?' : 'Request to close this day?'}</DialogTitle>
             <DialogDescription>
               {closeTier === 'DIRECT'
-                ? `Finalizes ${closeDay?.businessDate ?? 'this day'}. Closed days are locked: a correction afterwards is a note, not an edit.`
-                : `Sends a request to close ${closeDay?.businessDate ?? 'this day'} for approval. Nothing is closed until someone approves it.`}
+                ? `Finalizes ${closeDay ? formatDate(closeDay.businessDate) : 'this day'}. Closed days are locked: a correction afterwards is a note, not an edit.`
+                : `Sends a request to close ${closeDay ? formatDate(closeDay.businessDate) : 'this day'} for approval. Nothing is closed until someone approves it.`}
             </DialogDescription>
           </DialogHeader>
           {closeError && <p className="text-sm font-medium text-destructive" role="alert">{closeError}</p>}
