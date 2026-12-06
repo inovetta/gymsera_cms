@@ -3,6 +3,92 @@
 Branch `feat/new-423b-cms` from `main` `033cd67` (#74). Server: `gymsera_be`
 `feat/new-423-ledger-followups` `5ff1dbc`; latest retest first; contract: `docs/API_CONTRACT_V2.md` §21.1.
 
+## Retest on server `2b80a8a` (`fix/new-423-hotfix`), unpatched (2026-12-07)
+
+CMS `7dc21c6`, unchanged (no CMS fix needed this round). Local server from `2b80a8a`, own MySQL 5.7
+(default SQL mode), default tenant pool (3), fake data, removed afterwards. Roles: Owner, Branch
+Manager, Front Desk, Branch Admin (no `payments.verify`), Manager with `members.pii.view` denied.
+HTTP for every case. In a browser (production build): Add Member as desk ("Yes" and "Not yet") and as
+Branch Admin, Subscriptions list and detail, Members, Payments "Record Payment".
+
+**Not ready to release:** server bugs 1 to 4 below.
+
+### Round-6 checks
+
+| # | Check | Result |
+|---|---|---|
+| 1 | Add Member request, cash, "Not yet" / "Yes" | Pass. Not yet: `PENDING`, `collectedBy` null (also with the app's `paymentMethod: CASH`). Yes: `STAFF_COLLECTED`, collector = desk user. Same through the CMS screen |
+| 2 | Second `POST /payments` after verify; freeze | Pass: `409 pending_payment_exists` + `paymentId`, owner and desk, with or without `referenceEntityId`, while frozen and after the freeze ends (end set in SQL: no staff unfreeze route) |
+| 3 | Expired member renews, desk takes cash | Pass with `referenceEntityId` (`POST /payments`): `ACTIVE` 2026-12-06..2027-01-06, check-in `201`, lookup `ACTIVE`, verify twice keeps the end date (second `409`). **Fail** through "Record collection" and batch collect (bug 1) and through the Payments page (bug 3) |
+| 4 | 3, 5, 10 at once | Pass: one `201`, rest `409`, same membership; all `201` for different ones; double tap on 10 = 10 `201` + 10 `409`. No `500`, no `408`; slowest 6.2 s (10 on one open renewal). **Fail:** open payment dated yesterday, yesterday closed (bug 2) |
+| 5 | Rejected uncollected request | Pass: `requestStatus: REJECTED`, `paymentRejected: true`, reason, list and detail. CMS: Payment "Rejected", "Rejected: Wrong plan chosen"; membership badge stays "Active" |
+| 6 | Branch Admin without `payments.verify` | Pass: enroll (plain, `CASH`, `BANK_TRANSFER`), `POST /host/branches/:id/members`, `POST /subscriptions/staff`: none verified (0 rows) |
+| 7 | Contacts on `/organizations/me/members` without `branchId` | Pass: Manager, Front Desk, Branch Admin 100/100; no-PII manager 0. Also 0 on subscriptions, payments, ledger entries, invoices, users, branch members |
+| 8 | Reject collected cash | Pass: `ACTIVE`, check-in `201`, `paymentRejected: true`, owner notified. **Fail:** branch manager not notified (bug 4). CMS: list "Active" + Payment "Rejected"; detail "Rejected: Money not received", invoice "Cancelled" |
+
+### Earlier cases
+
+| # | Case | Result |
+|---|---|---|
+| 1 | Desk Add Member with cash | Pass (above) |
+| 2 | Desk assign-plan with cash | Pass: `STAFF_COLLECTED`, desk as collector |
+| 3 | Renewal with money | Paid: pass (`409`). Lapsed: bugs 1, 3, 5 |
+| 4 | Collect and verify / record only | Pass |
+| 5 | No contacts without `members.pii.view` | Pass |
+| 6 | Members and requests statuses | Pass |
+| 7 | Collected money on a cancelled membership | Pass: verified one (stays `CANCELLED`), rejected one |
+| 8 | Ledger and Close Day | Pass: `totals.total` number, `409` with count 42 and amount 42000 (owner and manager) |
+| 9 | Member Payments tab, non-owner | Pass with `branchId` |
+| x1 | `/me/payment-request` reuse | Pass: same payment, amount 1 ignored |
+| x2 | Renewal `POST /payments` paid / lapsed | Paid pass; lapsed bug 5 |
+| x3 | Simultaneous | Pass (round-6 check 4) |
+| x4 | Branch Admin Add Member with cash | Pass: `STAFF_COLLECTED`, not verified (CMS screen too) |
+| x5 | `POST /payments` and collect activate | `POST /payments` pass; collect: bug 1 |
+| x6 | Cash on today's business day | Fail: bug 2 |
+| x7 | Desk direct routes | Pass: verify `403`, direct add `403`. `POST /payments/:id/verify` still `404` not `403` |
+| x8 | Manager / desk contacts | Pass |
+| x9 | `GET /invoices?branchId=` | Pass |
+| x10 | Request status and reason | Pass |
+
+### Server bugs (not patched)
+
+1. **Collecting a renewal does not renew.** Expired member, `POST /subscriptions/:id/renew` (member),
+   then desk `POST /payments/:id/action {"action":"collect","method":"CASH"}`: `200`, subscription
+   `ACTIVE` with the old dates 2026-10-27..2026-11-26; check-in `403 "Subscription has expired"`;
+   lookup `EXPIRED`. `POST /payments/collection-action {"paymentIds":[id],"method":"CASH"}`: stays
+   `EXPIRED`. The new period appears only when the owner verifies. `payment.service.js:1052-1055`
+   activates without `applyRenewal`; the batch route (`:1237`) does neither; `POST /payments`
+   (`:484-491`) does it right. This is the CMS's "Record collection".
+2. **Cash lands on a closed day (bug 1 of `ffb2df8`, still open).** Uncollected `PENDING` payment dated
+   2026-12-05, that day closed, then desk `POST /payments`
+   `{"userId":U,"branchId":B,"paymentFor":"MEMBERSHIP","referenceEntityId":S,"method":"CASH","amount":1000}`:
+   `201`, `STAFF_COLLECTED`, `business_date` 2026-12-05; owner verify `409 ledger_day_closed`. Owner
+   with the same body: `409 ledger_day_closed`, **but the row is left `STAFF_COLLECTED`** with the owner
+   as collector. The reuse branch (`payment.service.js:339-347`) never writes the `businessDate` from
+   `:306`; the owner's verify runs after the commit (`:480`).
+3. **Payments page cannot take a renewal.** Same body without `referenceEntityId` (what the Payments
+   page sends) for an expired member, renewal requested or not: `422 membership_required`. Lookup
+   now finds the person (`exists: true`) but sends `subscriptions: []`, so the CMS has no id to send.
+   The CMS shows "A unique open membership is required for a membership payment".
+4. **Branch managers get no rejection notice.** Owner and org admin do. `payment.service.js:1167` looks
+   for `roleKey` `BRANCH_MANAGER`; assignments are stored as `MANAGER`.
+5. Lapsed member, no renewal requested, `POST /payments` with `referenceEntityId`:
+   `409 pending_payment_exists` naming the verified payment of the ended period (2026-10-27). The
+   period's `paid_at`/`verified_at` were moved back too. Was `201` on `ffb2df8`. Owner to say whether
+   the desk may renew this way.
+
+### Seen, not changed
+
+- Cash marked collected on a request that is then cancelled or rejected leaves no payment row.
+- A cancelled membership reads "Expired · Ended 6 Jan 2027" in Members (server `membershipStatus:
+  EXPIRED`, `subscriptionStatus: CANCELLED`); as the app does (NEW-244), hover says cancelled.
+- A rejected request or rejected cash keeps the membership "Active" (contract A12: access retained).
+
+### Checks
+
+Lint 0 errors (2 earlier warnings). `tsc` clean. Vitest 146 files / 962 tests. Playwright 56 of 56.
+Clean `next build` (placeholder API URL). Package files unchanged.
+
 ## Retest on server `ffb2df8` (`fix/new-423-hotfix`), unpatched (2026-12-06)
 
 CMS commit `f78af46`. Local server from `ffb2df8`, own MySQL 5.7, fake data. Roles: Owner, Branch
