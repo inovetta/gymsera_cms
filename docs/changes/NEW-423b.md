@@ -3,7 +3,45 @@
 Branch `feat/new-423b-cms` from `main` `033cd67` (#74). Server: `gymsera_be`
 `feat/new-423-ledger-followups` `5ff1dbc`; latest retest first; contract: `docs/API_CONTRACT_V2.md` §21.1.
 
-## Final retest on server `3265ef0` (`fix/new-423-hotfix`), unpatched (2026-12-07)
+## Retest on server `b11e5e0` (`fix/new-423-hotfix`), unpatched (2026-12-07)
+
+CMS unchanged (`1623cf9`, no CMS fix needed). Local server from `b11e5e0`, own MySQL 5.7 on port 3337,
+pool 3, fake data, removed afterwards.
+
+**Bugs E and F of `3265ef0` are fixed for realistic data. One new server bug, G (below).**
+
+| Case | Result | Evidence |
+|---|---|---|
+| Early renewal, three payments | Pass | Member paid 10 days ago (2026-11-27..2026-12-27), owner renews → 2026-12-27..2027-01-27; owner `POST /payments` ×3: `201`, `409 pending_payment_exists`, `409`. Desk: `201`, verify `200`, `409`, `409`. One Rs 1,000 payment for the renewed period, dates unchanged |
+| Early renewal in the same second as the last payment | Edge | Payment verified and renewal within one second: all three `409` (the old payment counts as the new period's). 3 s apart: `201`. Test-data timing only |
+| Expired, no request, burst 3 / 6 / 12 / 18 (desk and owner) | Pass | Before: all `EXPIRED` 2026-05-21..2026-06-20. All `201`, slowest 0.72 s (desk 18), 1.5 s (owner 18). Right after and 30 s later: all `ACTIVE` 2026-12-07..2027-01-07, exactly one Rs 1,000 payment each, platform index equal. No `ERR_HTTP_HEADERS_SENT` |
+| R7-1 expired 200 / 35 days, no request | Pass | With and without the reference: new period at collection, check-in `201`, verify moves nothing |
+| R7-5 CMS Payments page | Pass | Lapsed, no request: "Payment recorded successfully", new period, check-in `201`. After a host renewal: same toast, dates unchanged, one new payment |
+| Host renewal × route (owner, manager, desk) | Pass | As on `3265ef0` (action / batch collect still not reachable: no open payment after a host renewal) |
+| 6 / 18 after host renewals | Pass | All `201`, slowest 0.36 s |
+| Rejected cash, take it again | Pass | Desk `201`; a second open one `409` |
+| Request records (R8), `subscriptions.cancel`, notices, CMS names | Pass | As on `3265ef0` |
+| Member Payments tab, non-owner | Pass | API and CMS for desk, manager, Branch Admin, no-PII manager |
+| 9 originals, 10 extras, round 6, R7-2/3/4/6 | Pass | Normalised output equal to `3265ef0` (only ids, emails, QR codes, row counts and notice order differ) |
+
+### Server bug (not patched)
+
+G. **A later change to the subscription reopens a paid early-renewal period.** Freezable plan, member
+   paid 10 days ago. Owner `POST /actions/subscriptions.create` → period 2026-12-27..2027-01-27; owner
+   `POST /payments` `{"userId":U,"branchId":B,"paymentFor":"MEMBERSHIP","referenceEntityId":S,"method":"CASH","amount":1000}`
+   → `201`. Two seconds later owner `POST /subscriptions/staff/S/freeze`
+   `{"freezeFrom":"2026-12-09","freezeTo":"2026-12-12"}` → `200`. Owner `POST /payments` (same body) →
+   **`201`**: two verified Rs 1,000 payments for one period. Cause: for a period that starts in the future
+   the "already paid" check counts a payment only if `verifiedAt`/`collectedAt >= subscription.updatedAt`
+   (`payment.service.js`, `42c2a38`); any later update of the subscription row moves `updatedAt`. A check-in
+   does not move it; a freeze does.
+
+### Checks
+
+Lint 0 errors, type-check clean, unit tests 146 files / 964 tests, Playwright 56/56, clean `next build`
+OK. Package files unchanged.
+
+## Retest on server `3265ef0` (`fix/new-423-hotfix`), unpatched (2026-12-07)
 
 CMS fix `1623cf9`. Local server from `3265ef0`, own MySQL 5.7 on port 3337, pool 3 (the server's
 default `TENANT_POOL_MAX_CONNECTIONS`), fake data, removed afterwards. Corrected rules: a host-approved
