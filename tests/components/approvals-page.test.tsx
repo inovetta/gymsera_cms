@@ -210,6 +210,36 @@ describe('ApprovalsPage (UX-13)', () => {
     ).toBeInTheDocument()
   })
 
+  it('NEW-423b: says "verified" only for verified money; rejected or withdrawn requests say the cash goes back', async () => {
+    tabParam = 'mine'
+    const collected = { collectedBy: 'user-desk', collectedAt: new Date().toISOString() }
+    vi.spyOn(approvalsApi, 'list').mockResolvedValue(ok([]) as never)
+    vi.spyOn(approvalsApi, 'mine').mockResolvedValue(
+      ok([
+        request({ id: 'ok', summary: 'Verified one', status: 'APPROVED', paymentStatus: 'COMPLETED', ...collected }),
+        request({ id: 'bad', summary: 'Cash refused', status: 'APPROVED', paymentStatus: 'FAILED', ...collected }),
+        request({ id: 'rej', summary: 'Request refused', status: 'REJECTED', ...collected }),
+        request({ id: 'can', summary: 'Request withdrawn', status: 'CANCELLED', ...collected }),
+        request({ id: 'none', summary: 'Nothing taken', status: 'REJECTED' }),
+      ]) as never
+    )
+    renderPage()
+
+    const card = async (summary: string) => (await screen.findByText(summary)).closest('div.space-y-2\\.5') as HTMLElement
+    expect(within(await card('Verified one')).getByText('Payment collected and verified')).toBeInTheDocument()
+    expect(within(await card('Cash refused')).getByText(
+      'Payment rejected, membership still active. Cancel it if the money will not come.'
+    )).toBeInTheDocument()
+    expect(within(await card('Request refused')).getByText(
+      'Payment was collected — the request was rejected, so give the money back'
+    )).toBeInTheDocument()
+    expect(within(await card('Request withdrawn')).getByText(
+      'Payment was collected — the request was withdrawn, so give the money back'
+    )).toBeInTheDocument()
+    expect(screen.queryAllByText('Payment collected and verified')).toHaveLength(1)
+    expect(within(await card('Nothing taken')).queryByText(/Payment/)).toBeNull()
+  })
+
   it('shows the empty states with the mobile wording', async () => {
     vi.spyOn(approvalsApi, 'list').mockResolvedValue(ok([]) as never)
     vi.spyOn(approvalsApi, 'mine').mockResolvedValue(ok([]) as never)
