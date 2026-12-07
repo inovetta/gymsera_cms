@@ -3,6 +3,73 @@
 Branch `feat/new-423b-cms` from `main` `033cd67` (#74). Server: `gymsera_be`
 `feat/new-423-ledger-followups` `5ff1dbc`; latest retest first; contract: `docs/API_CONTRACT_V2.md` §21.1.
 
+## Final retest on server `4930566` (`fix/new-423-hotfix`), unpatched (2026-12-07)
+
+CMS fix `a545fcd`. Local server from `4930566`, own MySQL 5.7 (default SQL mode), pool 3, fake data,
+removed afterwards. Same roles as below. Browser: production build against that server.
+
+**Not ready to release:** server bugs A to C below.
+
+### CMS fix
+
+Approvals said "Payment collected and verified" on every decided request with a collector: also on
+requests rejected or withdrawn after the desk took the cash, and on approved ones whose cash was
+rejected. Now "verified" only for `paymentStatus: COMPLETED`; rejected or withdrawn: "Payment was
+collected — the request was rejected (withdrawn), so give the money back"; approved with rejected
+cash: the app's "Payment rejected, membership still active. Cancel it if the money will not come."
+Test: `tests/components/approvals-page.test.tsx`. **The app has the same wording bug**
+(`approvals_inbox_screen.dart:425-426`), for Agent B.
+
+### Round 7 and 8
+
+| # | Check | Result |
+|---|---|---|
+| R7-1 | Expired, last paid long ago, desk collects | **Fail** without a renewal request (bug A). With one: pass, new period 2026-12-07..2027-01-07, check-in `201` |
+| R7-1 | Host Renew screen (`/actions/subscriptions.create` then `POST /payments`) | **Fail:** renewal applies, payment `409` (bug B). Owner, manager, and desk after approval |
+| R7-2 | Collect then verify, verify twice, batch collect | Pass: end date moves once (action collect, `collection-action`, `POST /payments` with and without `referenceEntityId`); second verify `409` |
+| R7-3 | Yesterday's open payment, yesterday closed | Pass: lands on 2026-12-07 (desk and owner). Today closed: owner and desk `409 ledger_day_closed` twice; row unchanged (`PENDING`, no collector) |
+| R7-4 | Reject collected cash: notices | Pass: owner, org admin, branch manager, Branch Admin (and no-PII manager) |
+| R7-5 | Payments page renews an expired member | Pass with a renewal request ("Payment recorded successfully", new period). Without one: same toast, period not renewed (bug A) |
+| R7-6 | Desk `POST /payments/:id/verify` | Pass: `403 permission_denied` |
+| R8-7 | Add Member request, "Yes", rejected | Kept `FAILED`, Rs 1,000, today, reason; no member, no subscription; owner notified; not in ledger rows or totals, not a Close Day blocker, never `COMPLETED`; verify / collect on it `409`. **Fail:** collector and time lost (bug C) |
+| R8-7 | Assign-plan request, "Yes", rejected | **Fail:** "Yes" refused, `400 "subscriptions.create" has no payment to collect`, yet the rejection writes a Rs 1,000 `FAILED` record (bug C) |
+| R8-8 | Same requests, "Not yet", cancelled | Pass: `CANCELLED` (legacy `status: FAILED`), no collector, "Request cancelled" |
+| R8-9 | How the CMS shows them | Payments: own rows, Rejected / Cancelled with the reason, **Member column "Front Desk Officer"** (bug D). Approvals: request status, reason, money note (fixed above). Not in Ledger, Members or Subscriptions |
+
+### Earlier cases
+
+All 9 originals, 10 extras and 8 round-6 checks pass again, except where bugs A and B apply (lapsed
+renewal without a request). Concurrency: one `201`, the rest `409`, never `500` or `408`; slowest
+3.2 s (10 on one open renewal).
+
+### Server bugs (not patched)
+
+A. **Collecting from an expired member with no renewal request does not start a period.** Member
+   ended 2026-06-20 (or 2026-11-27); desk `POST /api/v1/payments`
+   `{"userId":U,"branchId":B,"paymentFor":"MEMBERSHIP","method":"CASH","amount":1000}` (with or without
+   `"referenceEntityId":S`): `201 Payment recorded`, `STAFF_COLLECTED` on today, subscription `ACTIVE`
+   but dates unchanged; `POST /attendance/manual` `403 "Subscription has expired"`; lookup `EXPIRED`.
+   Owner verify does not change the dates either. Contract A12.2 says collection starts a new period.
+B. **Host Renew screen still `409`.** Owner `POST /actions/subscriptions.create`
+   `{"branchId":B,"payload":{"subscriptionId":S,"memberUserId":U,"planId":P,"startDate":"2026-12-07"}}`
+   → `200 Done`, period 2026-12-07..2027-01-07; then `POST /payments`
+   `{"userId":U,"branchId":B,"paymentFor":"MEMBERSHIP","referenceEntityId":S,"method":"CASH","amount":1000}`
+   → `409 pending_payment_exists`, `paymentId` of the verified payment of 2026-05-21. The member keeps
+   access with no payment for the new period.
+C. **Rejected-request records lose the collection.** `/approvals/:id/collect` stores
+   `collected_by/collected_at/collection_method` on the request (`approval.service.js:452`); the
+   rejection record reads only `payload.paymentCollected` (`:46`), so the record has no collector and
+   no time. For an assign-plan request "Yes" is refused (`400`) but reject/cancel still writes a
+   Rs 1,000 record.
+D. The records are filed under the requester (`userId` = desk user), so Payments shows the desk
+   officer as the member. The name the request was for is not on the record. Notice text uses the
+   request id (`Payment request 6385a6ba-… was cancelled`); renew request titles show the member id.
+
+### Checks
+
+Lint 0 errors (2 earlier warnings). `tsc` clean. Vitest 146 files / 963 tests. Playwright 56 of 56.
+Clean `next build` (placeholder API URL). Package files unchanged.
+
 ## Retest on server `2b80a8a` (`fix/new-423-hotfix`), unpatched (2026-12-07)
 
 CMS `7dc21c6`, unchanged (no CMS fix needed this round). Local server from `2b80a8a`, own MySQL 5.7
