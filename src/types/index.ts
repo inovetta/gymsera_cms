@@ -352,6 +352,10 @@ export interface Payment {
   businessDate?: string
   verifiedByName?: string | null
   collector?: { fullName?: string | null } | null
+  /** NEW-423b: money kept from a rejected or cancelled member request; `user` is the requester. */
+  isRequestRecord?: boolean
+  /** NEW-423b: the member that request was for, when the server knows the name. */
+  requestedFor?: { fullName?: string | null } | null
   paidAt?: string
   createdAt: string
   user?: User

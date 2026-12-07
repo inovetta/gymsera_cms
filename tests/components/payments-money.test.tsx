@@ -149,6 +149,28 @@ describe('Payments — actions and states', () => {
     expect(within(screen.getByRole('row', { name: /Member p1/ })).queryByRole('button')).not.toBeInTheDocument()
   })
 
+  it('NEW-423b: money kept from a turned-down member request names the member it was for, not the desk officer', async () => {
+    getPayments.mockResolvedValue(ok({ payments: [
+      row('r1', 'FAILED', {
+        paymentStatus: 'CANCELLED', isRequestRecord: true, requestedFor: { fullName: 'Sara Khan' },
+        user: { fullName: 'Front Desk Officer' }, notes: 'approval_request:req-1|{}',
+      }),
+      // Older servers: only the notes marker, no name.
+      row('r2', 'FAILED', { rejectedReason: 'Not a member here', user: { fullName: 'Front Desk Officer' }, notes: 'approval_request:req-2' }),
+      row('p9', 'COMPLETED'),
+    ] }) as never)
+    renderPage()
+
+    expect(await screen.findByText('Sara Khan')).toBeInTheDocument()
+    expect(screen.getByText('Member request, not added · Requested by Front Desk Officer')).toBeInTheDocument()
+    expect(screen.getByText('Member request, not added')).toBeInTheDocument()
+    expect(screen.getByText('Requested by Front Desk Officer')).toBeInTheDocument()
+    // The desk officer is never shown as the member.
+    expect(screen.queryByText('Front Desk Officer')).not.toBeInTheDocument()
+    // An ordinary payment is unchanged.
+    expect(screen.getByText('Member p9')).toBeInTheDocument()
+  })
+
   it('collect asks for the shift and posts it', async () => {
     renderPage()
     await screen.findByText('Member p1')

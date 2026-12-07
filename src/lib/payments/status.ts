@@ -76,3 +76,32 @@ export function paymentActions(payment: (StatusFields & PaymentFlags) | null | u
     reject: allowed(payment.canReject, isOpenPayment(status)),
   }
 }
+
+/**
+ * NEW-423b: money collected for a member request that was then rejected or cancelled is kept as a
+ * payment record. No member was added, so its `user` is the staff member who sent the request. The
+ * server marks it `isRequestRecord` (older servers: notes starting `approval_request:`) and names the
+ * member in `requestedFor` when it knows them. Same wording as the app (payment_labels.dart).
+ */
+type RequestRecordFields = {
+  isRequestRecord?: boolean | null
+  requestedFor?: { fullName?: string | null } | null
+  notes?: string | null
+  user?: { fullName?: string | null } | null
+}
+
+export const REQUEST_RECORD_NAME = 'Member request, not added'
+
+export const isMemberRequestRecord = (payment: RequestRecordFields) =>
+  payment.isRequestRecord === true || String(payment.notes ?? '').startsWith('approval_request:')
+
+/** Who a payment row is for: the member, or for a request record the member it was meant for. */
+export function paymentMemberLabel(payment: RequestRecordFields): { name: string | null; subtitle: string | null } {
+  if (!isMemberRequestRecord(payment)) return { name: payment.user?.fullName ?? null, subtitle: null }
+  const named = payment.requestedFor?.fullName || null
+  const requestedBy = `Requested by ${payment.user?.fullName || 'staff'}`
+  return {
+    name: named ?? REQUEST_RECORD_NAME,
+    subtitle: named ? `${REQUEST_RECORD_NAME} · ${requestedBy}` : requestedBy,
+  }
+}

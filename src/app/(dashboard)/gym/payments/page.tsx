@@ -40,7 +40,7 @@ import { tierAt } from '@/lib/access/tier'
 import { PaymentProofView } from '@/components/features/payment-proof-view'
 import { VerifyPaymentDialog, hasMembershipBreakdown } from '@/components/features/payments/verify-payment-dialog'
 import { RecordCollectionDialog } from '@/components/features/payments/record-collection-dialog'
-import { exactStatus, paymentActions, paymentState } from '@/lib/payments/status'
+import { exactStatus, paymentActions, paymentMemberLabel, paymentState } from '@/lib/payments/status'
 
 // NEW-57: the staff member types the member's email; the member lookup turns it into the userId
 // the server wants. The server needs a branch for every payment recorded this way, and the lookup
@@ -299,19 +299,22 @@ export default function PaymentsPage() {
     {
       key: 'user',
       header: 'Member',
-      cell: (row) => (
-        <div className="flex items-center gap-3">
-          <Avatar className="h-8 w-8">
-            <AvatarFallback className="text-xs bg-primary/10 text-primary">
-              {row.user?.fullName ? getInitials(row.user.fullName) : 'M'}
-            </AvatarFallback>
-          </Avatar>
-          <div>
-            <p className="font-medium text-sm">{row.user?.fullName ?? row.userId}</p>
-            <p className="text-xs text-muted-foreground">{row.paymentFor}</p>
+      cell: (row) => {
+        const member = paymentMemberLabel(row)
+        return (
+          <div className="flex items-center gap-3">
+            <Avatar className="h-8 w-8">
+              <AvatarFallback className="text-xs bg-primary/10 text-primary">
+                {member.name ? getInitials(member.name) : 'M'}
+              </AvatarFallback>
+            </Avatar>
+            <div>
+              <p className="font-medium text-sm">{member.name ?? row.userId}</p>
+              <p className="text-xs text-muted-foreground">{member.subtitle ?? row.paymentFor}</p>
+            </div>
           </div>
-        </div>
-      ),
+        )
+      },
     },
     {
       key: 'amount',
