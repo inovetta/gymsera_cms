@@ -19,20 +19,17 @@ interface Props {
   open: boolean
   onOpenChange: (open: boolean) => void
   onDone: (result: StaffSubscriptionActionResult | undefined) => void
-  /** NEW-423: money was collected and not verified; cancelling voids it, with a reason. */
-  voidsCollection?: boolean
 }
 
 /**
  * NEW-253: Cancel asks to confirm and, when the gym gives refunds and the caller may refund,
  * "Return the payment?" with the server's prorated suggestion. Without it, cancel is as before.
  */
-export function CancelSubscriptionDialog({ subscriptionId, open, onOpenChange, onDone, voidsCollection }: Props) {
+export function CancelSubscriptionDialog({ subscriptionId, open, onOpenChange, onDone }: Props) {
   const { toast } = useToast()
   const [withRefund, setWithRefund] = useState(false)
   const [amount, setAmount] = useState('')
   const [reason, setReason] = useState('')
-  const [voidReason, setVoidReason] = useState('')
 
   const quoteQuery = useQuery({
     queryKey: ['refund-quote', subscriptionId],
@@ -41,9 +38,6 @@ export function CancelSubscriptionDialog({ subscriptionId, open, onOpenChange, o
     retry: false,
   })
   const offer = refundOffer(quoteQuery.data?.data)
-
-  // Not with the quote below: a quote arriving late must not wipe what was typed.
-  useEffect(() => { if (open) setVoidReason('') }, [open])
 
   useEffect(() => {
     if (!open) return
@@ -60,8 +54,7 @@ export function CancelSubscriptionDialog({ subscriptionId, open, onOpenChange, o
     mutationFn: () =>
       subscriptionsApi.cancelSubscription(
         subscriptionId!,
-        withRefund && offer ? { amount: Number(amount), reason: reason.trim() || undefined } : undefined,
-        ...(voidsCollection ? [voidReason.trim()] : [])
+        withRefund && offer ? { amount: Number(amount), reason: reason.trim() || undefined } : undefined
       ),
     onSuccess: (res) => {
       onOpenChange(false)
@@ -120,22 +113,12 @@ export function CancelSubscriptionDialog({ subscriptionId, open, onOpenChange, o
           </div>
         ) : null}
 
-        {voidsCollection && (
-          <div className="space-y-1">
-            <Label htmlFor="void-reason">Why is the collected payment being voided? *</Label>
-            <Textarea id="void-reason" maxLength={500} value={voidReason} onChange={(e) => setVoidReason(e.target.value)} />
-            <p className="text-xs text-muted-foreground">
-              Money was collected and not yet verified. Cancelling removes it from the ledger; return it to the member yourself.
-            </p>
-          </div>
-        )}
-
         <DialogFooter>
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Keep subscription</Button>
           <Button
             type="button"
             variant="destructive"
-            disabled={!!amountError || (!!voidsCollection && !voidReason.trim())}
+            disabled={!!amountError}
             loading={mutation.isPending}
             onClick={() => mutation.mutate()}
           >

@@ -40,7 +40,7 @@ import { tierAt } from '@/lib/access/tier'
 import { PaymentProofView } from '@/components/features/payment-proof-view'
 import { VerifyPaymentDialog, hasMembershipBreakdown } from '@/components/features/payments/verify-payment-dialog'
 import { RecordCollectionDialog } from '@/components/features/payments/record-collection-dialog'
-import { paymentState } from '@/lib/payments/status'
+import { exactStatus, paymentActions, paymentMemberLabel, paymentState } from '@/lib/payments/status'
 
 // NEW-57: the staff member types the member's email; the member lookup turns it into the userId
 // the server wants. The server needs a branch for every payment recorded this way, and the lookup
@@ -88,8 +88,9 @@ const CLIENT_FILTERED_STATUS = 'STAFF_COLLECTED'
 const CLIENT_FILTER_LIMIT = 100
 
 // NEW-420 / NEW-423: the same words as Subscriptions and the Ledger. On this list a failed payment
-// has always meant a rejected one (there is a "Rejected" tab).
-function PaymentStatusBadge({ status }: { status: string }) {
+// has always meant a rejected one (there is a "Rejected" tab); a voided one reads "Cancelled".
+function PaymentStatusBadge({ payment }: { payment: Payment }) {
+  const status = exactStatus(payment)
   const state = paymentState({ status })
   return <Badge variant={status === 'FAILED' ? 'destructive' : state.tone}>{status === 'FAILED' ? 'Rejected' : state.label}</Badge>
 }
@@ -108,7 +109,6 @@ export default function PaymentsPage() {
     branchId ? holdsAtBranch(organization, branchId, 'payments.verify') : can('payments.verify')
   const canRecord = can('payments.record')
   const canVerify = can('payments.verify')
-  const recordsDirectly = can('payments.record.direct')
   const [statusFilter, setStatusFilter] = useState<string>('all')
   const [page, setPage] = useState(1)
   const [recordOpen, setRecordOpen] = useState(false)
@@ -158,7 +158,7 @@ export default function PaymentsPage() {
     enabled: canList && !!organization && mayView,
   })
   const allRows = (data?.data?.payments ?? []) as Payment[]
-  const rows = clientFiltered ? allRows.filter((p) => p.status === CLIENT_FILTERED_STATUS) : allRows
+  const rows = clientFiltered ? allRows.filter((p) => exactStatus(p) === CLIENT_FILTERED_STATUS) : allRows
 
   const form = useForm<PaymentForm>({
     resolver: zodResolver(paymentSchema),
@@ -185,6 +185,11 @@ export default function PaymentsPage() {
     }
     return recordKey.current.key
   }
+
+  // NEW-423b: the server records a staff payment as collected at once, and verifies it too when the
+  // person holds payments.verify at that branch.
+  const chosenRecordBranch = form.watch('branchId')
+  const verifiesOnRecord = canVerifyAt(chosenRecordBranch)
 
   const recordMutation = useMutation({
     mutationFn: async ({ email, amount, shift, notes, ...payment }: PaymentForm) => {
@@ -294,19 +299,22 @@ export default function PaymentsPage() {
     {
       key: 'user',
       header: 'Member',
-      cell: (row) => (
-        <div className="flex items-center gap-3">
-          <Avatar className="h-8 w-8">
-            <AvatarFallback className="text-xs bg-primary/10 text-primary">
-              {row.user?.fullName ? getInitials(row.user.fullName) : 'M'}
-            </AvatarFallback>
-          </Avatar>
-          <div>
-            <p className="font-medium text-sm">{row.user?.fullName ?? row.userId}</p>
-            <p className="text-xs text-muted-foreground">{row.paymentFor}</p>
+      cell: (row) => {
+        const member = paymentMemberLabel(row)
+        return (
+          <div className="flex items-center gap-3">
+            <Avatar className="h-8 w-8">
+              <AvatarFallback className="text-xs bg-primary/10 text-primary">
+                {member.name ? getInitials(member.name) : 'M'}
+              </AvatarFallback>
+            </Avatar>
+            <div>
+              <p className="font-medium text-sm">{member.name ?? row.userId}</p>
+              <p className="text-xs text-muted-foreground">{member.subtitle ?? row.paymentFor}</p>
+            </div>
           </div>
-        </div>
-      ),
+        )
+      },
     },
     {
       key: 'amount',
@@ -325,8 +333,8 @@ export default function PaymentsPage() {
       header: 'Status',
       cell: (row) => (
         <div className="space-y-1">
-          <PaymentStatusBadge status={row.status} />
-          {row.status === 'STAFF_COLLECTED' && (
+          <PaymentStatusBadge payment={row} />
+          {exactStatus(row) === 'STAFF_COLLECTED' && (
             <p className="text-xs text-muted-foreground">
               Collected {row.collectedAt ? formatDate(row.collectedAt) : ''}
             </p>
@@ -375,17 +383,17 @@ export default function PaymentsPage() {
             </Button>
           )
         }
-        if (['FAILED', 'REFUNDED', 'EXPIRED', 'CANCELLED'].includes(row.status)) {
-          return <span className="text-muted-foreground text-xs">—</span>
-        }
-        const mayRecord = canRecordAt(row.branchId)
-        const mayVerify = canVerifyAt(row.branchId)
-        if (!mayRecord && !mayVerify) return <span className="text-muted-foreground text-xs">—</span>
+        // NEW-423: the server's flags say what is still possible; permissions say who may do it.
+        const actions = paymentActions(row)
+        const mayRecord = actions.record && canRecordAt(row.branchId)
+        const mayVerify = actions.verify && canVerifyAt(row.branchId)
+        const mayReject = actions.reject && canVerifyAt(row.branchId)
+        if (!mayRecord && !mayVerify && !mayReject) return <span className="text-muted-foreground text-xs">—</span>
 
         return (
           <div className="flex items-center gap-1">
             {/* Collect — payments.record, when PENDING */}
-            {mayRecord && row.status === 'PENDING' && (
+            {mayRecord && (
               <Button
                 size="icon-sm"
                 variant="ghost"
@@ -410,17 +418,17 @@ export default function PaymentsPage() {
                   if (hasMembershipBreakdown(row)) setVerifyTarget(row)
                   else actionMutation.mutate({ id: row.id, action: 'verify' })
                 }}
-                title={row.status === 'STAFF_COLLECTED' ? 'Final Approval (Step 2)' : 'Approve'}
+                title={exactStatus(row) === 'STAFF_COLLECTED' ? 'Final Approval (Step 2)' : 'Approve'}
               >
-                {row.status === 'STAFF_COLLECTED'
+                {exactStatus(row) === 'STAFF_COLLECTED'
                   ? <ShieldCheck className="h-4 w-4" />
                   : <CheckCircle className="h-4 w-4" />
                 }
               </Button>
             )}
 
-            {/* Reject — payments.record (the same key the server asks for); needs a reason, as in the app */}
-            {mayRecord && (
+            {/* Reject — payments.verify (the same key the server asks for); needs a reason, as in the app */}
+            {mayReject && (
             <Button
               size="icon-sm"
               variant="ghost"
@@ -670,14 +678,13 @@ export default function PaymentsPage() {
                 )}
               />
 
-              {recordsDirectly && (
+              {verifiesOnRecord ? (
                 <p className="text-xs text-muted-foreground bg-green-50 border border-green-200 rounded p-2">
-                  Your payments are automatically approved and subscriptions activated immediately.
+                  This records the money as collected and verifies it. A membership it pays for is activated immediately.
                 </p>
-              )}
-              {!recordsDirectly && (
+              ) : (
                 <p className="text-xs text-muted-foreground bg-blue-50 border border-blue-200 rounded p-2">
-                  This payment will go to the collect box as Not collected. Record the collection after receiving cash; it is then Awaiting verification until someone with approval rights verifies it.
+                  This records the money as collected, in the collect box. It is Awaiting verification until someone with approval rights verifies it.
                 </p>
               )}
 

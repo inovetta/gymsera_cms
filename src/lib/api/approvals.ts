@@ -15,6 +15,8 @@ export interface ApprovalRequest {
   module: string | null
   dangerous: boolean
   summary: string | null
+  /** The action's own input; `ledger.close` sends the day it wants closed. */
+  payload?: { ledgerDayId?: string; businessDate?: string } | null
   status: ApprovalStatus
   branch: { id: string; name: string } | null
   requestedBy: string | null
@@ -46,6 +48,15 @@ export const approvalsApi = {
 
   approve: async (id: string, reason?: string): Promise<ApiResponse<{ request: ApprovalRequest }>> => {
     const { data } = await apiClient.post(`/approvals/${id}/approve`, reason ? { reason } : {})
+    return data
+  },
+
+  /**
+   * NEW-423b: the money was already taken for a request that is still waiting. The payment it creates
+   * on approval then reads Awaiting verification, in the collector's name. Needs `payments.record`.
+   */
+  collect: async (id: string, method: string): Promise<ApiResponse<{ request: ApprovalRequest }>> => {
+    const { data } = await apiClient.post(`/approvals/${id}/collect`, { method })
     return data
   },
 

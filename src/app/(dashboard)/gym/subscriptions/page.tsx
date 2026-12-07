@@ -22,7 +22,7 @@ import { Separator } from '@/components/ui/separator'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import { isAwaitingVerification, isOpenPayment, paymentActions, paymentState } from '@/lib/payments/status'
+import { isOpenPayment, paymentActions, paymentState } from '@/lib/payments/status'
 import { RecordCollectionDialog } from '@/components/features/payments/record-collection-dialog'
 import { subscriptionsApi, staffActionToast } from '@/lib/api/subscriptions'
 import { paymentsApi } from '@/lib/api/payments'
@@ -189,12 +189,12 @@ export default function SubscriptionsPage() {
   // A9 N2: only a payment approval takes a start date, and only for the member's own request.
   const openPayment = latestPayment && isOpenPayment(latestPayment.status) ? latestPayment : null
   // NEW-423: the server's flags say what is still possible; permissions say who may do it.
-  const actions = paymentActions(latestPayment, detail?.subscription.status)
+  const actions = paymentActions(latestPayment)
   const holds = (key: string) => !!detail && holdsAtBranch(organization, detail.subscription.branchId, key)
   const mayRecordCollection = actions.record && holds('payments.record')
   const mayVerify = actions.verify && holds('payments.verify')
-  // The server lets either permission reject.
-  const mayReject = actions.reject && (holds('payments.record') || holds('payments.verify'))
+  // NEW-423 hotfix: rejecting asks for payments.verify, as verifying does.
+  const mayReject = actions.reject && holds('payments.verify')
   const maySetStart = !!detail && mayVerify && startsOnApproval(detail.subscription) &&
     holdsAtBranch(organization, detail.subscription.branchId, SET_START_DATE_PERMISSION)
   const timeZone = useBranchTimezone(detail?.subscription.branchId, maySetStart)
@@ -226,7 +226,7 @@ export default function SubscriptionsPage() {
             </Avatar>
             <div>
               <p className="text-sm font-medium leading-none">{u?.fullName ?? '—'}</p>
-              <p className="text-xs text-muted-foreground">{u?.email ?? row.userId.slice(0, 8) + '…'}</p>
+              {u?.email && <p className="text-xs text-muted-foreground">{u.email}</p>}
             </div>
           </div>
         )
@@ -662,7 +662,6 @@ export default function SubscriptionsPage() {
         open={cancelOpen}
         onOpenChange={setCancelOpen}
         onDone={() => invalidate()}
-        voidsCollection={isAwaitingVerification(latestPayment?.status)}
       />
       <RefundPolicyDialog open={policyOpen} onOpenChange={setPolicyOpen} />
 

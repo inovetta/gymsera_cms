@@ -78,10 +78,11 @@ describe('Branch detail — payment buttons follow permissions at the branch (NE
     await screen.findByText('Ali Raza')
   }
 
-  it('Front Desk: collect and reject, no final approval', async () => {
+  // NEW-423 hotfix: the server asks payments.verify to reject (gymsera_be c0f5b82).
+  it('Front Desk: collect, but no reject or final approval', async () => {
     await open(frontDeskContext)
     expect(screen.getByTitle('Mark as Collected')).toBeInTheDocument()
-    expect(screen.getByTitle('Reject')).toBeInTheDocument()
+    expect(screen.queryByTitle('Reject')).not.toBeInTheDocument()
     expect(screen.queryByTitle('Final Approval')).not.toBeInTheDocument()
   })
 

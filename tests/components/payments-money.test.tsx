@@ -136,6 +136,41 @@ describe('Payments — money rules (PAY-02, REL-01)', () => {
 })
 
 describe('Payments — actions and states', () => {
+  it('NEW-423: a row offers only what the server’s flags allow; a voided payment reads Cancelled', async () => {
+    getPayments.mockResolvedValue(ok({ payments: [
+      row('p1', 'PENDING', { paymentStatus: 'PENDING', canRecordCollection: false, canVerify: false, canReject: false }),
+      row('p3', 'FAILED', { paymentStatus: 'CANCELLED', canRecordCollection: false, canVerify: false, canReject: false }),
+    ] }) as never)
+    renderPage()
+    await screen.findByText('Member p3')
+    const voided = screen.getByRole('row', { name: /Member p3/ })
+    expect(within(voided).getByText('Cancelled')).toBeInTheDocument()
+    expect(within(voided).queryByRole('button')).not.toBeInTheDocument()
+    expect(within(screen.getByRole('row', { name: /Member p1/ })).queryByRole('button')).not.toBeInTheDocument()
+  })
+
+  it('NEW-423b: money kept from a turned-down member request names the member it was for, not the desk officer', async () => {
+    getPayments.mockResolvedValue(ok({ payments: [
+      row('r1', 'FAILED', {
+        paymentStatus: 'CANCELLED', isRequestRecord: true, requestedFor: { fullName: 'Sara Khan' },
+        user: { fullName: 'Front Desk Officer' }, notes: 'approval_request:req-1|{}',
+      }),
+      // Older servers: only the notes marker, no name.
+      row('r2', 'FAILED', { rejectedReason: 'Not a member here', user: { fullName: 'Front Desk Officer' }, notes: 'approval_request:req-2' }),
+      row('p9', 'COMPLETED'),
+    ] }) as never)
+    renderPage()
+
+    expect(await screen.findByText('Sara Khan')).toBeInTheDocument()
+    expect(screen.getByText('Member request, not added · Requested by Front Desk Officer')).toBeInTheDocument()
+    expect(screen.getByText('Member request, not added')).toBeInTheDocument()
+    expect(screen.getByText('Requested by Front Desk Officer')).toBeInTheDocument()
+    // The desk officer is never shown as the member.
+    expect(screen.queryByText('Front Desk Officer')).not.toBeInTheDocument()
+    // An ordinary payment is unchanged.
+    expect(screen.getByText('Member p9')).toBeInTheDocument()
+  })
+
   it('collect asks for the shift and posts it', async () => {
     renderPage()
     await screen.findByText('Member p1')

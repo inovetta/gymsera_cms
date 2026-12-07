@@ -21,6 +21,8 @@ import { teamErrorMessage } from '@/lib/team/access'
 import { useToast } from '@/hooks/use-toast'
 import { cn } from '@/lib/utils'
 import { MemberRefundRequests } from '@/components/features/refunds/member-refund-requests'
+import { UnverifiedBlockDialog } from '@/components/features/ledger/unverified-block-dialog'
+import { ledgerApi, readUnverifiedBlock, UnverifiedBlock } from '@/lib/api/ledger'
 
 const APPROVALS_MINE_KEY = ['approvals', 'mine'] as const
 
@@ -53,6 +55,15 @@ function ApprovalsPageContent() {
   const [rejectReason, setRejectReason] = useState('')
   const [withdrawTarget, setWithdrawTarget] = useState<ApprovalRequest | null>(null)
   const [decisionError, setDecisionError] = useState<string | null>(null)
+  // NEW-423: a close approved after another collection is refused like a direct close.
+  const [closeBlock, setCloseBlock] = useState<{ block: UnverifiedBlock; branchId?: string; businessDate?: string } | null>(null)
+  // For the dialog's rows only; without the right to read the day it names the payments by id.
+  const blockedDay = useQuery({
+    queryKey: ['ledger', 'day', closeBlock?.branchId, closeBlock?.businessDate],
+    queryFn: () => ledgerApi.day(closeBlock!.businessDate!, closeBlock!.branchId!),
+    enabled: !!closeBlock?.branchId && !!closeBlock?.businessDate,
+    retry: false,
+  })
 
   const waitingQuery = useQuery({
     queryKey: APPROVALS_WAITING_KEY,
@@ -72,7 +83,15 @@ function ApprovalsPageContent() {
       refresh()
       toast({ title: reason === undefined ? 'Approved' : 'Rejected' })
     },
-    onError: (err) => {
+    onError: (err, { request }) => {
+      const block = readUnverifiedBlock(err)
+      if (block) {
+        // Nothing was closed and the request still waits.
+        setCloseBlock({ block, branchId: request.branch?.id, businessDate: request.payload?.businessDate })
+        setDecisionError(null)
+        refresh()
+        return
+      }
       // The server re-checks at decision time (RBAC-04): the request may already be
       // decided, the approver may have lost the right, or the requester may be gone.
       // Say why, and reload so a card that can no longer be decided is not left behind.
@@ -228,6 +247,12 @@ function ApprovalsPageContent() {
         </DialogContent>
       </Dialog>
 
+      <UnverifiedBlockDialog
+        block={closeBlock?.block ?? null}
+        payments={blockedDay.data?.data?.payments ?? []}
+        onClose={() => setCloseBlock(null)}
+      />
+
       <ConfirmDialog
         open={!!withdrawTarget}
         onOpenChange={(open) => !open && setWithdrawTarget(null)}
@@ -300,6 +325,26 @@ function RequestCard({ request, actions }: { request: ApprovalRequest; actions: 
   // needs someone with payments.verify to act on it.
   const needsPaymentVerification =
     request.status === 'APPROVED' && (request.paymentStatus === 'STAFF_COLLECTED' || request.paymentStatus === 'PENDING')
+  // NEW-423b: "verified" only when the server says so. Cash taken for a request that was then
+  // rejected or withdrawn was never verified: it goes back to the person.
+  const moneyNote = (() => {
+    if (needsPaymentVerification) {
+      return { tone: 'warning' as const, text: 'Approved, but the payment still needs verifying — see the Payments page' }
+    }
+    if (request.status === 'APPROVED' && request.paymentStatus === 'FAILED') {
+      return { tone: 'destructive' as const, text: 'Payment rejected, membership still active. Cancel it if the money will not come.' }
+    }
+    if (!request.collectedBy) return null
+    if (request.status === 'PENDING') {
+      return { tone: 'success' as const, text: 'Payment already collected — rejecting this means returning it' }
+    }
+    if (request.status === 'REJECTED' || request.status === 'CANCELLED' || request.status === 'EXPIRED') {
+      const how = request.status === 'REJECTED' ? 'rejected' : request.status === 'CANCELLED' ? 'withdrawn' : 'expired'
+      return { tone: 'warning' as const, text: `Payment was collected — the request was ${how}, so give the money back` }
+    }
+    return request.paymentStatus === 'COMPLETED' ? { tone: 'success' as const, text: 'Payment collected and verified' } : null
+  })()
+  const toneClass = { success: 'bg-success/10 text-success', warning: 'bg-warning/10 text-warning', destructive: 'bg-destructive/10 text-destructive' }
 
   return (
     <Card className={cn(request.dangerous && 'border-destructive/40')}>
@@ -332,19 +377,14 @@ function RequestCard({ request, actions }: { request: ApprovalRequest; actions: 
           </span>
         </p>
 
-        {needsPaymentVerification ? (
-          <p className="flex items-center gap-1.5 rounded-md bg-warning/10 px-2 py-1.5 text-xs font-semibold text-warning">
-            <ClipboardCheck className="h-3.5 w-3.5 shrink-0" />
-            Approved, but the payment still needs verifying — see the Payments page
+        {moneyNote && (
+          <p className={cn('flex items-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-semibold', toneClass[moneyNote.tone])}>
+            {needsPaymentVerification
+              ? <ClipboardCheck className="h-3.5 w-3.5 shrink-0" />
+              : <Wallet className="h-3.5 w-3.5 shrink-0" />}
+            {moneyNote.text}
           </p>
-        ) : request.collectedBy ? (
-          <p className="flex items-center gap-1.5 rounded-md bg-success/10 px-2 py-1.5 text-xs font-semibold text-success">
-            <Wallet className="h-3.5 w-3.5 shrink-0" />
-            {request.status === 'PENDING'
-              ? 'Payment already collected — rejecting this means returning it'
-              : 'Payment collected and verified'}
-          </p>
-        ) : null}
+        )}
 
         {request.decisionReason && (
           <p className="rounded-md bg-muted px-2 py-1.5 text-xs text-muted-foreground">{request.decisionReason}</p>

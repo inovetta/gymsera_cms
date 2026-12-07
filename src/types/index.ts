@@ -343,13 +343,19 @@ export interface Payment {
   collectedAt?: string
   verifiedBy?: string
   verifiedAt?: string
-  /** NEW-423: on subscription responses only. */
-  canRecordCollection?: boolean
-  canVerify?: boolean
-  canReject?: boolean
+  /** NEW-423: the exact state; `status` reads FAILED for a voided (CANCELLED) payment. */
+  paymentStatus?: PaymentStatus
+  /** NEW-423: what the caller may still do, on every payment payload. */
+  canRecordCollection?: boolean | null
+  canVerify?: boolean | null
+  canReject?: boolean | null
   businessDate?: string
   verifiedByName?: string | null
   collector?: { fullName?: string | null } | null
+  /** NEW-423b: money kept from a rejected or cancelled member request; `user` is the requester. */
+  isRequestRecord?: boolean
+  /** NEW-423b: the member that request was for, when the server knows the name. */
+  requestedFor?: { fullName?: string | null } | null
   paidAt?: string
   createdAt: string
   user?: User

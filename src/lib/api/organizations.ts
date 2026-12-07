@@ -76,6 +76,9 @@ export interface EnrollMemberPayload {
   startDate?: string
   /** NEW-407: sent only when true; needs payments.waive_joining_fee. */
   waiveJoiningFee?: boolean
+  /** NEW-423b: both sent by someone adding directly without payments.verify. */
+  paymentMethod?: string
+  paymentCollected?: boolean
 }
 
 export interface DeleteBranchPayload {
@@ -198,6 +201,7 @@ export const organizationsApi = {
 
   /** NEW-244: `status` is the account status, `membershipStatus` the plan status (Active, Expiring, ...). */
   getMembers: async (params?: {
+    branchId?: string
     q?: string
     status?: string
     membershipStatus?: MembershipDisplayStatus

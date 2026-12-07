@@ -47,7 +47,7 @@ export function EntriesTable({ payments, mayVerify, onVerify, verifyingId }: Pro
           return (
             <TableRow key={p.id} data-testid="ledger-entry">
               <TableCell>
-                <p className="font-medium">{p.memberName ?? p.user?.fullName ?? '—'}</p>
+                <p className="font-medium">{p.memberName ?? '—'}</p>
                 {/* Only what the server sends beside the entry: it decides who sees contact details. */}
                 {p.email && <p className="text-xs text-muted-foreground">{p.email}</p>}
                 {p.phone && <p className="text-xs text-muted-foreground">{p.phone}</p>}
@@ -56,7 +56,7 @@ export function EntriesTable({ payments, mayVerify, onVerify, verifyingId }: Pro
               <TableCell>{p.method?.replace(/_/g, ' ') ?? '—'}</TableCell>
               <TableCell className="whitespace-nowrap">{entryDate(p)}</TableCell>
               <TableCell><Badge variant={state.tone} className="whitespace-nowrap">{state.label}</Badge></TableCell>
-              <TableCell>{p.collectedByName ?? p.collector?.fullName ?? '—'}</TableCell>
+              <TableCell>{p.collectedByName ?? '—'}</TableCell>
               <TableCell>{p.verifiedByName ?? '—'}</TableCell>
               <TableCell>{sourceLabel(p)}</TableCell>
               {showBranch && <TableCell>{p.branchName ?? '—'}</TableCell>}

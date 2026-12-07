@@ -24,6 +24,7 @@ import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { usersApi } from '@/lib/api/users'
+import { paymentActions, paymentState } from '@/lib/payments/status'
 import { subscriptionsApi, staffActionToast } from '@/lib/api/subscriptions'
 import { paymentsApi } from '@/lib/api/payments'
 import { newIdempotencyKey } from '@/lib/api/idempotency'
@@ -83,9 +84,24 @@ export default function MemberDetailPage() {
     queryFn: () => attendanceApi.getAttendance({ userId, limit: 10 }),
   })
 
+  // NEW-423b: GET /payments needs a branch from everyone but the owner (400 otherwise), so a team
+  // member asks once per branch where they may view payments, and the rows are merged.
+  const paymentBranchIds = organization?.isOwner
+    ? []
+    : (organization?.branches ?? []).filter((b) => holdsAtBranch(organization, b.id, 'payments.view')).map((b) => b.id)
+  const mayViewPayments = !!organization?.isOwner || paymentBranchIds.length > 0
+
   const { data: paymentsData, isLoading: paymentsLoading, error: paymentsLoadingError, refetch: refetch_paymentsLoading } = useQuery({
-    queryKey: ['user-payments', userId],
-    queryFn: () => paymentsApi.getPayments({ userId, limit: 10 }),
+    queryKey: ['user-payments', userId, organization?.isOwner ? 'all' : paymentBranchIds.join(',')],
+    queryFn: async () => {
+      if (organization?.isOwner) return (await paymentsApi.getPayments({ userId, limit: 10 })).data?.payments ?? []
+      const pages = await Promise.all(paymentBranchIds.map((branchId) => paymentsApi.getPayments({ userId, branchId, limit: 10 })))
+      return pages
+        .flatMap((page) => page.data?.payments ?? [])
+        .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
+        .slice(0, 10)
+    },
+    enabled: !!organization && mayViewPayments,
   })
 
   const invalidate = () => {
@@ -181,8 +197,8 @@ export default function MemberDetailPage() {
       cell: (row) => {
         const p = (row as any).latestPayment as Payment | null
         if (!p) return <Badge variant="outline" className="text-xs">—</Badge>
-        const variant = p.status === 'COMPLETED' ? 'success' : p.status === 'FAILED' ? 'destructive' : 'warning'
-        return <Badge variant={variant as any} className="text-xs">{p.status}</Badge>
+        const state = paymentState(p)
+        return <Badge variant={state.tone} className="text-xs">{state.label}</Badge>
       },
     },
     { key: 'start', header: 'Start', cell: (row) => <span className="text-sm">{formatDate(row.startDate)}</span> },
@@ -192,11 +208,14 @@ export default function MemberDetailPage() {
       header: '',
       cell: (row) => {
         const latestPayment = (row as any).latestPayment as Payment | null
+        // NEW-423: the server's flags say what is still possible; payments.verify says who may do it.
+        const actions = paymentActions(latestPayment)
+        const mayDecide = holdsAtBranch(organization, row.branchId, 'payments.verify')
         return (
           <div className="flex gap-1 justify-end" onClick={(e) => e.stopPropagation()}>
-            {latestPayment?.status === 'PENDING' && (
+            {latestPayment && mayDecide && (
               <>
-                <Button
+                {actions.verify && <Button
                   size="sm"
                   variant="ghost"
                   className="h-7 px-2 text-xs text-success hover:text-success"
@@ -204,8 +223,8 @@ export default function MemberDetailPage() {
                 >
                   <CheckCircle className="h-3.5 w-3.5 mr-1" />
                   Verify
-                </Button>
-                <Button
+                </Button>}
+                {actions.reject && <Button
                   size="sm"
                   variant="ghost"
                   className="h-7 px-2 text-xs text-destructive hover:text-destructive"
@@ -213,7 +232,7 @@ export default function MemberDetailPage() {
                 >
                   <XCircle className="h-3.5 w-3.5 mr-1" />
                   Reject
-                </Button>
+                </Button>}
               </>
             )}
             {row.status === 'PENDING' && !latestPayment && (
@@ -254,7 +273,14 @@ export default function MemberDetailPage() {
     { key: 'for', header: 'For', cell: (row) => <span className="text-sm font-medium">{row.paymentFor}</span> },
     { key: 'amount', header: 'Amount', cell: (row) => <span className="text-sm font-semibold">{formatCurrency(row.amount)}</span> },
     { key: 'method', header: 'Method', cell: (row) => <Badge variant="outline" className="text-xs">{row.method}</Badge> },
-    { key: 'status', header: 'Status', cell: (row) => <StatusBadge status={row.status} /> },
+    {
+      key: 'status',
+      header: 'Status',
+      cell: (row) => {
+        const state = paymentState(row)
+        return <Badge variant={state.tone} className="text-xs">{state.label}</Badge>
+      },
+    },
     {
       key: 'proof',
       header: 'Proof',
@@ -263,19 +289,27 @@ export default function MemberDetailPage() {
     {
       key: 'actions',
       header: '',
-      cell: (row) => row.status === 'PENDING'
-        ? (
+      cell: (row) => {
+        const actions = paymentActions(row)
+        const mayDecide = !!row.branchId && holdsAtBranch(organization, row.branchId, 'payments.verify')
+        if (!mayDecide || (!actions.verify && !actions.reject)) return null
+        return (
           <div className="flex gap-1">
-            <Button size="sm" variant="ghost" className="h-7 px-2 text-xs text-success hover:text-success"
-              onClick={(e) => { e.stopPropagation(); approve(row) }}>
-              Verify
-            </Button>
-            <Button size="sm" variant="ghost" className="h-7 px-2 text-xs text-destructive hover:text-destructive"
-              onClick={(e) => { e.stopPropagation(); verifyPaymentMutation.mutate({ id: row.id, action: 'reject' }) }}>
-              Reject
-            </Button>
+            {actions.verify && (
+              <Button size="sm" variant="ghost" className="h-7 px-2 text-xs text-success hover:text-success"
+                onClick={(e) => { e.stopPropagation(); approve(row) }}>
+                Verify
+              </Button>
+            )}
+            {actions.reject && (
+              <Button size="sm" variant="ghost" className="h-7 px-2 text-xs text-destructive hover:text-destructive"
+                onClick={(e) => { e.stopPropagation(); verifyPaymentMutation.mutate({ id: row.id, action: 'reject' }) }}>
+                Reject
+              </Button>
+            )}
           </div>
-        ) : null,
+        )
+      },
     },
     { key: 'date', header: 'Date', cell: (row) => <span className="text-sm">{formatDate(row.createdAt)}</span> },
   ]
@@ -334,10 +368,12 @@ export default function MemberDetailPage() {
                   {user.isVerified && <Badge variant="success" className="text-xs">Verified</Badge>}
                 </div>
                 <div className="grid gap-2 text-sm text-muted-foreground sm:grid-cols-3">
-                  <div className="flex items-center gap-2">
-                    <Mail className="h-4 w-4" />
-                    <span>{user.email}</span>
-                  </div>
+                  {user.email && (
+                    <div className="flex items-center gap-2">
+                      <Mail className="h-4 w-4" />
+                      <span>{user.email}</span>
+                    </div>
+                  )}
                   {user.phone && (
                     <div className="flex items-center gap-2">
                       <Phone className="h-4 w-4" />
@@ -407,13 +443,17 @@ export default function MemberDetailPage() {
               <CardContent>
                 <DataTable
                   columns={paymentsColumns}
-                  data={(paymentsData?.data?.payments ?? []) as Payment[]}
+                  data={(paymentsData ?? []) as Payment[]}
                   loading={paymentsLoading}
                   error={paymentsLoadingError}
                   errorWhat="the payments"
                   onRetry={() => refetch_paymentsLoading()}
                   emptyTitle="No payments"
-                  emptyDescription="This member has no payment history"
+                  emptyDescription={
+                    organization && !mayViewPayments
+                      ? 'You do not have permission to view payments.'
+                      : 'This member has no payment history'
+                  }
                 />
               </CardContent>
             </Card>

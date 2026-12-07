@@ -27,19 +27,17 @@ export interface LedgerTotals {
   pending?: number
   awaitingVerification?: LedgerBucket
   verifiedBucket?: LedgerBucket
-  /** NEW-423 sends a bucket; NEW-420 sent the amount alone. Read it with `ledgerBuckets`. */
-  total?: LedgerBucket | number
+  /** The amount alone, as before; NEW-423 adds the bucket with the count beside it. */
+  total?: number
+  totalBucket?: LedgerBucket
 }
 
 /** The three figures every ledger view shows, as the server totalled them. */
 export function ledgerBuckets(totals?: LedgerTotals) {
-  const total = totals?.total
   return {
     awaiting: { amount: totals?.awaitingVerification?.amount ?? totals?.pending ?? 0, count: totals?.awaitingVerification?.count },
     verified: { amount: totals?.verifiedBucket?.amount ?? totals?.verified ?? 0, count: totals?.verifiedBucket?.count },
-    total: typeof total === 'object'
-      ? { amount: total.amount, count: total.count as number | undefined }
-      : { amount: total ?? totals?.expected ?? 0, count: undefined },
+    total: { amount: totals?.totalBucket?.amount ?? totals?.total ?? totals?.expected ?? 0, count: totals?.totalBucket?.count },
   }
 }
 
@@ -86,10 +84,8 @@ export interface LedgerPayment {
   memberName?: string | null
   email?: string | null
   phone?: string | null
+  paymentStatus?: string | null
   canVerify?: boolean
-  /** `GET /ledger/entries` rows name people through these instead of the fields above. */
-  user?: { fullName?: string | null } | null
-  collector?: { fullName?: string | null } | null
 }
 
 export interface LedgerEntriesPage {

@@ -27,6 +27,9 @@ import { useToast } from '@/hooks/use-toast'
 import { useGymAccess } from '@/hooks/use-gym-access'
 import { holdsAtBranch } from '@/lib/access/menu'
 import { enrollToast } from '@/lib/members/enroll-toast'
+import { addsWithoutVerify, enrollCollectionFields } from '@/lib/members/enroll-collection'
+import { RequestCollectedDialog } from '@/components/features/payments/request-collected-dialog'
+import { COLLECTION_METHODS } from '@/components/features/payments/record-collection-dialog'
 import { ChargeBreakdown } from '@/components/features/payments/charge-breakdown'
 import { WAIVE_JOINING_FEE_PERMISSION } from '@/lib/payments/charge'
 
@@ -62,10 +65,20 @@ export default function MembersPage() {
   const { organization } = useGymAccess()
   // NEW-407: the waiver belongs to the plan, branch and person it was switched on for.
   const [waiveFor, setWaiveFor] = useState<string | null>(null)
+  // NEW-423b: an Add Member sent for approval, whose money may already be in hand.
+  const [collectFor, setCollectFor] = useState<{ requestId: string; name: string } | null>(null)
+  // NEW-423b: how the money was received, asked of someone who adds directly but may not verify.
+  const [receivedBy, setReceivedBy] = useState('CASH')
+
+  // The list sends contact details only for a named branch (to anyone but the owner). Someone who
+  // works at one branch sees the same people either way, so that branch is named.
+  const viewBranches = organization?.isOwner ? [] : (organization?.branches ?? []).filter((b) => holdsAtBranch(organization, b.id, 'members.view'))
+  const onlyBranchId = viewBranches.length === 1 && organization?.branches.length === 1 ? viewBranches[0].id : undefined
 
   const { data, isLoading, error: listError, refetch } = useQuery({
-    queryKey: ['gym-members', debouncedSearch, statusFilter, page],
+    queryKey: ['gym-members', debouncedSearch, statusFilter, page, onlyBranchId ?? 'all'],
     queryFn: () => organizationsApi.getMembers({
+      ...(onlyBranchId ? { branchId: onlyBranchId } : {}),
       q: debouncedSearch || undefined,
       membershipStatus: statusFilter !== 'all' ? statusFilter : undefined,
       page,
@@ -98,10 +111,16 @@ export default function MembersPage() {
       branchId: values.branchId,
       startDate: values.startDate || undefined,
       ...(waiveFor === chargeKey(values.planId, values.branchId) ? { waiveJoiningFee: true } : {}),
+      // Without these the server records an added member's money as Verified.
+      ...enrollCollectionFields(organization, values.branchId, receivedBy),
     }),
-    onSuccess: (res) => {
+    onSuccess: (res, values) => {
       queryClient.invalidateQueries({ queryKey: ['gym-members'] })
       toast(enrollToast(res.data))
+      const sent = res.data as { status?: string; approvalRequestId?: string }
+      if (sent.status === 'PENDING' && sent.approvalRequestId && holdsAtBranch(organization, values.branchId, 'payments.record')) {
+        setCollectFor({ requestId: sent.approvalRequestId, name: values.fullName || values.email })
+      }
       setEnrollOpen(false)
       resetEnrollDialog()
     },
@@ -119,6 +138,7 @@ export default function MembersPage() {
   const resetEnrollDialog = () => {
     form.reset()
     setWaiveFor(null)
+    setReceivedBy('CASH')
     setLookupEmail('')
     setFoundUser(undefined)
   }
@@ -149,7 +169,11 @@ export default function MembersPage() {
   const planId = form.watch('planId')
   const branchId = form.watch('branchId')
 
-  const columns: Column<OrganizationMember>[] = [
+  const members = data?.data?.members ?? []
+  // Without members.pii.view the server sends no phone numbers: no empty column for them.
+  const showPhone = members.some((m) => !!m.phone)
+
+  const allColumns: Column<OrganizationMember>[] = [
     {
       key: 'name',
       header: 'Member',
@@ -224,7 +248,7 @@ export default function MembersPage() {
     },
   ]
 
-  const members = data?.data?.members ?? []
+  const columns = allColumns.filter((c) => c.key !== 'phone' || showPhone)
   const pagination = data?.pagination
   const totalPages = pagination?.totalPages ?? 1
 
@@ -288,6 +312,8 @@ export default function MembersPage() {
           onRowClick={(member) => router.push(`/gym/members/${member.id}`)}
         />
       </div>
+
+      <RequestCollectedDialog request={collectFor} onClose={() => setCollectFor(null)} />
 
       {/* Enroll Member Dialog */}
       <Dialog open={enrollOpen} onOpenChange={(open) => { setEnrollOpen(open); if (!open) resetEnrollDialog() }}>
@@ -440,6 +466,23 @@ export default function MembersPage() {
                     waive={waiveFor === chargeKey(planId, branchId)}
                     onWaiveChange={(on) => setWaiveFor(on ? chargeKey(planId, branchId) : null)}
                   />
+                )}
+
+                {addsWithoutVerify(organization, branchId) && (
+                  <div className="space-y-2">
+                    <label htmlFor="enroll-method" className="text-sm font-medium">Payment method received</label>
+                    <select
+                      id="enroll-method"
+                      className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                      value={receivedBy}
+                      onChange={(e) => setReceivedBy(e.target.value)}
+                    >
+                      {COLLECTION_METHODS.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
+                    </select>
+                    <p className="text-xs text-muted-foreground">
+                      The money is recorded as collected. It is Awaiting verification until someone with approval rights verifies it.
+                    </p>
+                  </div>
                 )}
 
                 <DialogFooter>
