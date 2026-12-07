@@ -3,6 +3,27 @@
 Branch `feat/new-423b-cms` from `main` `033cd67` (#74). Server: `gymsera_be`
 `feat/new-423-ledger-followups` `5ff1dbc`; latest retest first; contract: `docs/API_CONTRACT_V2.md` §21.1.
 
+## Short final retest on server `4295624` (`fix/new-423-hotfix`), unpatched (2026-12-07)
+
+CMS unchanged (`1623cf9`). Fresh MySQL 5.7 on port 3337; the server ran its migrations
+(`payments.period_start_date` / `period_end_date` present). Fake data, removed afterwards.
+
+**No server bug found. Bug G of `b11e5e0` is fixed.**
+
+| Case | Result | Evidence |
+|---|---|---|
+| Paid early renewal, then freeze, pay again | Pass | Period 2026-12-27..2027-01-27 paid `201`; freeze `200` (end moves to 2027-01-30); owner and desk again `409 pending_payment_exists`, `details.paymentId` = the renewal payment |
+| Same, after a plan change (same price, and to a Rs 1,500 plan), profile edit (`PUT /users/:id`, `members.update` action), check-in, nothing | Pass | Every second payment `409` with that `paymentId`, owner and desk. Stored period of the renewal payment stays 2026-12-27..2027-01-27 |
+| Early renewal, three payments | Pass | Paid 10 days ago: `201`, `409`, `409` (owner); desk `201`, verify, `409`, `409`. Paid in the same second as the renewal: now also `201`, `409`, `409` (was all `409`) |
+| Expired, no request, bursts 3 / 6 / 12 / 18 (desk and owner) | Pass | All `201`, slowest 0.8 s; right after and 30 s later all `ACTIVE` 2026-12-07..2027-01-07, one payment each, index equal; all 78 payments store period 2026-12-07..2027-01-07 |
+| R7-1 | Pass | 200 / 35 days lapsed, with and without the reference: new period, check-in `201`, verify moves nothing |
+| R7-5 (CMS UI) | Pass | Lapsed and host-renewed: "Payment recorded successfully", one new payment, check-in `201` |
+| Regression subset (9 originals, 10 extras, rounds 6, 7, 8, host renewal × route, request records, member tab) | Pass | Normalised output equal to `b11e5e0` |
+
+Test data note: my scripts backdate old payments by SQL. An old payment whose new period columns are
+left at the enrolment day claims the renewed period, so the renewal payment is `409`. With the period
+backdated as well, or `NULL` as on pre-035 rows, it is `201` and the next `409`.
+
 ## Retest on server `b11e5e0` (`fix/new-423-hotfix`), unpatched (2026-12-07)
 
 CMS unchanged (`1623cf9`, no CMS fix needed). Local server from `b11e5e0`, own MySQL 5.7 on port 3337,
