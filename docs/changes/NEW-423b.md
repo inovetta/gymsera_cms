@@ -3,7 +3,95 @@
 Branch `feat/new-423b-cms` from `main` `033cd67` (#74). Server: `gymsera_be`
 `feat/new-423-ledger-followups` `5ff1dbc`; latest retest first; contract: `docs/API_CONTRACT_V2.md` §21.1.
 
-## Final retest on server `4930566` (`fix/new-423-hotfix`), unpatched (2026-12-07)
+## Final retest on server `3265ef0` (`fix/new-423-hotfix`), unpatched (2026-12-07)
+
+CMS fix `1623cf9`. Local server from `3265ef0`, own MySQL 5.7 on port 3337, pool 3 (the server's
+default `TENANT_POOL_MAX_CONNECTIONS`), fake data, removed afterwards. Corrected rules: a host-approved
+staff renewal applies at once; a member's own renewal waits for its payment; the payment after a host
+renewal attaches to the renewed period once and moves no dates; a lapsed member with no request is
+renewed by the desk's cash.
+
+**Not ready to release:** server bugs E and F below. Bugs A to D of `4930566` are fixed.
+
+### CMS fix
+
+The Payments page showed "Front Desk Officer" as the Member on money kept from a rejected or cancelled
+member request. The server now marks these `isRequestRecord` and sends `requestedFor`; the CMS shows
+that name with "Member request, not added · Requested by Front Desk Officer" under it (older records
+without a name: "Member request, not added", "Requested by …"), the app's wording
+(`payment_labels.dart`). Test: `tests/components/payments-money.test.tsx`.
+
+### Host renewal, then the payment
+
+Expired member, last paid 2026-05-21. Renewed by owner, manager, or desk (approved by the owner), each
+with every route. Period after renewal 2026-12-07..2027-01-07 in every case.
+
+| Route | Result |
+|---|---|
+| Desk `POST /payments` with `referenceEntityId` | Pass ×3: `201`, dates unchanged at collect and verify, one new payment Rs 1,000 `COMPLETED` after verify, second verify `409`, check-in `201` |
+| Desk `POST /payments` without it (CMS Payments page) | Pass ×3, same. Also through the CMS UI: "Payment recorded successfully", dates unchanged, check-in `201` |
+| Owner `POST /payments` (collect and verify at once) | Pass ×3: `201 COMPLETED`, dates unchanged |
+| Action collect / batch collect | Not reachable: a host renewal creates no open payment, and the member's `POST /me/payment-request` answers `409 "There is no payment due for this membership"`. Batch collect of an unknown id: `200 "0 payment(s) marked as collected"` |
+| Second payment after the verified one | Pass: `409 pending_payment_exists` (with and without `referenceEntityId`) |
+| **Early renewal (member still active)** | **Fail, bug E** |
+
+### Rounds 7 and 8
+
+| # | Check | Result |
+|---|---|---|
+| R7-1 | Expired 200 / 35 days, no request, desk collects (with and without the reference) | Pass: new period 2026-12-07..2027-01-07 at collection, check-in `201`, verify moves nothing |
+| R7-2 | Collect then verify, verify twice, batch collect | Pass (member renewal request: action collect, `collection-action`, `POST /payments`); second verify `409` |
+| R7-3 | Yesterday closed / today closed | Pass: lands on 2026-12-07; today closed `409 ledger_day_closed` twice for owner and desk, row unchanged |
+| R7-4 | Reject collected cash: notices | Pass: owner, org admin, branch manager, Branch Admin, no-PII manager |
+| R7-5 | CMS Payments page, lapsed member, no request | Pass: "Payment recorded successfully", new period, check-in `201` |
+| R7-6 | Desk verify | Pass: `403` |
+| R8-7 | Add Member request, "Yes", rejected / cancelled | Pass: `FAILED` / `CANCELLED` record, collector and collection time kept, no member, not in ledger or Close Day blockers, never `COMPLETED`; verify / collect `409` |
+| R8-7 | "Not yet", rejected / cancelled | Pass: no record (no money taken) |
+| R8-7 | Assign-plan and `subscriptions.cancel` requests | Pass: "Yes" refused `400 … has no payment to collect`; no record after reject or cancel |
+| R8-9 | Names and notices | Pass: API `requestedFor` = the member; CMS shows it (fixed above). Requester notified ("Your request — Add member: … — was rejected / cancelled"); owner notice uses the request summary, not an id; renewal titles "Renew — <member name>" |
+
+Member Payments tab, non-owner (member with one verified, one rejected, one awaiting verification):
+API with the branch `200`, 3 rows, none of another member, for manager, desk, Branch Admin and the
+no-PII manager (without a branch `400`, which the CMS avoids). CMS page: all 3 rows for desk, manager
+and Branch Admin; Verify / Reject only for the manager.
+
+### Earlier cases
+
+All 9 originals, 10 extras and 8 round-6 checks pass again. Same membership 3/5/10 at once: one `201`,
+the rest `409`. Different memberships 3/5/10 at once, and 6 or 18 after host renewals: all `201`,
+exactly one Rs 1,000 payment each, slowest 0.35 s. **Lapsed members with no request: bug F.**
+
+### Server bugs (not patched)
+
+E. **An early renewal accepts any number of payments.** Member enrolled and paid (verified) today,
+   period 2026-12-07..2027-01-07. Owner `POST /actions/subscriptions.create`
+   `{"branchId":B,"payload":{"subscriptionId":S,"memberUserId":U,"planId":P}}` → `200`, period
+   2027-01-07..2027-02-07. Then owner `POST /payments`
+   `{"userId":U,"branchId":B,"paymentFor":"MEMBERSHIP","referenceEntityId":S,"method":"CASH","amount":1000}`
+   three times → `201 Payment recorded` `COMPLETED` each time: four Rs 1,000 payments for two periods.
+   Same with the desk (collect, verify, collect again). Cause: the new "already paid" check only counts
+   payments with `businessDate >= startDate` of the period (`payment.service.js`, `periodStartDate`);
+   an early renewal starts in the future, so today's payment for it never counts.
+F. **Lapsed-member payments queue behind each other and answer `408` while still being written.**
+   Desk (or owner) `POST /payments` for expired members with no renewal request, different
+   memberships, at once: 1 → 97 ms; 3 → 2.1 s each; 6 → 4.2 s; 12 or 18 → **every one `408
+   request_timeout` at 15 s**. The writes go on after the `408` (rows created up to 26 s later): 4 of
+   18 sat `ACTIVE` with the old expired dates and 1 with new dates in the tenant row but old ones in
+   `member_subscription_index` until the late work finished (about 40 s); log
+   `ERR_HTTP_HEADERS_SENT`; the next request on the server took 42 s. In the end each membership had
+   exactly one payment and the right period, but the desk was told every one failed. The same counts
+   after a host renewal, or on ordinary memberships, are all `201` in under 0.4 s, so the slow part is
+   the lapsed-member path: payment and `ACTIVE` committed with the old dates, then `applyRenewal` and its
+   notices run after the transaction (`payment.service.js:441-520`, index synced in `afterCommit` at
+   `:77`). No lock-wait retries logged.
+
+### Checks
+
+Lint 0 errors (the same warnings as before), type-check clean, unit tests 146 files / 964 tests,
+Playwright 56/56 (one devices cut-over test timed out in the first full run and passed in its spec
+run and a second full run; unrelated), clean `next build` OK. Package files unchanged.
+
+## Retest on server `4930566` (`fix/new-423-hotfix`), unpatched (2026-12-07)
 
 CMS fix `a545fcd`. Local server from `4930566`, own MySQL 5.7 (default SQL mode), pool 3, fake data,
 removed afterwards. Same roles as below. Browser: production build against that server.
