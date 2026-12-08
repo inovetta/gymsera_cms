@@ -44,6 +44,17 @@ import { pendingPlanChange, startsOnApproval } from '@/lib/subscriptions/dates'
 import { PaymentProofView } from '@/components/features/payment-proof-view'
 import { CancelSubscriptionDialog } from '@/components/features/refunds/cancel-subscription-dialog'
 import { RefundPolicyDialog } from '@/components/features/refunds/refund-policy-dialog'
+import { GymGenderSelect } from '@/components/features/members/gym-gender'
+import {
+  GENDER_FIELD_LABEL,
+  genderAccessFrom,
+  genderErrorMessage,
+  genderForCreate,
+  genderLabel,
+  hasGenderField,
+  toChoice,
+  type GymGenderChoice,
+} from '@/lib/members/gym-gender'
 
 const recordPaymentSchema = z.object({
   method: z.enum(['CASH', 'BANK_TRANSFER', 'CARD', 'WALLET']),
@@ -90,6 +101,8 @@ export default function SubscriptionsPage() {
   const [waiveForPayment, setWaiveForPayment] = useState<string | null>(null)
   // NEW-408: the chosen start date belongs to the subscription it was typed on.
   const [startChoice, setStartChoice] = useState<{ id: string; date: string } | null>(null)
+  // NEW-426: the gender the reviewer chose, for the request it was chosen on.
+  const [genderChoice, setGenderChoice] = useState<{ id: string; value: GymGenderChoice } | null>(null)
 
   const { data, isLoading, error: listError, refetch } = useQuery({
     queryKey: ['staff-subscriptions', view, statusFilter, page],
@@ -126,9 +139,10 @@ export default function SubscriptionsPage() {
   }
 
   const activateMutation = useMutation({
-    mutationFn: (id: string) => subscriptionsApi.activateSubscription(id),
+    // The call is unchanged when no gender was chosen.
+    mutationFn: (id: string) => (approvalExtras.gymGender ? subscriptionsApi.activateSubscription(id, approvalExtras) : subscriptionsApi.activateSubscription(id)),
     onSuccess: () => { invalidate(); toast({ title: 'Subscription activated' }) },
-    onError: (err) => toast({ title: 'Error', description: activateErrorMessage(err), variant: 'destructive' }),
+    onError: (err) => toast({ title: 'Error', description: (approvalExtras.gymGender ? genderErrorMessage(err) : null) ?? activateErrorMessage(err), variant: 'destructive' }),
   })
 
   const verifyMutation = useMutation({
@@ -138,6 +152,7 @@ export default function SubscriptionsPage() {
         ...(rejectedReason ? { rejectedReason } : {}),
         ...(startDate ? { startDate } : {}),
         ...(action === 'verify' && waiveForPayment === id ? { waiveJoiningFee: true } : {}),
+        ...(action === 'verify' ? approvalExtras : {}),
       }),
     onSuccess: (_, vars) => {
       invalidate()
@@ -145,7 +160,11 @@ export default function SubscriptionsPage() {
       setRejectReason('')
       toast({ title: vars.action === 'verify' ? 'Payment verified — subscription activated' : 'Payment rejected' })
     },
-    onError: (err: any) => toast({ title: 'Error', description: actionErrorMessage(err) ?? err?.response?.data?.message ?? 'Failed', variant: 'destructive' }),
+    onError: (err: any, vars) => toast({
+      title: 'Error',
+      description: (vars.action === 'verify' && approvalExtras.gymGender ? genderErrorMessage(err) : null) ?? actionErrorMessage(err) ?? err?.response?.data?.message ?? 'Failed',
+      variant: 'destructive',
+    }),
   })
 
   // POST /payments needs an Idempotency-Key. Same key for a retry of this request; a new one once it succeeded.
@@ -218,6 +237,18 @@ export default function SubscriptionsPage() {
   // With allowedActions the start date is chosen in the collect and activate dialogs, not here.
   const maySetStart = !allowed && !!detail && mayVerify && startsOnApproval(detail.subscription) &&
     holdsAtBranch(organization, detail.subscription.branchId, SET_START_DATE_PERMISSION)
+  // NEW-426: the reviewer may set the gym's record of the member's gender while approving a new
+  // member request; it travels with whichever call approves it. Only the server's flags for this
+  // request (`allowedActions.canViewGender` / `canEditGender`) decide; an older server sends none,
+  // and then nothing new is shown or sent.
+  const genderAccess = genderAccessFrom(detail)
+  const isNewMemberRequest = !!detail && (detail.subscription.newMemberRequest === true || (requestsView && detail.subscription.newMemberRequest == null))
+  const maySetGender = isNewMemberRequest && genderAccess.manage &&
+    detail?.subscription.status === 'PENDING' && (mayVerify || mayCollectAndVerify || mayActivate)
+  const genderValue: GymGenderChoice = detail && genderChoice?.id === detail.subscription.id
+    ? genderChoice.value
+    : toChoice(detail?.subscription.gymGender)
+  const approvalExtras = genderForCreate(genderValue, maySetGender)
   const openCollect = (mode?: CollectionMode) => { setCollectMode(mode); setCollectPayment(openPayment) }
   const timeZone = useBranchTimezone(detail?.subscription.branchId, maySetStart)
   const startDate = maySetStart && startChoice && startChoice.id === detail?.subscription.id ? startChoice.date : ''
@@ -417,6 +448,12 @@ export default function SubscriptionsPage() {
                     </div>
                   ) : null
                 })()}
+                {genderAccess.view && hasGenderField(detail.subscription) && !maySetGender && (
+                  <div>
+                    <p className="text-muted-foreground text-xs">{GENDER_FIELD_LABEL} (gym record)</p>
+                    <p className="font-medium" data-testid="subscription-gender">{genderLabel(detail.subscription.gymGender)}</p>
+                  </div>
+                )}
                 <div>
                   <p className="text-muted-foreground text-xs">Channel</p>
                   <p className="font-medium capitalize">{detail.subscription.sourceChannel?.toLowerCase() ?? '—'}</p>
@@ -502,6 +539,14 @@ export default function SubscriptionsPage() {
                   mayWaive={mayWaiveOnVerify}
                   waive={waiveForPayment === openPayment.id}
                   onWaiveChange={(on) => setWaiveForPayment(on ? openPayment.id : null)}
+                />
+              )}
+
+              {maySetGender && (
+                <GymGenderSelect
+                  id="request-gym-gender"
+                  value={genderValue}
+                  onChange={(value) => setGenderChoice({ id: detail.subscription.id, value })}
                 />
               )}
 
@@ -597,6 +642,7 @@ export default function SubscriptionsPage() {
         branchId={detail?.subscription.branchId}
         memberName={(detail?.subscription as any)?.user?.fullName}
         mode={collectMode}
+        approvalExtras={approvalExtras}
         onClose={() => setCollectPayment(null)}
       />
 
@@ -604,6 +650,7 @@ export default function SubscriptionsPage() {
         subscriptionId={activateOpen && allowed && mayActivate ? detail?.subscription.id ?? null : null}
         actions={allowed}
         memberName={(detail?.subscription as any)?.user?.fullName}
+        approvalExtras={approvalExtras}
         onClose={() => setActivateOpen(false)}
       />
 

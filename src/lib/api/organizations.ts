@@ -4,6 +4,7 @@ import apiClient from './client'
  * The organization the signed-in person works in, in the names of API contract v2 (R-120):
  * `/organizations/me…` (was `/tenants/me` and the staff routes under `/gyms/…`).
  */
+import { GENDER_FILTER_QUERY, readGenderSummary, type GenderFilter, type GenderSummary, type GymGender } from '@/lib/members/gym-gender'
 import { ApiResponse, BusinessProfile, Branch, BranchStaff, User, MemberSubscription, OrganizationMember, MembershipDisplayStatus, Organization, OrganizationSubscription, PlatformPackage } from '@/types'
 
 /**
@@ -79,6 +80,8 @@ export interface EnrollMemberPayload {
   /** NEW-423b: both sent by someone adding directly without payments.verify. */
   paymentMethod?: string
   paymentCollected?: boolean
+  /** NEW-426: the gym's record; sent only when chosen (a strict older server refuses the field). */
+  gymGender?: GymGender
 }
 
 export interface DeleteBranchPayload {
@@ -205,10 +208,36 @@ export const organizationsApi = {
     q?: string
     status?: string
     membershipStatus?: MembershipDisplayStatus
+    /** NEW-426: left out for everyone; sent as the server's `male|female|unset`. */
+    gymGender?: GenderFilter
     page?: number
     limit?: number
   }): Promise<ApiResponse<{ members: OrganizationMember[] }>> => {
-    const { data } = await apiClient.get('/organizations/me/members', { params })
+    const { gymGender, ...rest } = params ?? {}
+    const query = gymGender && gymGender !== 'all' ? { ...rest, gymGender: GENDER_FILTER_QUERY[gymGender] } : rest
+    const { data } = await apiClient.get('/organizations/me/members', { params: query })
+    return data
+  },
+
+  /**
+   * NEW-426: the server's Male / Female / Not set / Total counts. Null when the server sends none:
+   * the caller lacks members.gender.view, or an older server has no such route.
+   */
+  getMemberGenderSummary: async (branchId?: string): Promise<GenderSummary | null> => {
+    try {
+      const { data } = await apiClient.get('/organizations/me/members/summary', { params: branchId ? { branchId } : undefined })
+      return readGenderSummary(data?.data?.byGender)
+    } catch (err) {
+      // An older server: no route (404), or `/members/:id` read "summary" as an id (400).
+      const status = (err as { response?: { status?: number } })?.response?.status
+      if (status === 404 || status === 400) return null
+      throw err
+    }
+  },
+
+  /** NEW-426 (contract NEW-426): set, change or clear (null) the gym's record for this member at one branch. */
+  updateMemberGender: async (userId: string, branchId: string, gymGender: GymGender | null): Promise<ApiResponse<{ gymGender: GymGender | null }>> => {
+    const { data } = await apiClient.patch(`/host/branches/${branchId}/members/${userId}/gender`, { gymGender })
     return data
   },
 

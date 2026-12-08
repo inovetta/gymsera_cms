@@ -16,6 +16,8 @@ import { useGymAccess } from '@/hooks/use-gym-access'
 import { useToast } from '@/hooks/use-toast'
 import { formatMoney } from '@/lib/money'
 import { formatDate } from '@/lib/utils'
+import { genderErrorMessage } from '@/lib/members/gym-gender'
+import type { ApprovalExtras } from '@/lib/subscriptions/approval-extras'
 import { ACTION_LABELS, AllowedActions, actionErrorMessage, isAllowed, readAllowedActions } from '@/lib/subscriptions/allowed-actions'
 import { CollectionChoice, CollectionChoices, EMPTY_CHOICE, readChoice, refreshAfterCollection, useCollectionPreview } from './collection-choices'
 import { Payment } from '@/types'
@@ -39,6 +41,8 @@ interface Props {
   branchId?: string | null
   memberName?: string | null
   mode?: CollectionMode
+  /** NEW-426: sent with the call that approves (collect and verify, or the verify step). */
+  approvalExtras?: ApprovalExtras
   onClose: () => void
 }
 
@@ -52,7 +56,7 @@ const membershipOf = (payment: Payment) =>
  * NEW-425: for a membership on a server that sends `allowedActions`, the buttons, the joining fee
  * waiver and the start date follow it, and the amounts are the server's collection preview.
  */
-export function RecordCollectionDialog({ payment, branchId, memberName, mode, onClose }: Props) {
+export function RecordCollectionDialog({ payment, branchId, memberName, mode, approvalExtras, onClose }: Props) {
   return (
     <Dialog open={!!payment} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-w-sm">
@@ -65,14 +69,14 @@ export function RecordCollectionDialog({ payment, branchId, memberName, mode, on
               : 'Confirm the money has been received. It stays awaiting verification until someone verifies it.'}
           </DialogDescription>
         </DialogHeader>
-        {payment && <Chooser key={payment.id} payment={payment} branchId={branchId ?? payment.branchId} mode={mode} onClose={onClose} />}
+        {payment && <Chooser key={payment.id} payment={payment} branchId={branchId ?? payment.branchId} mode={mode} approvalExtras={approvalExtras} onClose={onClose} />}
       </DialogContent>
     </Dialog>
   )
 }
 
 /** Reads the membership's `allowedActions`; an older server (or none to read) keeps the old dialog. */
-function Chooser({ payment, branchId, mode, onClose }: { payment: Payment; branchId?: string | null; mode?: CollectionMode; onClose: () => void }) {
+function Chooser({ payment, branchId, mode, approvalExtras, onClose }: { payment: Payment; branchId?: string | null; mode?: CollectionMode; approvalExtras?: ApprovalExtras; onClose: () => void }) {
   const subscriptionId = membershipOf(payment)
   const detail = useQuery({
     queryKey: ['subscription-detail', subscriptionId],
@@ -85,9 +89,9 @@ function Chooser({ payment, branchId, mode, onClose }: { payment: Payment; branc
   }
   const actions = subscriptionId ? readAllowedActions(detail.data?.data) : null
   if (subscriptionId && actions) {
-    return <ActionBody payment={payment} subscriptionId={subscriptionId} actions={actions} branchId={branchId} mode={mode} onClose={onClose} />
+    return <ActionBody payment={payment} subscriptionId={subscriptionId} actions={actions} branchId={branchId} mode={mode} approvalExtras={approvalExtras} onClose={onClose} />
   }
-  return <Body payment={payment} branchId={branchId} onClose={onClose} />
+  return <Body payment={payment} branchId={branchId} approvalExtras={approvalExtras} onClose={onClose} />
 }
 
 const REFRESH_KEYS = ['payments', 'user-payments', 'user-subscriptions', 'staff-subscriptions', 'subscription-detail', 'ledger', 'gym-members']
@@ -137,8 +141,8 @@ function MethodAndDay({ payment, branchId, method, setMethod, shift, setShift }:
 }
 
 /** NEW-425: one call, `collect` or `collectAndVerify`, with what the server allowed this person to choose. */
-function ActionBody({ payment, subscriptionId, actions, branchId, mode, onClose }: {
-  payment: Payment; subscriptionId: string; actions: AllowedActions; branchId?: string | null; mode?: CollectionMode; onClose: () => void
+function ActionBody({ payment, subscriptionId, actions, branchId, mode, approvalExtras, onClose }: {
+  payment: Payment; subscriptionId: string; actions: AllowedActions; branchId?: string | null; mode?: CollectionMode; approvalExtras?: ApprovalExtras; onClose: () => void
 }) {
   const { toast } = useToast()
   const queryClient = useQueryClient()
@@ -158,6 +162,7 @@ function ActionBody({ payment, subscriptionId, actions, branchId, mode, onClose 
         method,
         ...(shift.trim() ? { shift: shift.trim() } : {}),
         ...read.body,
+        ...(action === 'collectAndVerify' ? approvalExtras : {}),
       }),
     onSuccess: (_, action) => {
       refreshAfterCollection(queryClient, REFRESH_KEYS)
@@ -183,7 +188,7 @@ function ActionBody({ payment, subscriptionId, actions, branchId, mode, onClose 
       )}
       {mutation.isError && (
         <p className="text-sm font-medium text-destructive" role="alert">
-          {actionErrorMessage(mutation.error) ?? describeRequestError(mutation.error, 'The collection was not recorded. Reload and try again.')}
+          {(mutation.variables === 'collectAndVerify' && approvalExtras?.gymGender ? genderErrorMessage(mutation.error) : null) ?? actionErrorMessage(mutation.error) ?? describeRequestError(mutation.error, 'The collection was not recorded. Reload and try again.')}
         </p>
       )}
       <DialogFooter>
@@ -214,7 +219,7 @@ function ActionBody({ payment, subscriptionId, actions, branchId, mode, onClose 
   )
 }
 
-function Body({ payment, branchId, onClose }: { payment: Payment; branchId?: string | null; onClose: () => void }) {
+function Body({ payment, branchId, approvalExtras, onClose }: { payment: Payment; branchId?: string | null; approvalExtras?: ApprovalExtras; onClose: () => void }) {
   const { toast } = useToast()
   const queryClient = useQueryClient()
   const { organization } = useGymAccess()
@@ -246,10 +251,10 @@ function Body({ payment, branchId, onClose }: { payment: Payment; branchId?: str
       await paymentsApi.paymentAction(payment.id, { action: 'collect', method, ...(shift.trim() ? { shift: shift.trim() } : {}) })
       if (!verify) return { verified: false, refused: null as string | null }
       try {
-        await paymentsApi.paymentAction(payment.id, { action: 'verify' })
+        await paymentsApi.paymentAction(payment.id, { action: 'verify', ...approvalExtras })
         return { verified: true, refused: null }
       } catch (error) {
-        return { verified: false, refused: describeRequestError(error, 'Try verifying it again.') }
+        return { verified: false, refused: (approvalExtras?.gymGender ? genderErrorMessage(error) : null) ?? describeRequestError(error, 'Try verifying it again.') }
       }
     },
     onSuccess: ({ verified, refused }) => {

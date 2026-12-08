@@ -32,6 +32,16 @@ import { RequestCollectedDialog } from '@/components/features/payments/request-c
 import { COLLECTION_METHODS } from '@/components/features/payments/record-collection-dialog'
 import { ChargeBreakdown } from '@/components/features/payments/charge-breakdown'
 import { WAIVE_JOINING_FEE_PERMISSION } from '@/lib/payments/charge'
+import { GenderSummaryCards, GymGenderSelect } from '@/components/features/members/gym-gender'
+import {
+  GENDER_FILTER_OPTIONS,
+  genderAccessFrom,
+  genderErrorMessage,
+  genderForCreate,
+  genderLabel,
+  type GenderFilter,
+  type GymGenderChoice,
+} from '@/lib/members/gym-gender'
 
 const enrollSchema = z.object({
   email: z.string().email('Valid email required'),
@@ -69,6 +79,9 @@ export default function MembersPage() {
   const [collectFor, setCollectFor] = useState<{ requestId: string; name: string } | null>(null)
   // NEW-423b: how the money was received, asked of someone who adds directly but may not verify.
   const [receivedBy, setReceivedBy] = useState('CASH')
+  // NEW-426: the gym's own record of the member's gender (optional, empty by default).
+  const [genderFilter, setGenderFilter] = useState<GenderFilter>('all')
+  const [enrollGender, setEnrollGender] = useState<GymGenderChoice>('')
 
   // The list sends contact details only for a named branch (to anyone but the owner). Someone who
   // works at one branch sees the same people either way, so that branch is named.
@@ -76,14 +89,25 @@ export default function MembersPage() {
   const onlyBranchId = viewBranches.length === 1 && organization?.branches.length === 1 ? viewBranches[0].id : undefined
 
   const { data, isLoading, error: listError, refetch } = useQuery({
-    queryKey: ['gym-members', debouncedSearch, statusFilter, page, onlyBranchId ?? 'all'],
+    queryKey: ['gym-members', debouncedSearch, statusFilter, genderFilter, page, onlyBranchId ?? 'all'],
     queryFn: () => organizationsApi.getMembers({
       ...(onlyBranchId ? { branchId: onlyBranchId } : {}),
       q: debouncedSearch || undefined,
       membershipStatus: statusFilter !== 'all' ? statusFilter : undefined,
+      gymGender: genderFilter,
       page,
       limit: 20,
     }),
+  })
+
+  // NEW-426: what the server says this person may do with the gender record here
+  // (`callerCapabilities`); an older server sends nothing and the page stays as it was.
+  const listAccess = genderAccessFrom(data?.data)
+  // The counts are the server's, asked for only when it says this person may see them.
+  const { data: genderSummary } = useQuery({
+    queryKey: ['gym-member-gender-summary', onlyBranchId ?? 'all'],
+    queryFn: () => organizationsApi.getMemberGenderSummary(onlyBranchId),
+    enabled: !!organization && listAccess.view,
   })
 
   const { data: branchesData } = useQuery({
@@ -110,6 +134,7 @@ export default function MembersPage() {
       planId: values.planId,
       branchId: values.branchId,
       startDate: values.startDate || undefined,
+      ...genderForCreate(enrollGender, mayManageGenderAt(values.branchId)),
       ...(waiveFor === chargeKey(values.planId, values.branchId) ? { waiveJoiningFee: true } : {}),
       // Without these the server records an added member's money as Verified.
       ...enrollCollectionFields(organization, values.branchId, receivedBy),
@@ -124,10 +149,11 @@ export default function MembersPage() {
       setEnrollOpen(false)
       resetEnrollDialog()
     },
-    onError: (err: any) => {
+    onError: (err: any, values) => {
+      const sentGender = !!genderForCreate(enrollGender, mayManageGenderAt(values.branchId)).gymGender
       toast({
         title: 'Enrollment failed',
-        description: err?.response?.data?.message ?? 'An error occurred',
+        description: (sentGender ? genderErrorMessage(err) : null) ?? err?.response?.data?.message ?? 'An error occurred',
         variant: 'destructive',
       })
     },
@@ -139,6 +165,7 @@ export default function MembersPage() {
     form.reset()
     setWaiveFor(null)
     setReceivedBy('CASH')
+    setEnrollGender('')
     setLookupEmail('')
     setFoundUser(undefined)
   }
@@ -169,7 +196,18 @@ export default function MembersPage() {
   const planId = form.watch('planId')
   const branchId = form.watch('branchId')
 
+  // NEW-426: Add Member asks the server for this person's gender flags at the chosen branch.
+  const { data: enrollCaps } = useQuery({
+    queryKey: ['gym-member-gender-caps', branchId],
+    queryFn: () => organizationsApi.getMembers({ branchId, limit: 1 }),
+    enabled: enrollOpen && !!branchId,
+  })
+  const enrollAccess = genderAccessFrom(enrollCaps?.data)
+  const mayManageGenderAt = (id: string) => !!id && id === branchId && enrollAccess.manage
+
   const members = data?.data?.members ?? []
+  // NEW-426: shown only where this server sends the field or the counts; an older server shows nothing new.
+
   // Without members.pii.view the server sends no phone numbers: no empty column for them.
   const showPhone = members.some((m) => !!m.phone)
 
@@ -242,13 +280,23 @@ export default function MembersPage() {
       ),
     },
     {
+      key: 'gender',
+      header: 'Gender',
+      cell: (row) => (
+        <span data-testid="member-gender" className={`text-sm ${row.gymGender ? '' : 'text-muted-foreground'}`}>
+          {/* A row from a branch where this person may not see it says nothing about it. */}
+          {row.canViewGender === false ? '—' : genderLabel(row.gymGender)}
+        </span>
+      ),
+    },
+    {
       key: 'joined',
       header: 'Joined',
       cell: (row) => <span className="text-sm text-muted-foreground">{formatDate(row.createdAt)}</span>,
     },
   ]
 
-  const columns = allColumns.filter((c) => c.key !== 'phone' || showPhone)
+  const columns = allColumns.filter((c) => (c.key !== 'phone' || showPhone) && (c.key !== 'gender' || listAccess.view))
   const pagination = data?.pagination
   const totalPages = pagination?.totalPages ?? 1
 
@@ -266,6 +314,8 @@ export default function MembersPage() {
             </Button>
           }
         />
+
+        {listAccess.view && genderSummary && <GenderSummaryCards summary={genderSummary} />}
 
         {/* Filters */}
         <div className="flex flex-col sm:flex-row gap-3 mb-6">
@@ -289,6 +339,18 @@ export default function MembersPage() {
               ))}
             </SelectContent>
           </Select>
+          {(listAccess.view || genderFilter !== 'all') && (
+            <Select value={genderFilter} onValueChange={(v) => { setGenderFilter(v as GenderFilter); setPage(1) }}>
+              <SelectTrigger className="w-40" aria-label="Gender filter" data-testid="gender-filter">
+                <SelectValue placeholder="All genders" />
+              </SelectTrigger>
+              <SelectContent>
+                {GENDER_FILTER_OPTIONS.map((o) => (
+                  <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
         </div>
 
         <DataTable
@@ -304,7 +366,9 @@ export default function MembersPage() {
               ? `No members matching "${search}"`
               : statusFilter !== 'all'
                 ? `No members with the status ${MEMBERSHIP_STATUS_OPTIONS.find((o) => o.value === statusFilter)?.label ?? ''}`
-                : 'No members have registered yet'
+                : genderFilter !== 'all'
+                  ? `No members with the gender ${GENDER_FILTER_OPTIONS.find((o) => o.value === genderFilter)?.label ?? ''}`
+                  : 'No members have registered yet'
           }
           page={page}
           totalPages={totalPages}
@@ -455,6 +519,10 @@ export default function MembersPage() {
                     </FormItem>
                   )}
                 />
+
+                {mayManageGenderAt(branchId) && (
+                  <GymGenderSelect id="enroll-gym-gender" value={enrollGender} onChange={setEnrollGender} />
+                )}
 
                 {planId && branchId && (
                   <ChargeBreakdown

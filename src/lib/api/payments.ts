@@ -40,6 +40,8 @@ export interface PaymentActionPayload {
   reason?: string
   /** The shift a collection belongs to (PAY-06). */
   shift?: string
+  /** NEW-426: the gym's record, chosen while approving a new member request. Sent only when chosen. */
+  gymGender?: 'MALE' | 'FEMALE'
   /** NEW-423: with `collect` only; how the money was really taken. */
   method?: string
 }
