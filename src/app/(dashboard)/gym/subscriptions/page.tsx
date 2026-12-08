@@ -23,7 +23,9 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { isOpenPayment, paymentActions, paymentState } from '@/lib/payments/status'
-import { RecordCollectionDialog } from '@/components/features/payments/record-collection-dialog'
+import { CollectionMode, RecordCollectionDialog } from '@/components/features/payments/record-collection-dialog'
+import { ActivateWithoutPaymentDialog } from '@/components/features/payments/activate-without-payment-dialog'
+import { ACTION_LABELS, actionErrorMessage, isAllowed, readAllowedActions } from '@/lib/subscriptions/allowed-actions'
 import { subscriptionsApi, staffActionToast } from '@/lib/api/subscriptions'
 import { paymentsApi } from '@/lib/api/payments'
 import { newIdempotencyKey } from '@/lib/api/idempotency'
@@ -64,7 +66,12 @@ export default function SubscriptionsPage() {
   // NEW-420: members' own first-time requests are their own list; the server splits them.
   const [view, setView] = useState<'regular' | 'new_member_requests'>('regular')
   const requestsView = view === 'new_member_requests'
-  const [collectOpen, setCollectOpen] = useState(false)
+  // The payment the collection dialog was opened for. Held while it is open, so a refusal stays on
+  // screen even after the reloaded detail no longer offers a collection.
+  const [collectPayment, setCollectPayment] = useState<Payment | null>(null)
+  // NEW-425: which button opened the collection dialog.
+  const [collectMode, setCollectMode] = useState<CollectionMode | undefined>(undefined)
+  const [activateOpen, setActivateOpen] = useState(false)
   const [rejectOpen, setRejectOpen] = useState(false)
   const [rejectReason, setRejectReason] = useState('')
   const [page, setPage] = useState(1)
@@ -138,7 +145,7 @@ export default function SubscriptionsPage() {
       setRejectReason('')
       toast({ title: vars.action === 'verify' ? 'Payment verified — subscription activated' : 'Payment rejected' })
     },
-    onError: (err: any) => toast({ title: 'Error', description: err?.response?.data?.message ?? 'Failed', variant: 'destructive' }),
+    onError: (err: any) => toast({ title: 'Error', description: actionErrorMessage(err) ?? err?.response?.data?.message ?? 'Failed', variant: 'destructive' }),
   })
 
   // POST /payments needs an Idempotency-Key. Same key for a retry of this request; a new one once it succeeded.
@@ -191,12 +198,27 @@ export default function SubscriptionsPage() {
   // NEW-423: the server's flags say what is still possible; permissions say who may do it.
   const actions = paymentActions(latestPayment)
   const holds = (key: string) => !!detail && holdsAtBranch(organization, detail.subscription.branchId, key)
-  const mayRecordCollection = actions.record && holds('payments.record')
-  const mayVerify = actions.verify && holds('payments.verify')
+  // NEW-425: a server that sends allowedActions decides every button for this person; an older
+  // server keeps the checks below.
+  const allowed = readAllowedActions(detail)
+  const mayRecordCollection = allowed
+    ? !!openPayment && isAllowed(allowed, 'recordCollection')
+    : actions.record && holds('payments.record')
+  const mayCollectAndVerify = !!allowed && !!openPayment && isAllowed(allowed, 'collectAndVerify')
+  const mayVerify = allowed ? isAllowed(allowed, 'verify') : actions.verify && holds('payments.verify')
   // NEW-423 hotfix: rejecting asks for payments.verify, as verifying does.
-  const mayReject = actions.reject && holds('payments.verify')
-  const maySetStart = !!detail && mayVerify && startsOnApproval(detail.subscription) &&
+  const mayReject = allowed ? isAllowed(allowed, 'reject') : actions.reject && holds('payments.verify')
+  const mayActivate = allowed
+    ? isAllowed(allowed, 'activateWithoutPayment')
+    : detail?.subscription.status === 'PENDING' && holds(ACTIVATE_WITHOUT_PAYMENT_PERMISSION)
+  const mayCancel = allowed
+    ? isAllowed(allowed, 'cancel')
+    : !!detail && ['PENDING', 'ACTIVE', 'FROZEN'].includes(detail.subscription.status)
+  const mayWaiveOnVerify = allowed ? isAllowed(allowed, 'waiveJoiningFee') : holds(WAIVE_JOINING_FEE_PERMISSION)
+  // With allowedActions the start date is chosen in the collect and activate dialogs, not here.
+  const maySetStart = !allowed && !!detail && mayVerify && startsOnApproval(detail.subscription) &&
     holdsAtBranch(organization, detail.subscription.branchId, SET_START_DATE_PERMISSION)
+  const openCollect = (mode?: CollectionMode) => { setCollectMode(mode); setCollectPayment(openPayment) }
   const timeZone = useBranchTimezone(detail?.subscription.branchId, maySetStart)
   const startDate = maySetStart && startChoice && startChoice.id === detail?.subscription.id ? startChoice.date : ''
   const startInvalid = !!startDateError(startDate, new Date(), timeZone)
@@ -470,14 +492,14 @@ export default function SubscriptionsPage() {
               )}
 
               {/* NEW-407: what this approval is for */}
-              {openPayment && actions.verify && (
+              {openPayment && (allowed ? mayVerify : actions.verify) && (
                 <ChargeBreakdown
                   planId={detail.subscription.membershipPlanId}
                   branchId={detail.subscription.branchId}
                   userId={detail.subscription.userId}
                   currency={openPayment.currency}
                   recordedAmount={openPayment.amount}
-                  mayWaive={holdsAtBranch(organization, detail.subscription.branchId, WAIVE_JOINING_FEE_PERMISSION)}
+                  mayWaive={mayWaiveOnVerify}
                   waive={waiveForPayment === openPayment.id}
                   onWaiveChange={(on) => setWaiveForPayment(on ? openPayment.id : null)}
                 />
@@ -490,9 +512,15 @@ export default function SubscriptionsPage() {
               {/* Actions */}
               <div className="flex flex-wrap gap-2 pt-1">
                 {mayRecordCollection && (
-                  <Button size="sm" onClick={() => setCollectOpen(true)}>
+                  <Button size="sm" variant={mayCollectAndVerify ? 'outline' : 'default'} onClick={() => openCollect(allowed ? 'record' : undefined)}>
                     <DollarSign className="h-4 w-4 mr-1" />
-                    Record collection
+                    {ACTION_LABELS.recordCollection}
+                  </Button>
+                )}
+                {mayCollectAndVerify && (
+                  <Button size="sm" onClick={() => openCollect('collectAndVerify')}>
+                    <CheckCircle className="h-4 w-4 mr-1" />
+                    {ACTION_LABELS.collectAndVerify}
                   </Button>
                 )}
 
@@ -528,16 +556,15 @@ export default function SubscriptionsPage() {
                 )}
 
                 {/* Manual activate (bypass payment) */}
-                {detail.subscription.status === 'PENDING' &&
-                  holdsAtBranch(organization, detail.subscription.branchId, ACTIVATE_WITHOUT_PAYMENT_PERMISSION) && (
+                {mayActivate && (
                   <Button
                     size="sm"
                     variant="outline"
-                    onClick={() => activateMutation.mutate(detail.subscription.id)}
+                    onClick={() => (allowed ? setActivateOpen(true) : activateMutation.mutate(detail.subscription.id))}
                     loading={activateMutation.isPending}
                   >
                     <Zap className="h-4 w-4 mr-1" />
-                    Activate (No Payment)
+                    {allowed ? ACTION_LABELS.activateWithoutPayment : 'Activate (No Payment)'}
                   </Button>
                 )}
 
@@ -549,14 +576,14 @@ export default function SubscriptionsPage() {
                 )}
 
                 {/* Cancel */}
-                {['PENDING', 'ACTIVE', 'FROZEN'].includes(detail.subscription.status) && (
+                {mayCancel && (
                   <Button
                     size="sm"
                     variant="destructive"
                     onClick={() => setCancelOpen(true)}
                   >
                     <Ban className="h-4 w-4 mr-1" />
-                    Cancel
+                    {allowed ? ACTION_LABELS.cancel : 'Cancel'}
                   </Button>
                 )}
               </div>
@@ -566,10 +593,18 @@ export default function SubscriptionsPage() {
       </Dialog>
 
       <RecordCollectionDialog
-        payment={collectOpen && mayRecordCollection ? openPayment : null}
+        payment={collectPayment}
         branchId={detail?.subscription.branchId}
         memberName={(detail?.subscription as any)?.user?.fullName}
-        onClose={() => setCollectOpen(false)}
+        mode={collectMode}
+        onClose={() => setCollectPayment(null)}
+      />
+
+      <ActivateWithoutPaymentDialog
+        subscriptionId={activateOpen && allowed && mayActivate ? detail?.subscription.id ?? null : null}
+        actions={allowed}
+        memberName={(detail?.subscription as any)?.user?.fullName}
+        onClose={() => setActivateOpen(false)}
       />
 
       {/* NEW-420: a rejection needs a reason */}

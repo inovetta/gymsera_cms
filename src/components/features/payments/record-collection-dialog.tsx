@@ -2,18 +2,22 @@
 
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { LedgerDayView, ledgerApi } from '@/lib/api/ledger'
 import { paymentsApi } from '@/lib/api/payments'
+import { subscriptionsApi } from '@/lib/api/subscriptions'
 import { describeRequestError } from '@/lib/api/request-errors'
 import { holdsAtBranch } from '@/lib/access/menu'
 import { useGymAccess } from '@/hooks/use-gym-access'
 import { useToast } from '@/hooks/use-toast'
 import { formatMoney } from '@/lib/money'
 import { formatDate } from '@/lib/utils'
+import { ACTION_LABELS, AllowedActions, actionErrorMessage, isAllowed, readAllowedActions } from '@/lib/subscriptions/allowed-actions'
+import { CollectionChoice, CollectionChoices, EMPTY_CHOICE, readChoice, refreshAfterCollection, useCollectionPreview } from './collection-choices'
 import { Payment } from '@/types'
 
 /** The methods the server takes for a real collection (everything but TEST). */
@@ -26,32 +30,187 @@ export const COLLECTION_METHODS = [
   { value: 'POS', label: 'POS' },
 ] as const
 
+/** Record only, collect and verify in one step, or (left out) whichever the server allows. */
+export type CollectionMode = 'record' | 'collectAndVerify'
+
 interface Props {
   /** The uncollected payment; null keeps the dialog closed. */
   payment: Payment | null
   branchId?: string | null
   memberName?: string | null
+  mode?: CollectionMode
   onClose: () => void
 }
+
+/** The membership a payment pays for, when it has one (its detail carries `allowedActions`). */
+const membershipOf = (payment: Payment) =>
+  payment.paymentFor === 'MEMBERSHIP' && payment.referenceEntityId ? payment.referenceEntityId : null
 
 /**
  * NEW-420 / NEW-423: records the collection of an existing payment (it never creates a second one).
  * The money is entered on the branch's current business day, which is the server's to say.
+ * NEW-425: for a membership on a server that sends `allowedActions`, the buttons, the joining fee
+ * waiver and the start date follow it, and the amounts are the server's collection preview.
  */
-export function RecordCollectionDialog({ payment, branchId, memberName, onClose }: Props) {
+export function RecordCollectionDialog({ payment, branchId, memberName, mode, onClose }: Props) {
   return (
     <Dialog open={!!payment} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-w-sm">
         <DialogHeader>
-          <DialogTitle>Record collection</DialogTitle>
+          <DialogTitle>{mode === 'collectAndVerify' ? ACTION_LABELS.collectAndVerify : ACTION_LABELS.recordCollection}</DialogTitle>
           <DialogDescription>
             {payment ? `${formatMoney(payment.amount, payment.currency || 'PKR')}${memberName ? ` from ${memberName}` : ''}. ` : ''}
-            Confirm the money has been received. It stays awaiting verification until someone verifies it.
+            {mode === 'collectAndVerify'
+              ? 'Confirm the money has been received. It is verified at the same time.'
+              : 'Confirm the money has been received. It stays awaiting verification until someone verifies it.'}
           </DialogDescription>
         </DialogHeader>
-        {payment && <Body key={payment.id} payment={payment} branchId={branchId ?? payment.branchId} onClose={onClose} />}
+        {payment && <Chooser key={payment.id} payment={payment} branchId={branchId ?? payment.branchId} mode={mode} onClose={onClose} />}
       </DialogContent>
     </Dialog>
+  )
+}
+
+/** Reads the membership's `allowedActions`; an older server (or none to read) keeps the old dialog. */
+function Chooser({ payment, branchId, mode, onClose }: { payment: Payment; branchId?: string | null; mode?: CollectionMode; onClose: () => void }) {
+  const subscriptionId = membershipOf(payment)
+  const detail = useQuery({
+    queryKey: ['subscription-detail', subscriptionId],
+    queryFn: () => subscriptionsApi.getStaffSubscription(subscriptionId!),
+    enabled: !!subscriptionId,
+    retry: false,
+  })
+  if (subscriptionId && detail.isLoading) {
+    return <div className="flex justify-center py-6"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>
+  }
+  const actions = subscriptionId ? readAllowedActions(detail.data?.data) : null
+  if (subscriptionId && actions) {
+    return <ActionBody payment={payment} subscriptionId={subscriptionId} actions={actions} branchId={branchId} mode={mode} onClose={onClose} />
+  }
+  return <Body payment={payment} branchId={branchId} onClose={onClose} />
+}
+
+const REFRESH_KEYS = ['payments', 'user-payments', 'user-subscriptions', 'staff-subscriptions', 'subscription-detail', 'ledger', 'gym-members']
+
+
+/** Method, shift and the branch's business day: the same for both bodies. */
+function MethodAndDay({ payment, branchId, method, setMethod, shift, setShift }: {
+  payment: Payment; branchId?: string | null; method: string; setMethod: (m: string) => void; shift: string; setShift: (s: string) => void
+}) {
+  const { organization } = useGymAccess()
+  // The branch's "today" is the server's; without the ledger permission it is not shown as a date.
+  const mayReadDay = !!branchId && holdsAtBranch(organization, branchId, 'ledger.today.view')
+  const dayQuery = useQuery({
+    queryKey: ['ledger', 'today', branchId],
+    queryFn: () => ledgerApi.today(branchId),
+    enabled: mayReadDay,
+    retry: false,
+  })
+  const day = dayQuery.data?.data as LedgerDayView | undefined
+  return (
+    <>
+      <div className="space-y-2">
+        <Label htmlFor="collection-method">Method received</Label>
+        <select
+          id="collection-method"
+          className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+          value={method}
+          onChange={(e) => setMethod(e.target.value)}
+        >
+          {COLLECTION_METHODS.map((m) => (
+            <option key={m.value} value={m.value}>{m.label}{m.value === payment.method ? ' (requested)' : ''}</option>
+          ))}
+        </select>
+      </div>
+      <div className="space-y-2">
+        <Label htmlFor="collection-shift">Shift (optional)</Label>
+        <Input id="collection-shift" placeholder="e.g. Morning" maxLength={20} value={shift} onChange={(e) => setShift(e.target.value)} />
+      </div>
+      <p className="text-sm text-muted-foreground" data-testid="collection-day">
+        {day?.businessDate
+          ? `Recorded on business day ${formatDate(day.businessDate)} (today).`
+          : 'Recorded on today’s business day at this branch.'}
+        {day?.ledgerDay?.status === 'CLOSED' && ' That day is already closed.'}
+      </p>
+    </>
+  )
+}
+
+/** NEW-425: one call, `collect` or `collectAndVerify`, with what the server allowed this person to choose. */
+function ActionBody({ payment, subscriptionId, actions, branchId, mode, onClose }: {
+  payment: Payment; subscriptionId: string; actions: AllowedActions; branchId?: string | null; mode?: CollectionMode; onClose: () => void
+}) {
+  const { toast } = useToast()
+  const queryClient = useQueryClient()
+  const [method, setMethod] = useState<string>(payment.method)
+  const [shift, setShift] = useState('')
+  const [choice, setChoice] = useState<CollectionChoice>(EMPTY_CHOICE)
+  const preview = useCollectionPreview(subscriptionId, actions, choice)
+  const read = readChoice(actions, choice)
+
+  const mayRecord = mode !== 'collectAndVerify' && isAllowed(actions, 'recordCollection')
+  const mayCollectAndVerify = mode !== 'record' && isAllowed(actions, 'collectAndVerify')
+
+  const mutation = useMutation({
+    mutationFn: (action: 'collect' | 'collectAndVerify') =>
+      paymentsApi.paymentAction(payment.id, {
+        action,
+        method,
+        ...(shift.trim() ? { shift: shift.trim() } : {}),
+        ...read.body,
+      }),
+    onSuccess: (_, action) => {
+      refreshAfterCollection(queryClient, REFRESH_KEYS)
+      toast(action === 'collectAndVerify'
+        ? { title: 'Collected and verified' }
+        : { title: 'Collection recorded', description: 'It is now awaiting verification.' })
+      onClose()
+    },
+    // The membership may have changed meanwhile (e.g. someone else collected it): read the detail
+    // again so the buttons follow the server's new allowedActions. The refusal stays on screen.
+    onError: () => refreshAfterCollection(queryClient, REFRESH_KEYS),
+  })
+
+  const blocked = !read.ready || !preview.preview || preview.error != null || mutation.isPending
+  const change = (next: CollectionChoice) => { setChoice(next); mutation.reset() }
+
+  return (
+    <>
+      <MethodAndDay payment={payment} branchId={branchId} method={method} setMethod={(m) => { setMethod(m); mutation.reset() }} shift={shift} setShift={setShift} />
+      <CollectionChoices actions={actions} choice={choice} onChange={change} preview={preview} />
+      {!mayRecord && !mayCollectAndVerify && !mutation.isError && (
+        <p className="text-sm text-muted-foreground" role="status">This payment cannot be collected by you here.</p>
+      )}
+      {mutation.isError && (
+        <p className="text-sm font-medium text-destructive" role="alert">
+          {actionErrorMessage(mutation.error) ?? describeRequestError(mutation.error, 'The collection was not recorded. Reload and try again.')}
+        </p>
+      )}
+      <DialogFooter>
+        <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
+        {mayRecord && (
+          <Button
+            type="button"
+            variant={mayCollectAndVerify ? 'outline' : 'default'}
+            loading={mutation.isPending && mutation.variables === 'collect'}
+            disabled={blocked}
+            onClick={() => mutation.mutate('collect')}
+          >
+            {ACTION_LABELS.recordCollection}
+          </Button>
+        )}
+        {mayCollectAndVerify && (
+          <Button
+            type="button"
+            loading={mutation.isPending && mutation.variables === 'collectAndVerify'}
+            disabled={blocked}
+            onClick={() => mutation.mutate('collectAndVerify')}
+          >
+            {ACTION_LABELS.collectAndVerify}
+          </Button>
+        )}
+      </DialogFooter>
+    </>
   )
 }
 
@@ -131,11 +290,6 @@ function Body({ payment, branchId, onClose }: { payment: Payment; branchId?: str
           : 'Recorded on today’s business day at this branch.'}
         {day?.ledgerDay?.status === 'CLOSED' && ' That day is already closed.'}
       </p>
-      {mayVerify && (
-        <p className="text-xs text-muted-foreground">
-          To waive a joining fee or choose a start date, record the collection first, then verify.
-        </p>
-      )}
       {mutation.isError && (
         <p className="text-sm font-medium text-destructive" role="alert">
           {describeRequestError(mutation.error, 'The collection was not recorded. Reload and try again.')}

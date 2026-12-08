@@ -14,6 +14,8 @@ import { holdsAtBranch, holdsPermission } from '@/lib/access/menu'
 import { useGymAccess } from '@/hooks/use-gym-access'
 import { formatMinor, toMinor } from '@/lib/money'
 import { Payment } from '@/types'
+import { readAllowedActions } from '@/lib/subscriptions/allowed-actions'
+import { CollectionChoice, CollectionChoices, EMPTY_CHOICE, readChoice, useCollectionPreview } from './collection-choices'
 
 /** A payment whose amount has a membership breakdown to look at before approving it. */
 export const hasMembershipBreakdown = (payment: Payment) =>
@@ -23,7 +25,7 @@ interface VerifyPaymentDialogProps {
   /** The payment being approved; null keeps the dialog closed. */
   payment: Payment | null
   onClose: () => void
-  onConfirm: (payment: Payment, choices: { waiveJoiningFee?: true; startDate?: string }) => void
+  onConfirm: (payment: Payment, choices: { waiveJoiningFee?: true; startDate?: string; reason?: string }) => void
   loading?: boolean
 }
 
@@ -57,6 +59,10 @@ function VerifyBody({ payment, onClose, onConfirm, loading }: VerifyPaymentDialo
     queryFn: () => subscriptionsApi.getStaffSubscription(payment.referenceEntityId!),
   })
   const subscription = data?.data?.subscription
+  // NEW-425: a server that sends allowedActions decides the waiver and the start date, and prices it.
+  const allowed = readAllowedActions(data?.data)
+  const [choice, setChoice] = useState<CollectionChoice>(EMPTY_CHOICE)
+  const preview = useCollectionPreview(allowed ? payment.referenceEntityId : null, allowed, choice)
   const branchId = payment.branchId ?? subscription?.branchId
   const mayWaive = branchId
     ? holdsAtBranch(organization, branchId, WAIVE_JOINING_FEE_PERMISSION)
@@ -64,6 +70,26 @@ function VerifyBody({ payment, onClose, onConfirm, loading }: VerifyPaymentDialo
   const maySetStart = !!subscription && startsOnApproval(subscription) && !!branchId &&
     holdsAtBranch(organization, branchId, SET_START_DATE_PERMISSION)
   const timeZone = useBranchTimezone(branchId, maySetStart)
+
+  if (allowed) {
+    const read = readChoice(allowed, choice)
+    return (
+      <>
+        <CollectionChoices actions={allowed} choice={choice} onChange={setChoice} preview={preview} />
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
+          <Button
+            type="button"
+            loading={loading}
+            disabled={!read.ready || preview.error != null}
+            onClick={() => onConfirm(payment, read.body)}
+          >
+            Approve payment
+          </Button>
+        </DialogFooter>
+      </>
+    )
+  }
 
   return (
     <>

@@ -41,6 +41,7 @@ import { PaymentProofView } from '@/components/features/payment-proof-view'
 import { VerifyPaymentDialog, hasMembershipBreakdown } from '@/components/features/payments/verify-payment-dialog'
 import { RecordCollectionDialog } from '@/components/features/payments/record-collection-dialog'
 import { exactStatus, paymentActions, paymentMemberLabel, paymentState } from '@/lib/payments/status'
+import { actionErrorMessage } from '@/lib/subscriptions/allowed-actions'
 
 // NEW-57: the staff member types the member's email; the member lookup turns it into the userId
 // the server wants. The server needs a branch for every payment recorded this way, and the lookup
@@ -233,7 +234,7 @@ export default function PaymentsPage() {
   })
 
   const actionMutation = useMutation({
-    mutationFn: ({ id, ...payload }: { id: string; action: 'verify' | 'reject'; rejectedReason?: string; waiveJoiningFee?: boolean; startDate?: string }) =>
+    mutationFn: ({ id, ...payload }: { id: string; action: 'verify' | 'reject'; rejectedReason?: string; waiveJoiningFee?: boolean; startDate?: string; reason?: string }) =>
       paymentsApi.paymentAction(id, payload),
     onSuccess: (_, vars) => {
       queryClient.invalidateQueries({ queryKey: ['payments'] })
@@ -244,7 +245,8 @@ export default function PaymentsPage() {
       toast({ title: msgs[vars.action] })
     },
     onError: (err) => {
-      const message = describeRequestError(err, 'The payment was not updated. Refresh the list and try again.')
+      // NEW-425: the start-date, waiver and permission refusals in plain words.
+      const message = actionErrorMessage(err) ?? describeRequestError(err, 'The payment was not updated. Refresh the list and try again.')
       // A dialog shows its own error; a one-click approve has no dialog, so it uses a toast.
       if (rejectTarget) setActionError(message)
       else toast({ title: 'Could not update the payment', description: message, variant: 'destructive' })
