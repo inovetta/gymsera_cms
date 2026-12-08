@@ -1,0 +1,110 @@
+import { serverCode } from '@/lib/api/request-errors'
+
+/**
+ * NEW-425 (API contract A13): the server says, for the person asking, which actions a membership
+ * offers. The CMS shows a button only when its action is `allowed`; the API still decides on submit.
+ * A server without `allowedActions` gets the screens as they were before (see `readAllowedActions`).
+ */
+export interface AllowedAction {
+  allowed: boolean
+  /** Why not: `permission_denied`, `invalid_state`, … */
+  reason?: string
+}
+
+export interface StartDateAction extends AllowedAction {
+  /** YYYY-MM-DD in the branch's timezone: the earliest start the server takes. */
+  minStartDate?: string
+  /** YYYY-MM-DD in the branch's timezone: the branch's today. */
+  maxStartDate?: string
+}
+
+export interface AllowedActions {
+  recordCollection?: AllowedAction
+  collectAndVerify?: AllowedAction
+  verify?: AllowedAction
+  reject?: AllowedAction
+  activateWithoutPayment?: AllowedAction
+  cancel?: AllowedAction
+  waiveJoiningFee?: AllowedAction
+  setStartDate?: StartDateAction
+}
+
+/** POST /subscriptions/staff/:id/collection-preview. Every amount is the server's, in major units. */
+export interface CollectionPreview {
+  planAmount: number
+  joiningFee: number
+  securityFee: number
+  waivedAmount: number
+  total: number
+  startDate: string | null
+  endDate: string | null
+  currency: string
+}
+
+export interface CollectionPreviewPayload {
+  waiveJoiningFee?: boolean
+  startDate?: string
+  reason?: string
+}
+
+/** The same words as the app (gyms_era). */
+export const ACTION_LABELS = {
+  recordCollection: 'Record collection',
+  collectAndVerify: 'Collect and verify',
+  activateWithoutPayment: 'Activate without payment',
+  cancel: 'Cancel subscription',
+  waiveJoiningFee: 'Waive joining fee',
+} as const
+
+/** The server's minimum for `reason` (validators: 10 to 500 characters). */
+export const MIN_REASON_LENGTH = 10
+export const MAX_REASON_LENGTH = 500
+
+/** The detail's `allowedActions`, or null on a server that does not send it (keep the old screens). */
+export function readAllowedActions(detail: unknown): AllowedActions | null {
+  const actions = (detail as { allowedActions?: unknown } | null | undefined)?.allowedActions
+  return actions && typeof actions === 'object' ? (actions as AllowedActions) : null
+}
+
+export const isAllowed = (actions: AllowedActions | null | undefined, key: keyof AllowedActions) =>
+  actions?.[key]?.allowed === true
+
+/** The day range the start-date picker offers, or null when the server did not allow a choice. */
+export function startDateRange(actions: AllowedActions | null | undefined): { min: string; max: string } | null {
+  const action = actions?.setStartDate
+  if (!action?.allowed || !action.minStartDate || !action.maxStartDate) return null
+  return { min: action.minStartDate, max: action.maxStartDate }
+}
+
+/** A chosen start before the branch's today. */
+export const isPastStart = (startDate: string, range: { max: string } | null) =>
+  !!startDate && !!range && startDate < range.max
+
+/** A reason is asked for when the joining fee is waived or the start is in the past. */
+export const needsReason = (choice: { waive: boolean; startDate: string }, range: { max: string } | null) =>
+  choice.waive || isPastStart(choice.startDate, range)
+
+export const reasonError = (reason: string): string | null =>
+  reason.trim().length < MIN_REASON_LENGTH ? `Give a reason of at least ${MIN_REASON_LENGTH} characters.` : null
+
+export function rangeError(startDate: string, range: { min: string; max: string } | null): string | null {
+  if (!startDate || !range) return null
+  return startDate < range.min || startDate > range.max ? `Choose a date from ${range.min} to ${range.max}.` : null
+}
+
+/** The server's refusals of a collection, a start date, a waiver or a reason, worded for the screen. */
+export const START_DATE_ERROR_COPY: Record<string, string> = {
+  start_date_too_old: 'That start date is too far back. Choose a date within the allowed range.',
+  start_date_overlaps_previous_period: 'That start date overlaps the member’s previous membership period. Choose a later date.',
+  period_already_ended: 'With that start date the membership would already have ended. Choose a later date.',
+  permission_denied: 'You do not have permission to do this at this branch.',
+  reason_required: `A reason of at least ${MIN_REASON_LENGTH} characters is required.`,
+  payment_already_collected: 'This payment has already been collected. Verify or reject it instead.',
+  subscription_not_collectable: 'This membership can no longer be collected.',
+}
+
+/** The plain message for one of the codes above, else null (the caller falls back to the server's text). */
+export function actionErrorMessage(error: unknown): string | null {
+  const code = serverCode(error)
+  return code ? START_DATE_ERROR_COPY[code] ?? null : null
+}

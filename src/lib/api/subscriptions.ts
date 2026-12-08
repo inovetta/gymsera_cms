@@ -1,5 +1,6 @@
 import apiClient from './client'
 import { ApiResponse, MemberSubscription, Payment, Invoice } from '@/types'
+import type { AllowedActions, CollectionPreview, CollectionPreviewPayload } from '@/lib/subscriptions/allowed-actions'
 
 export interface GetSubscriptionsParams {
   page?: number
@@ -37,7 +38,8 @@ export const subscriptionsApi = {
     return data
   },
 
-  getStaffSubscription: async (id: string): Promise<ApiResponse<{ subscription: MemberSubscription; payments: Payment[]; invoice: Invoice | null }>> => {
+  /** NEW-425: a newer server adds `allowedActions` for the person asking; an older one leaves it out. */
+  getStaffSubscription: async (id: string): Promise<ApiResponse<{ subscription: MemberSubscription; payments: Payment[]; invoice: Invoice | null; allowedActions?: AllowedActions }>> => {
     const { data } = await apiClient.get(`/subscriptions/staff/${id}`)
     return data
   },
@@ -47,8 +49,19 @@ export const subscriptionsApi = {
     return data
   },
 
-  activateSubscription: async (id: string): Promise<ApiResponse<{ subscription: MemberSubscription }>> => {
-    const { data } = await apiClient.post(`/subscriptions/staff/${id}/activate`)
+  /** NEW-425: `startDate` (with `reason` when it is in the past) only when `setStartDate` is allowed. */
+  activateSubscription: async (
+    id: string,
+    choices?: { startDate?: string; reason?: string }
+  ): Promise<ApiResponse<{ subscription: MemberSubscription }>> => {
+    const body = choices && (choices.startDate || choices.reason) ? choices : undefined
+    const { data } = await apiClient.post(`/subscriptions/staff/${id}/activate`, body)
+    return data
+  },
+
+  /** NEW-425 (contract A13): the server's price and period for collecting this membership. */
+  collectionPreview: async (id: string, payload: CollectionPreviewPayload): Promise<ApiResponse<CollectionPreview>> => {
+    const { data } = await apiClient.post(`/subscriptions/staff/${id}/collection-preview`, payload)
     return data
   },
 

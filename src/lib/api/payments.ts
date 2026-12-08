@@ -28,13 +28,16 @@ export interface RecordPaymentPayload {
 }
 
 export interface PaymentActionPayload {
-  action: 'collect' | 'verify' | 'reject'
+  /** NEW-425: `collectAndVerify` does both in one call (needs payments.record and payments.verify). */
+  action: 'collect' | 'collectAndVerify' | 'verify' | 'reject'
   notes?: string
   rejectedReason?: string
-  /** NEW-407: with `verify` only; needs payments.waive_joining_fee. */
+  /** NEW-407 / NEW-425: needs payments.waive_joining_fee. */
   waiveJoiningFee?: boolean
-  /** NEW-408: with `verify` only; needs subscriptions.set_start_date. */
+  /** NEW-408 / NEW-425: needs subscriptions.set_start_date. */
   startDate?: string
+  /** NEW-425: 10 to 500 characters; asked for with a waiver or a start date in the past. */
+  reason?: string
   /** The shift a collection belongs to (PAY-06). */
   shift?: string
   /** NEW-423: with `collect` only; how the money was really taken. */
