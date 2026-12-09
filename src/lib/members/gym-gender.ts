@@ -139,10 +139,17 @@ export const NO_GENDER_ACCESS: GenderAccess = { view: false, manage: false }
  * a gender refusal only when the server says so; `genderOnly` is for the edit, where nothing else
  * is at stake.
  */
+/** Codes in the shared validation envelope: error.details[].code (field gymGender), data.errors[] and errors[]. */
+function detailCodes(error: unknown): string[] {
+  const d = (error as { response?: { data?: { error?: { details?: unknown }; details?: unknown; errors?: unknown; data?: { errors?: unknown } } } })?.response?.data
+  const lists = [d?.error?.details, d?.details, d?.data?.errors, d?.errors]
+  return lists.flatMap((l) => (Array.isArray(l) ? l : [])).map((x) => (x as { code?: unknown })?.code).filter((c): c is string => typeof c === 'string')
+}
+
 export function genderErrorMessage(error: unknown, { genderOnly = false }: { genderOnly?: boolean } = {}): string | null {
   const code = serverCode(error)
   const status = httpStatus(error)
-  if (code === 'invalid_gender') return 'Gender must be Male, Female or Not set. Choose one and try again.'
+  if (code === 'invalid_gender' || detailCodes(error).includes('invalid_gender')) return 'Gender must be Male, Female or Not set. Choose one and try again.'
   if (code === 'reauth_required') return null
   if (code === 'permission_denied' || status === 403) {
     const data = (error as { response?: { data?: { message?: unknown; details?: unknown; permission?: unknown } } })?.response?.data

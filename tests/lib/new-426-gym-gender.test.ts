@@ -86,6 +86,13 @@ describe('NEW-426 who sees and edits (only the server flags)', () => {
 })
 
 describe('NEW-426 refusals in plain words', () => {
+  it('422 validation_error with invalid_gender in error.details (the real server shape)', () => {
+    const err = { response: { status: 422, data: { code: 'validation_error', error: { code: 'validation_error', details: [{ field: 'gymGender', code: 'invalid_gender' }] } } } }
+    expect(genderErrorMessage(err)).toMatch(/Male, Female or Not set/)
+    const other = { response: { status: 422, data: { code: 'validation_error', error: { details: [{ field: 'email', code: 'invalid_email' }] } } } }
+    expect(genderErrorMessage(other)).toBeNull()
+  })
+
   it('422 invalid_gender', () => {
     expect(genderErrorMessage(apiError(422, 'invalid_gender'))).toMatch(/Male, Female or Not set/)
   })
