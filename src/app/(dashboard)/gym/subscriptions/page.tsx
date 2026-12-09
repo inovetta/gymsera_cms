@@ -52,6 +52,7 @@ import {
   genderForCreate,
   genderLabel,
   hasGenderField,
+  genderScopeFrom,
   toChoice,
   type GymGenderChoice,
 } from '@/lib/members/gym-gender'
@@ -242,6 +243,7 @@ export default function SubscriptionsPage() {
   // request (`allowedActions.canViewGender` / `canEditGender`) decide; an older server sends none,
   // and then nothing new is shown or sent.
   const genderAccess = genderAccessFrom(detail)
+  const genderScope = genderScopeFrom(detail)
   const isNewMemberRequest = !!detail && (detail.subscription.newMemberRequest === true || (requestsView && detail.subscription.newMemberRequest == null))
   const maySetGender = isNewMemberRequest && genderAccess.manage &&
     detail?.subscription.status === 'PENDING' && (mayVerify || mayCollectAndVerify || mayActivate)
@@ -546,6 +548,7 @@ export default function SubscriptionsPage() {
                 <GymGenderSelect
                   id="request-gym-gender"
                   value={genderValue}
+                  scope={genderScope}
                   onChange={(value) => setGenderChoice({ id: detail.subscription.id, value })}
                 />
               )}

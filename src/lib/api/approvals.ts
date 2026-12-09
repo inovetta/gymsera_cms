@@ -1,5 +1,6 @@
 import apiClient from './client'
 import { ApiResponse } from '@/types'
+import type { GymGender } from '@/lib/members/gym-gender'
 
 /**
  * Approvals API (UX-13). The same endpoints the mobile Approvals inbox calls
@@ -28,6 +29,7 @@ export interface ApprovalRequest {
   collectedAt: string | null
   /** Only on an approved "add member" request: the status of the payment it created. */
   paymentStatus: string | null
+  callerCapabilities?: { genderScope?: string; canViewGender?: boolean; canEditGender?: boolean }
 }
 
 /** Query key for "waiting on you", shared with the sidebar badge so a decision updates the count. */
@@ -46,8 +48,8 @@ export const approvalsApi = {
     return data
   },
 
-  approve: async (id: string, reason?: string): Promise<ApiResponse<{ request: ApprovalRequest }>> => {
-    const { data } = await apiClient.post(`/approvals/${id}/approve`, reason ? { reason } : {})
+  approve: async (id: string, reason?: string, gymGender?: GymGender): Promise<ApiResponse<{ request: ApprovalRequest }>> => {
+    const { data } = await apiClient.post(`/approvals/${id}/approve`, { ...(reason ? { reason } : {}), ...(gymGender ? { gymGender } : {}) })
     return data
   },
 

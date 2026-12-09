@@ -9,6 +9,13 @@ import { httpStatus, serverCode } from '@/lib/api/request-errors'
 export type GymGender = 'MALE' | 'FEMALE'
 /** What a picker holds: empty = not set. */
 export type GymGenderChoice = GymGender | ''
+export type GenderScope = 'BOTH' | 'MALE_ONLY' | 'FEMALE_ONLY'
+
+export const GENDER_SCOPE_OPTIONS: { value: GenderScope; label: string }[] = [
+  { value: 'BOTH', label: 'Both' },
+  { value: 'MALE_ONLY', label: 'Male only' },
+  { value: 'FEMALE_ONLY', label: 'Female only' },
+]
 
 export const GENDER_VIEW_PERMISSION = 'members.gender.view'
 export const GENDER_MANAGE_PERMISSION = 'members.gender.manage'
@@ -17,6 +24,15 @@ export const GYM_GENDER_OPTIONS: { value: GymGender; label: string }[] = [
   { value: 'MALE', label: 'Male' },
   { value: 'FEMALE', label: 'Female' },
 ]
+
+export const genderOptionsForScope = (scope: GenderScope = 'BOTH') =>
+  GYM_GENDER_OPTIONS.filter((o) => scope === 'BOTH' || (scope === 'MALE_ONLY' ? o.value === 'MALE' : o.value === 'FEMALE'))
+
+export const genderFilterOptionsForScope = (scope: GenderScope = 'BOTH') =>
+  GENDER_FILTER_OPTIONS.filter((o) => o.value === 'all' || o.value === 'NOT_SET' || scope === 'BOTH' || o.value === scope.replace('_ONLY', ''))
+
+export const genderInScope = (scope: GenderScope, gender: unknown): boolean =>
+  !isGymGender(gender) || scope === 'BOTH' || (scope === 'MALE_ONLY' ? gender === 'MALE' : gender === 'FEMALE')
 
 export const NOT_SET_LABEL = 'Not set'
 
@@ -131,6 +147,26 @@ export function readGenderAccess(source: unknown): GenderAccess | null {
   return { view: view === true, manage: manage === true }
 }
 
+/** Scope is optional for old servers; null means the server did not send it. */
+export function readGenderScope(source: unknown): GenderScope | null {
+  if (!source || typeof source !== 'object') return null
+  const s = source as Record<string, unknown>
+  const raw = s.genderScope ?? s.gender_scope
+  if (raw === undefined) return null
+  return raw === 'MALE_ONLY' || raw === 'FEMALE_ONLY' || raw === 'BOTH' ? raw : 'BOTH'
+}
+
+export function genderScopeFrom(response: unknown): GenderScope {
+  if (!response || typeof response !== 'object') return 'BOTH'
+  const r = response as Record<string, unknown> & { data?: Record<string, unknown> }
+  const holders = [r.callerCapabilities, r.data?.callerCapabilities, r.allowedActions, r.data?.allowedActions, r]
+  for (const holder of holders) {
+    const scope = readGenderScope(holder)
+    if (scope) return scope
+  }
+  return 'BOTH'
+}
+
 export const NO_GENDER_ACCESS: GenderAccess = { view: false, manage: false }
 
 /**
@@ -149,6 +185,8 @@ function detailCodes(error: unknown): string[] {
 export function genderErrorMessage(error: unknown, { genderOnly = false }: { genderOnly?: boolean } = {}): string | null {
   const code = serverCode(error)
   const status = httpStatus(error)
+  if (code === 'gender_out_of_scope') return 'That gender is outside this staff member’s allowed scope.'
+  if (status === 404 || code === 'not_found') return 'Member not found'
   if (code === 'invalid_gender' || detailCodes(error).includes('invalid_gender')) return 'Gender must be Male, Female or Not set. Choose one and try again.'
   if (code === 'reauth_required') return null
   if (code === 'permission_denied' || status === 403) {
@@ -193,6 +231,7 @@ export interface BranchGenderRecord {
   branchName: string | null
   gymGender: GymGender | null
   access: GenderAccess
+  scope?: GenderScope
 }
 
 const CLOSED = new Set(['CANCELLED', 'REJECTED', 'FAILED'])

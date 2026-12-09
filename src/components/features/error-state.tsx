@@ -14,6 +14,7 @@ interface ErrorStateProps {
   onRetry?: () => void
   /** Smaller layout for one failed section of a page (spec §2.5 "Partial"). */
   compact?: boolean
+  messageOverride?: string
 }
 
 /** Network failures, timeouts and 5xx can succeed later; other 4xx answers will not change on retry. */
@@ -28,12 +29,12 @@ function isRetryable(error: unknown): boolean {
  * the shared copy table, Retry only when a retry can help, and the request id to quote to support.
  * A 403 never shows raw: it says what is missing and who to ask.
  */
-export function ErrorState({ error, what, onRetry, compact = false }: ErrorStateProps) {
+export function ErrorState({ error, what, onRetry, compact = false, messageOverride }: ErrorStateProps) {
   const forbidden = httpStatus(error) === 403
   const requestId = resolveApiError(error).requestId
-  const message = forbidden
+  const message = messageOverride ?? (forbidden
     ? `You do not have access to ${what}. Ask the owner of this organization.`
-    : describeRequestError(error, `We could not load ${what}. Please try again.`)
+    : describeRequestError(error, `We could not load ${what}. Please try again.`))
   const Icon = forbidden ? ShieldOff : AlertTriangle
 
   return (

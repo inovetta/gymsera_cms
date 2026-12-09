@@ -1,5 +1,5 @@
 import apiClient from './client'
-import { GENDER_PERMISSION_COPY } from '@/lib/members/gym-gender'
+import { GENDER_PERMISSION_COPY, GenderScope } from '@/lib/members/gym-gender'
 import { ApiResponse } from '@/types'
 
 /**
@@ -21,6 +21,8 @@ export interface TeamRoleRef {
 export interface TeamBranchRef {
   id: string
   name: string
+  genderScope?: GenderScope
+  gender_scope?: GenderScope
 }
 
 export type TeamMemberStatus = 'INVITED' | 'ACTIVE' | 'SUSPENDED' | 'REVOKED'
@@ -56,6 +58,8 @@ export interface TeamMemberDetail extends TeamMember {
   /** `['*']` for the owner, otherwise every key the person holds (with `.direct` twins). */
   effectivePermissions: string[]
   effectiveScopes: Record<string, { scope?: string; tier?: string }>
+  callerCapabilities?: { canManageGenderScope?: boolean; genderScope?: GenderScope }
+  canManageGenderScope?: boolean
 }
 
 export interface RolePresetGrant {
@@ -152,6 +156,11 @@ export const teamApi = {
 
   getMember: async (assignmentId: string): Promise<ApiResponse<TeamMemberDetail>> => {
     const { data } = await apiClient.get(`/team/${assignmentId}`)
+    return data
+  },
+
+  setGenderScope: async (assignmentId: string, branchId: string, genderScope: GenderScope): Promise<ApiResponse<TeamMemberDetail>> => {
+    const { data } = await apiClient.patch(`/team/${assignmentId}/gender-scope`, { branchId, genderScope })
     return data
   },
 

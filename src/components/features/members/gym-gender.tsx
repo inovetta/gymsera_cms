@@ -12,7 +12,6 @@ import {
   GENDER_FIELD_LABEL,
   GENDER_RECORD_NOTE,
   GENDER_SUMMARY_NOTE,
-  GYM_GENDER_OPTIONS,
   NOT_SET_LABEL,
   genderErrorMessage,
   genderForEdit,
@@ -20,6 +19,8 @@ import {
   toChoice,
   type GenderSummary,
   type GymGenderChoice,
+  genderOptionsForScope,
+  type GenderScope,
 } from '@/lib/members/gym-gender'
 
 /** NEW-426: Gender (Not set / Male / Female), with the note that it is the gym's own record. */
@@ -28,11 +29,13 @@ export function GymGenderSelect({
   value,
   onChange,
   disabled,
+  scope,
 }: {
   id: string
   value: GymGenderChoice
   onChange: (value: GymGenderChoice) => void
   disabled?: boolean
+  scope?: GenderScope
 }) {
   return (
     <div className="space-y-1" data-testid="gym-gender-field">
@@ -47,7 +50,7 @@ export function GymGenderSelect({
         onChange={(e) => onChange(e.target.value as GymGenderChoice)}
       >
         <option value="">{NOT_SET_LABEL}</option>
-        {GYM_GENDER_OPTIONS.map((o) => (
+        {genderOptionsForScope(scope).map((o) => (
           <option key={o.value} value={o.value}>{o.label}</option>
         ))}
       </select>
@@ -57,10 +60,10 @@ export function GymGenderSelect({
 }
 
 /** The server's counts. Never worked out from the rows on screen. */
-export function GenderSummaryCards({ summary }: { summary: GenderSummary }) {
+export function GenderSummaryCards({ summary, scope = 'BOTH' }: { summary: GenderSummary; scope?: GenderScope }) {
   const cards = [
-    { key: 'male', label: 'Male', value: summary.male },
-    { key: 'female', label: 'Female', value: summary.female },
+    ...(scope !== 'FEMALE_ONLY' ? [{ key: 'male', label: 'Male', value: summary.male }] : []),
+    ...(scope !== 'MALE_ONLY' ? [{ key: 'female', label: 'Female', value: summary.female }] : []),
     { key: 'not-set', label: NOT_SET_LABEL, value: summary.notSet },
     { key: 'total', label: 'Total', value: summary.total },
   ]
@@ -87,6 +90,7 @@ interface EditTarget {
   branchName?: string | null
   memberName?: string | null
   current: unknown
+  scope?: GenderScope
 }
 
 /** Set, change or clear the gym's record for one member at one branch. */
@@ -128,7 +132,7 @@ function EditBody({ target, onClose }: { target: EditTarget; onClose: () => void
 
   return (
     <div className="space-y-4">
-      <GymGenderSelect id="edit-gym-gender" value={choice} onChange={(v) => { setChoice(v); setError(null) }} />
+      <GymGenderSelect id="edit-gym-gender" value={choice} scope={target.scope} onChange={(v) => { setChoice(v); setError(null) }} />
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       <DialogFooter>
         <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
