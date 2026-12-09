@@ -52,9 +52,9 @@ export const subscriptionsApi = {
   /** NEW-425: `startDate` (with `reason` when it is in the past) only when `setStartDate` is allowed. */
   activateSubscription: async (
     id: string,
-    choices?: { startDate?: string; reason?: string }
+    choices?: { startDate?: string; reason?: string; gymGender?: 'MALE' | 'FEMALE' }
   ): Promise<ApiResponse<{ subscription: MemberSubscription }>> => {
-    const body = choices && (choices.startDate || choices.reason) ? choices : undefined
+    const body = choices && (choices.startDate || choices.reason || choices.gymGender) ? choices : undefined
     const { data } = await apiClient.post(`/subscriptions/staff/${id}/activate`, body)
     return data
   },

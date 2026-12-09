@@ -8,6 +8,8 @@ import { subscriptionsApi } from '@/lib/api/subscriptions'
 import { activateErrorMessage } from '@/lib/subscriptions/activate'
 import { ACTION_LABELS, AllowedActions, actionErrorMessage, startDateRange } from '@/lib/subscriptions/allowed-actions'
 import { useToast } from '@/hooks/use-toast'
+import { genderErrorMessage } from '@/lib/members/gym-gender'
+import type { ApprovalExtras } from '@/lib/subscriptions/approval-extras'
 import { CollectionChoice, CollectionChoices, EMPTY_CHOICE, readChoice, refreshAfterCollection, useCollectionPreview } from './collection-choices'
 
 const ACTIVATE_REFRESH_KEYS = ['staff-subscriptions', 'subscription-detail', 'gym-members', 'ledger']
@@ -17,6 +19,8 @@ interface Props {
   subscriptionId: string | null
   actions: AllowedActions | null
   memberName?: string | null
+  /** NEW-426: sent with the approval (only fields that were chosen). */
+  approvalExtras?: ApprovalExtras
   onClose: () => void
 }
 
@@ -25,7 +29,7 @@ interface Props {
  * up to the server's earliest day) is offered only when `setStartDate` is allowed; the end date
  * shown is the server's.
  */
-export function ActivateWithoutPaymentDialog({ subscriptionId, actions, memberName, onClose }: Props) {
+export function ActivateWithoutPaymentDialog({ subscriptionId, actions, memberName, approvalExtras, onClose }: Props) {
   const open = !!subscriptionId && !!actions
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
@@ -37,13 +41,13 @@ export function ActivateWithoutPaymentDialog({ subscriptionId, actions, memberNa
             without any money recorded.
           </DialogDescription>
         </DialogHeader>
-        {open && <Body key={subscriptionId} subscriptionId={subscriptionId!} actions={actions!} onClose={onClose} />}
+        {open && <Body key={subscriptionId} subscriptionId={subscriptionId!} actions={actions!} approvalExtras={approvalExtras} onClose={onClose} />}
       </DialogContent>
     </Dialog>
   )
 }
 
-function Body({ subscriptionId, actions, onClose }: { subscriptionId: string; actions: AllowedActions; onClose: () => void }) {
+function Body({ subscriptionId, actions, approvalExtras, onClose }: { subscriptionId: string; actions: AllowedActions; approvalExtras?: ApprovalExtras; onClose: () => void }) {
   const { toast } = useToast()
   const queryClient = useQueryClient()
   // No money is taken, so there is nothing to waive.
@@ -57,6 +61,7 @@ function Body({ subscriptionId, actions, onClose }: { subscriptionId: string; ac
     mutationFn: () => subscriptionsApi.activateSubscription(subscriptionId, {
       ...(read.body.startDate ? { startDate: read.body.startDate } : {}),
       ...(read.body.reason ? { reason: read.body.reason } : {}),
+      ...approvalExtras,
     }),
     onSuccess: () => {
       refreshAfterCollection(queryClient, ACTIVATE_REFRESH_KEYS)
@@ -80,7 +85,7 @@ function Body({ subscriptionId, actions, onClose }: { subscriptionId: string; ac
       )}
       {mutation.isError && (
         <p className="text-sm font-medium text-destructive" role="alert">
-          {actionErrorMessage(mutation.error) ?? activateErrorMessage(mutation.error)}
+          {(approvalExtras?.gymGender ? genderErrorMessage(mutation.error) : null) ?? actionErrorMessage(mutation.error) ?? activateErrorMessage(mutation.error)}
         </p>
       )}
       <DialogFooter>

@@ -1,7 +1,7 @@
 'use client'
 
 import { useRef, useState } from 'react'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useQueries, useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useParams, useRouter } from 'next/navigation'
 import { ArrowLeft, Mail, Phone, Calendar, Shield, CheckCircle, XCircle, Zap, DollarSign } from 'lucide-react'
 import { Header } from '@/components/layout/header'
@@ -41,6 +41,16 @@ import { activateErrorMessage, ACTIVATE_WITHOUT_PAYMENT_PERMISSION } from '@/lib
 import { ChargeBreakdown } from '@/components/features/payments/charge-breakdown'
 import { VerifyPaymentDialog, hasMembershipBreakdown } from '@/components/features/payments/verify-payment-dialog'
 import { readCharge } from '@/lib/payments/charge'
+import { EditGymGenderDialog } from '@/components/features/members/gym-gender'
+import { organizationsApi } from '@/lib/api/organizations'
+import {
+  GENDER_FIELD_LABEL,
+  GENDER_RECORD_NOTE,
+  branchGenderRecord,
+  genderLabel,
+  liveBranches,
+  type BranchGenderRecord,
+} from '@/lib/members/gym-gender'
 
 const recordPaymentSchema = z.object({
   method: z.enum(['CASH', 'BANK_TRANSFER', 'CARD', 'WALLET']),
@@ -63,6 +73,8 @@ export default function MemberDetailPage() {
   const [recordPaymentOpen, setRecordPaymentOpen] = useState(false)
   const [actionSub, setActionSub] = useState<MemberSubscription | null>(null)
   const [verifyTarget, setVerifyTarget] = useState<Payment | null>(null)
+  // NEW-426: the branch record whose gender is being edited.
+  const [genderEdit, setGenderEdit] = useState<BranchGenderRecord | null>(null)
 
   const recordPaymentForm = useForm<RecordPaymentForm>({
     resolver: zodResolver(recordPaymentSchema),
@@ -173,6 +185,20 @@ export default function MemberDetailPage() {
   })
 
   const user = userData?.data?.user
+  // NEW-426: the gym's record at each branch where the member has a live membership, read from that
+  // branch's member list row, which carries the value and this person's flags for that branch.
+  const genderBranches = liveBranches((subscriptionsData?.data?.subscriptions ?? []) as MemberSubscription[])
+  const lookFor = user?.email || user?.fullName || ''
+  const genderLookups = useQueries({
+    queries: genderBranches.map((b) => ({
+      queryKey: ['member-gender-at', userId, b.branchId],
+      queryFn: () => organizationsApi.getMembers({ branchId: b.branchId, q: lookFor, limit: 20 }),
+      enabled: !!lookFor,
+    })),
+  })
+  const genderRecords = genderBranches
+    .map((b, i) => branchGenderRecord(b, genderLookups[i]?.data?.data?.members?.find((m) => m.id === userId)))
+    .filter((r): r is BranchGenderRecord => !!r && r.access.view)
   // A9 N3: the photo route is per branch and needs a subscription of this member there.
   const photoBranchId = ((subscriptionsData?.data?.subscriptions ?? []) as MemberSubscription[])
     .find((s) => holdsAtBranch(organization, s.branchId, MEMBER_PHOTO_PERMISSION))?.branchId
@@ -410,6 +436,32 @@ export default function MemberDetailPage() {
           </CardContent>
         </Card>
 
+        {/* NEW-426: the gym's own record, not the member's profile */}
+        {genderRecords.length > 0 && (
+          <Card data-testid="member-gym-record">
+            <CardHeader className="pb-2">
+              <CardTitle className="text-base">Gym record</CardTitle>
+              <p className="text-xs text-muted-foreground">{GENDER_RECORD_NOTE}</p>
+            </CardHeader>
+            <CardContent className="space-y-2">
+              {genderRecords.map((r) => (
+                <div key={r.branchId} className="flex items-center justify-between gap-3 text-sm">
+                  <div>
+                    <span className="text-muted-foreground">{GENDER_FIELD_LABEL}</span>
+                    {genderRecords.length > 1 && r.branchName && <span className="text-muted-foreground"> · {r.branchName}</span>}
+                    <span className={`ml-3 font-medium ${r.gymGender ? '' : 'text-muted-foreground'}`} data-testid="member-detail-gender">
+                      {genderLabel(r.gymGender)}
+                    </span>
+                  </div>
+                  {r.access.manage && (
+                    <Button size="sm" variant="outline" onClick={() => setGenderEdit(r)}>Edit gender</Button>
+                  )}
+                </div>
+              ))}
+            </CardContent>
+          </Card>
+        )}
+
         {/* Tabs */}
         <Tabs defaultValue="subscriptions">
           <TabsList>
@@ -568,6 +620,10 @@ export default function MemberDetailPage() {
           </DialogContent>
         </Dialog>
       </div>
+      <EditGymGenderDialog
+        target={genderEdit ? { userId, branchId: genderEdit.branchId, branchName: genderEdit.branchName, memberName: user.fullName, current: genderEdit.gymGender } : null}
+        onClose={() => setGenderEdit(null)}
+      />
     </>
   )
 }

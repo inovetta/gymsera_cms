@@ -1,4 +1,5 @@
 import apiClient from './client'
+import { GENDER_PERMISSION_COPY } from '@/lib/members/gym-gender'
 import { ApiResponse } from '@/types'
 
 /**
@@ -139,7 +140,7 @@ export const teamApi = {
 
   getPermissionCatalogue: async (): Promise<ApiResponse<{ modules: PermissionModule[] }>> => {
     const { data } = await apiClient.get('/team/meta/permissions')
-    return data
+    return withClearPermissionCopy(data)
   },
 
   getTeam: async (
@@ -193,4 +194,26 @@ export const teamApi = {
     const { data } = await apiClient.delete(`/team/${assignmentId}`)
     return data
   },
+}
+
+/**
+ * NEW-426: plain words for permissions whose catalogue label needs them (the gender of the gym's
+ * own record, not the member's profile). The server's own note is kept when it sent one.
+ */
+export function withClearPermissionCopy<T extends { data?: { modules?: PermissionModule[] } }>(response: T): T {
+  const modules = response?.data?.modules
+  if (!Array.isArray(modules)) return response
+  return {
+    ...response,
+    data: {
+      ...response.data,
+      modules: modules.map((m) => ({
+        ...m,
+        permissions: (m.permissions ?? []).map((p) => {
+          const copy = GENDER_PERMISSION_COPY[p.key]
+          return copy ? { ...p, label: copy.label, note: p.note || copy.hint } : p
+        }),
+      })),
+    },
+  }
 }

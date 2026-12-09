@@ -38,6 +38,11 @@ export interface OrganizationMember extends Omit<User, 'role' | 'isVerified'> {
   planName?: string | null
   endDate?: string | null
   branchName?: string | null
+  /** NEW-426: the gym's record. Left out by the server for someone without members.gender.view. */
+  gymGender?: 'MALE' | 'FEMALE' | null
+  /** NEW-426: this person's rights over the record at the row's branch. */
+  canViewGender?: boolean
+  canEditGender?: boolean
 }
 
 /** GET /users/:id (gymsera_be user.service.js `getUserById`): the join date is `memberSince`, not `createdAt`. */
@@ -279,6 +284,8 @@ export interface MembershipPlan {
 
 export interface MemberSubscription {
   id: string
+  /** NEW-426: the gym's own record of the member's gender; absent on an older server or without members.gender.view. */
+  gymGender?: 'MALE' | 'FEMALE' | null
   /** BUG-31: who created it (MEMBER = a request that starts on approval) and a scheduled plan change. */
   createdByRole?: string | null
   /** NEW-420: a member's own request before their first activation at the branch (server decides). */
