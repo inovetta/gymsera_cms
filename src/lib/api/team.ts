@@ -58,8 +58,22 @@ export interface TeamMemberDetail extends TeamMember {
   /** `['*']` for the owner, otherwise every key the person holds (with `.direct` twins). */
   effectivePermissions: string[]
   effectiveScopes: Record<string, { scope?: string; tier?: string }>
-  callerCapabilities?: { canManageGenderScope?: boolean; genderScope?: GenderScope }
+  genderScope?: GenderScope | null
+  callerCapabilities?: { canManageGenderScope?: boolean | null; genderScope?: GenderScope | null }
   canManageGenderScope?: boolean
+}
+
+/** NEW-427: capability presence is distinct from an old assignment's nullable stored scope. */
+export function hasGenderScopeCapability(detail: TeamMemberDetail): boolean {
+  const caps = detail.callerCapabilities
+  return Object.prototype.hasOwnProperty.call(detail, 'genderScope')
+    || Object.prototype.hasOwnProperty.call(detail, 'canManageGenderScope')
+    || (!!caps && (Object.prototype.hasOwnProperty.call(caps, 'genderScope') || Object.prototype.hasOwnProperty.call(caps, 'canManageGenderScope')))
+}
+
+/** A pre-037 assignment has no value yet, but is still Both once NEW-427 is available. */
+export function genderScopeValue(value: unknown): GenderScope {
+  return value === 'MALE_ONLY' || value === 'FEMALE_ONLY' ? value : 'BOTH'
 }
 
 export interface RolePresetGrant {
@@ -156,7 +170,20 @@ export const teamApi = {
 
   getMember: async (assignmentId: string): Promise<ApiResponse<TeamMemberDetail>> => {
     const { data } = await apiClient.get(`/team/${assignmentId}`)
-    return data
+    if (!data?.data || typeof data.data !== 'object') return data
+    const detail = data.data as TeamMemberDetail
+    return {
+      ...data,
+      data: {
+        ...detail,
+        genderScope: Object.prototype.hasOwnProperty.call(detail, 'genderScope') ? genderScopeValue(detail.genderScope) : detail.genderScope,
+        branches: (detail.branches ?? []).map((branch) =>
+          Object.prototype.hasOwnProperty.call(branch, 'genderScope') || Object.prototype.hasOwnProperty.call(branch, 'gender_scope')
+            ? { ...branch, genderScope: genderScopeValue(branch.genderScope ?? branch.gender_scope) }
+            : branch
+        ),
+      },
+    }
   },
 
   setGenderScope: async (assignmentId: string, branchId: string, genderScope: GenderScope): Promise<ApiResponse<TeamMemberDetail>> => {

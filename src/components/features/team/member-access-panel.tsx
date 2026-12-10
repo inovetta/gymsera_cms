@@ -12,7 +12,7 @@ import { Switch } from '@/components/ui/switch'
 import { ConfirmDialog } from '@/components/features/confirm-dialog'
 import { StaffDoorAccess } from '@/components/features/devices/staff-door-access'
 import { organizationsApi } from '@/lib/api/organizations'
-import { teamApi, PermissionDef, PermissionModule, TeamMemberDetail, TeamRole } from '@/lib/api/team'
+import { hasGenderScopeCapability, teamApi, PermissionDef, PermissionModule, TeamMemberDetail, TeamRole } from '@/lib/api/team'
 import {
   AccessTier,
   OverrideMap,
@@ -219,7 +219,7 @@ export function MemberAccessPanel({ assignmentId, onClose }: MemberAccessPanelPr
         ? 'You cannot manage a team member at or above your own level.'
         : null
   const locked = lockReason !== null
-  const canManageGenderScope = detail.callerCapabilities?.canManageGenderScope === true || detail.canManageGenderScope === true
+  const canManageGenderScope = hasGenderScopeCapability(detail) && detail.callerCapabilities?.canManageGenderScope !== false && detail.canManageGenderScope !== false
   const genderScopeLockedRole = detail.role.key === 'OWNER' || detail.role.key === 'ORG_ADMIN'
 
   const allPermissions = modules.flatMap((m) => m.permissions)

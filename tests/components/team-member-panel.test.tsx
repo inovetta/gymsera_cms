@@ -1,6 +1,6 @@
 import React from 'react'
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, within, cleanup } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemberAccessPanel } from '@/components/features/team/member-access-panel'
 import { teamApi } from '@/lib/api/team'
@@ -288,5 +288,41 @@ describe('MemberAccessPanel — role and branches (RBAC-05, RBAC-08)', () => {
 
     expect(await screen.findByText('Hira Khan owns this organization')).toBeInTheDocument()
     expect(screen.queryByLabelText('Role')).not.toBeInTheDocument()
+  })
+})
+
+describe('MemberAccessPanel — NEW-427 gender scope placement and fallback', () => {
+  beforeEach(() => mockMeta())
+  afterEach(() => vi.restoreAllMocks())
+
+  it('shows Both for a pre-migration assignment whose stored scope is null', async () => {
+    vi.spyOn(teamApi, 'getMember').mockResolvedValue(ok({
+      ...deskDetail,
+      branches: [{ id: 'branch-1', name: 'Uptown', genderScope: null }],
+      callerCapabilities: { genderScope: 'BOTH' },
+    }) as never)
+    renderPanel()
+
+    const section = await screen.findByRole('region', { name: 'Member gender scope' })
+    expect(section).toBeInTheDocument()
+    expect(within(section).getByLabelText('Member gender scope for Uptown')).toHaveValue('BOTH')
+    expect(section.compareDocumentPosition(screen.getByLabelText('All branches')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('shows Both for a pre-migration assignment with no stored scope field, but hides on an old server with no capability', async () => {
+    vi.spyOn(teamApi, 'getMember').mockResolvedValueOnce(ok({
+      ...deskDetail,
+      callerCapabilities: { genderScope: 'MALE_ONLY' },
+    }) as never)
+    renderPanel()
+    const section = await screen.findByRole('region', { name: 'Member gender scope' })
+    expect(within(section).getByLabelText('Member gender scope for Uptown')).toHaveValue('BOTH')
+
+    cleanup()
+    vi.restoreAllMocks()
+    mockMeta()
+    vi.spyOn(teamApi, 'getMember').mockResolvedValue(ok(deskDetail) as never)
+    renderPanel()
+    expect(screen.queryByRole('region', { name: 'Member gender scope' })).not.toBeInTheDocument()
   })
 })
