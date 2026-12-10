@@ -325,4 +325,19 @@ describe('MemberAccessPanel — NEW-427 gender scope placement and fallback', ()
     renderPanel()
     expect(screen.queryByRole('region', { name: 'Member gender scope' })).not.toBeInTheDocument()
   })
+
+  it('keeps the detail shape after the PATCH response and refetches safely', async () => {
+    const detail = { ...deskDetail, callerCapabilities: { genderScope: 'BOTH' as const, canManageGenderScope: true } }
+    vi.spyOn(teamApi, 'getMember').mockResolvedValue(ok(detail) as never)
+    const save = vi.spyOn(teamApi, 'setGenderScope').mockResolvedValue(ok({
+      assignmentId: 'asg-desk', branchId: 'branch-1', genderScope: 'FEMALE_ONLY',
+    }) as never)
+    renderPanel()
+
+    const section = await screen.findByRole('region', { name: 'Member gender scope' })
+    fireEvent.change(within(section).getByLabelText('Member gender scope for Uptown'), { target: { value: 'FEMALE_ONLY' } })
+    await waitFor(() => expect(save).toHaveBeenCalledWith('asg-desk', 'branch-1', 'FEMALE_ONLY'))
+    expect(await screen.findByText('Front Desk')).toBeInTheDocument()
+    expect(screen.getByLabelText('Role')).toBeInTheDocument()
+  })
 })

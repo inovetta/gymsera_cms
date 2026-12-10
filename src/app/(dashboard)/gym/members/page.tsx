@@ -105,7 +105,10 @@ export default function MembersPage() {
   // NEW-426: what the server says this person may do with the gender record here
   // (`callerCapabilities`); an older server sends nothing and the page stays as it was.
   const listAccess = genderAccessFrom(data?.data)
-  const listScope = genderScopeFrom(data?.data)
+  // Keep the scope lookup on the complete API envelope: the live server places
+  // callerCapabilities beside members inside data, while older responses may
+  // omit the field entirely.
+  const listScope = genderScopeFrom(data)
   useEffect(() => {
     if (!genderFilterOptionsForScope(listScope).some((option) => option.value === genderFilter)) {
       setGenderFilter('all')
@@ -212,7 +215,7 @@ export default function MembersPage() {
     enabled: enrollOpen && !!branchId,
   })
   const enrollAccess = genderAccessFrom(enrollCaps?.data)
-  const enrollScope = genderScopeFrom(enrollCaps?.data)
+  const enrollScope = genderScopeFrom(enrollCaps)
   const mayManageGenderAt = (id: string) => !!id && id === branchId && enrollAccess.manage
 
   const members = data?.data?.members ?? []
