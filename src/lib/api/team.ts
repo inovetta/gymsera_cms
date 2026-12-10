@@ -150,6 +150,12 @@ export interface UpdateMemberPayload {
   expectedVersion: number
 }
 
+export interface SetGenderScopeResult {
+  assignmentId: string
+  branchId: string
+  genderScope: GenderScope
+}
+
 export const teamApi = {
   getRoles: async (): Promise<ApiResponse<{ roles: TeamRole[]; myLevel: number; isOwner: boolean }>> => {
     const { data } = await apiClient.get('/team/meta/roles')
@@ -186,7 +192,7 @@ export const teamApi = {
     }
   },
 
-  setGenderScope: async (assignmentId: string, branchId: string, genderScope: GenderScope): Promise<ApiResponse<TeamMemberDetail>> => {
+  setGenderScope: async (assignmentId: string, branchId: string, genderScope: GenderScope): Promise<ApiResponse<SetGenderScopeResult>> => {
     const { data } = await apiClient.patch(`/team/${assignmentId}/gender-scope`, { branchId, genderScope })
     return data
   },

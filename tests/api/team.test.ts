@@ -72,6 +72,24 @@ describe('teamApi — the endpoints the mobile app calls (UX-12)', () => {
     expect(put).toHaveBeenCalledWith('/team/asg-1/permissions', { overrides, expectedVersion: 7 })
   })
 
+  it('keeps PATCH gender-scope result separate from the full member detail shape', async () => {
+    const patch = vi.spyOn(apiClient, 'patch').mockResolvedValue({
+      data: { success: true, data: { assignmentId: 'asg-1', branchId: 'branch-1', genderScope: 'FEMALE_ONLY' } },
+    } as never)
+    const result = await teamApi.setGenderScope('asg-1', 'branch-1', 'FEMALE_ONLY')
+    expect(result.data).toEqual({ assignmentId: 'asg-1', branchId: 'branch-1', genderScope: 'FEMALE_ONLY' })
+    expect(patch).toHaveBeenCalledWith('/team/asg-1/gender-scope', { branchId: 'branch-1', genderScope: 'FEMALE_ONLY' })
+  })
+
+  it('normalizes null and missing stored scope without losing the caller capability', async () => {
+    vi.spyOn(apiClient, 'get').mockResolvedValue({
+      data: { success: true, data: { ...deskDetail, branches: [{ id: 'branch-1', name: 'Uptown', genderScope: null }], callerCapabilities: { genderScope: 'BOTH' } } },
+    } as never)
+    const nullScope = await teamApi.getMember('asg-1')
+    expect(nullScope.data?.branches[0].genderScope).toBe('BOTH')
+    expect(nullScope.data?.callerCapabilities?.genderScope).toBe('BOTH')
+  })
+
   it('revokes with DELETE /team/:id', async () => {
     const del = vi.spyOn(apiClient, 'delete').mockResolvedValue({ data: { success: true, data: null } } as never)
     await teamApi.revokeMember('asg-1')

@@ -156,7 +156,10 @@ export function MemberAccessPanel({ assignmentId, onClose }: MemberAccessPanelPr
     mutationFn: ({ branchId, scope }: { branchId: string; scope: GenderScope }) => teamApi.setGenderScope(detail!.id, branchId, scope),
     onSuccess: (res) => {
       setGenderScopeError(null)
-      queryClient.setQueryData(['team-member', assignmentId], res)
+      // PATCH /gender-scope returns only { assignmentId, branchId, genderScope },
+      // not a TeamMemberDetail. Keep the detail cache intact and refetch it.
+      void res
+      queryClient.invalidateQueries({ queryKey: ['team-member', assignmentId] })
       queryClient.invalidateQueries({ queryKey: ['team'] })
       toast({ title: 'Member gender scope updated' })
     },
