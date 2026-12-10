@@ -46,15 +46,17 @@ export default function AttendancePage() {
   const [checkInOpen, setCheckInOpen] = useState(false)
   const [dateFilter, setDateFilter] = useState(format(new Date(), 'yyyy-MM-dd'))
   const [page, setPage] = useState(1)
+  const scopedBranches = (organization?.branches ?? []).filter((b) => holdsAtBranch(organization, b.id, 'checkins.view'))
+  const scopedBranchId = !organization?.isOwner && !isGymHost && scopedBranches.length === 1 ? scopedBranches[0].id : undefined
 
   const { data: todayData } = useQuery({
-    queryKey: ['attendance-today'],
-    queryFn: () => attendanceApi.getTodayAttendance(),
+    queryKey: ['attendance-today', scopedBranchId ?? 'all'],
+    queryFn: () => attendanceApi.getTodayAttendance(scopedBranchId),
   })
 
   const { data: attendanceData, isLoading, error: listError, refetch } = useQuery({
-    queryKey: ['attendance', dateFilter, page],
-    queryFn: () => attendanceApi.getAttendance({ date: dateFilter, page, limit: 20 }),
+    queryKey: ['attendance', dateFilter, page, scopedBranchId ?? 'all'],
+    queryFn: () => attendanceApi.getAttendance({ date: dateFilter, branchId: scopedBranchId, page, limit: 20 }),
   })
 
   const { data: branchesData } = useQuery({
@@ -63,8 +65,8 @@ export default function AttendancePage() {
   })
 
   const { data: weeklyData } = useQuery({
-    queryKey: ['weekly-attendance'],
-    queryFn: () => reportsApi.getWeeklyAttendance(),
+    queryKey: ['weekly-attendance', scopedBranchId ?? 'all'],
+    queryFn: () => reportsApi.getWeeklyAttendance(scopedBranchId),
   })
 
   const form = useForm<CheckInForm>({

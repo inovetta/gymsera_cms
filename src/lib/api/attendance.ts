@@ -42,8 +42,8 @@ export const attendanceApi = {
     return data
   },
 
-  getTodayAttendance: async (): Promise<ApiResponse<{ logs: AttendanceLog[] }>> => {
-    const { data } = await apiClient.get('/attendance/today')
+  getTodayAttendance: async (branchId?: string): Promise<ApiResponse<{ logs: AttendanceLog[] }>> => {
+    const { data } = await apiClient.get('/attendance/today', branchId ? { params: { branchId } } : undefined)
     return data
   },
 

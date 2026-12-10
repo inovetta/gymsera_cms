@@ -39,26 +39,27 @@ export const reportsApi = {
     return data
   },
 
-  getMonthlyReport: async (year: number, month: number): Promise<ApiResponse<MonthlyReport>> => {
-    const { data } = await apiClient.get('/reports/monthly', { params: { year, month } })
+  getMonthlyReport: async (year: number, month: number, branchId?: string): Promise<ApiResponse<MonthlyReport>> => {
+    const { data } = await apiClient.get('/reports/monthly', { params: { year, month, ...(branchId ? { branchId } : {}) } })
     return data
   },
 
-  exportMonthlyPdf: async (year: number, month: number): Promise<Blob> => {
+  exportMonthlyPdf: async (year: number, month: number, branchId?: string): Promise<Blob> => {
     const { data } = await apiClient.get('/reports/monthly/export', {
-      params: { year, month },
+      params: { year, month, ...(branchId ? { branchId } : {}) },
       responseType: 'blob',
     })
     return data
   },
 
-  getYearlyRevenue: async (year?: number): Promise<ApiResponse<{ year: number; data: { month: string; revenue: number }[] }>> => {
-    const { data } = await apiClient.get('/reports/yearly', { params: year ? { year } : undefined })
+  getYearlyRevenue: async (year?: number, branchId?: string): Promise<ApiResponse<{ year: number; data: { month: string; revenue: number }[] }>> => {
+    const params = { ...(year ? { year } : {}), ...(branchId ? { branchId } : {}) }
+    const { data } = await apiClient.get('/reports/yearly', Object.keys(params).length ? { params } : undefined)
     return data
   },
 
-  getWeeklyAttendance: async (): Promise<ApiResponse<{ data: { day: string; date: string; count: number }[] }>> => {
-    const { data } = await apiClient.get('/reports/weekly-attendance')
+  getWeeklyAttendance: async (branchId?: string): Promise<ApiResponse<{ data: { day: string; date: string; count: number }[] }>> => {
+    const { data } = await apiClient.get('/reports/weekly-attendance', branchId ? { params: { branchId } } : undefined)
     return data
   },
 

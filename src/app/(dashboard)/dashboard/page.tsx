@@ -53,6 +53,10 @@ export default function DashboardPage() {
   const canSeeRevenue = gymDashboard && holdsPermission(organization, 'dashboard.revenue.view', 'branch')
   const canSeeCounts = gymDashboard && holdsPermission(organization, 'dashboard.view', 'branch')
   const canSeeMembers = gymDashboard && holdsPermission(organization, 'members.view', 'branch')
+  const recentMemberBranches = (organization?.branches ?? []).filter(
+    (b) => b.permissions.includes('*') || b.permissions.includes('members.view')
+  )
+  const recentMembersBranchId = !organization?.isOwner && recentMemberBranches.length === 1 ? recentMemberBranches[0].id : undefined
 
   // Gym host dashboard (only runs when the organization is active and revenue is held)
   const { data: statsData, isLoading: statsLoading, error: statsError, refetch: refetchStats } = useQuery({
@@ -82,8 +86,8 @@ export default function DashboardPage() {
   })
 
   const { data: membersData, isLoading: membersLoading } = useQuery({
-    queryKey: ['recent-members'],
-    queryFn: () => organizationsApi.getMembers({ limit: 5, page: 1 }),
+    queryKey: ['recent-members', recentMembersBranchId ?? 'all'],
+    queryFn: () => organizationsApi.getMembers({ ...(recentMembersBranchId ? { branchId: recentMembersBranchId } : {}), limit: 5, page: 1 }),
     enabled: canSeeMembers,
   })
 
