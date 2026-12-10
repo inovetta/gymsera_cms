@@ -23,6 +23,9 @@ import { cn } from '@/lib/utils'
 import { MemberRefundRequests } from '@/components/features/refunds/member-refund-requests'
 import { UnverifiedBlockDialog } from '@/components/features/ledger/unverified-block-dialog'
 import { ledgerApi, readUnverifiedBlock, UnverifiedBlock } from '@/lib/api/ledger'
+import { organizationsApi } from '@/lib/api/organizations'
+import { GymGenderSelect } from '@/components/features/members/gym-gender'
+import { genderAccessFrom, genderErrorMessage, genderForCreate, genderScopeFrom, type GymGenderChoice } from '@/lib/members/gym-gender'
 
 const APPROVALS_MINE_KEY = ['approvals', 'mine'] as const
 
@@ -55,6 +58,13 @@ function ApprovalsPageContent() {
   const [rejectReason, setRejectReason] = useState('')
   const [withdrawTarget, setWithdrawTarget] = useState<ApprovalRequest | null>(null)
   const [decisionError, setDecisionError] = useState<string | null>(null)
+  const [genderApproval, setGenderApproval] = useState<{ request: ApprovalRequest; choice: GymGenderChoice } | null>(null)
+  const genderCaps = useQuery({
+    queryKey: ['approval-gender-capabilities', genderApproval?.request.id, genderApproval?.request.branch?.id],
+    queryFn: () => organizationsApi.getMembers({ branchId: genderApproval!.request.branch!.id, limit: 1 }),
+    enabled: !!genderApproval?.request.branch?.id,
+    retry: false,
+  })
   // NEW-423: a close approved after another collection is refused like a direct close.
   const [closeBlock, setCloseBlock] = useState<{ block: UnverifiedBlock; branchId?: string; businessDate?: string } | null>(null)
   // For the dialog's rows only; without the right to read the day it names the payments by id.
@@ -75,8 +85,10 @@ function ApprovalsPageContent() {
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['approvals'] })
 
   const decideMutation = useMutation({
-    mutationFn: ({ request, reason }: { request: ApprovalRequest; reason?: string }) =>
-      reason === undefined ? approvalsApi.approve(request.id) : approvalsApi.reject(request.id, reason),
+    mutationFn: ({ request, reason, gymGender }: { request: ApprovalRequest; reason?: string; gymGender?: 'MALE' | 'FEMALE' }) =>
+      reason === undefined
+        ? (gymGender === undefined ? approvalsApi.approve(request.id) : approvalsApi.approve(request.id, undefined, gymGender))
+        : approvalsApi.reject(request.id, reason),
     onSuccess: (_res, { reason }) => {
       setRejectTarget(null)
       setDecisionError(null)
@@ -96,7 +108,7 @@ function ApprovalsPageContent() {
       // decided, the approver may have lost the right, or the requester may be gone.
       // Say why, and reload so a card that can no longer be decided is not left behind.
       setRejectTarget(null)
-      setDecisionError(teamErrorMessage(err).message)
+      setDecisionError(genderErrorMessage(err) ?? teamErrorMessage(err).message)
       refresh()
     },
   })
@@ -197,7 +209,9 @@ function ApprovalsPageContent() {
                         className="flex-1"
                         loading={decideMutation.isPending && decideMutation.variables?.request.id === request.id}
                         disabled={decideMutation.isPending}
-                        onClick={() => decideMutation.mutate({ request })}
+                        onClick={() => request.actionKey === 'members.create' && request.branch && request.callerCapabilities?.genderScope
+                          ? setGenderApproval({ request, choice: '' })
+                          : decideMutation.mutate({ request })}
                       >
                         Approve
                       </Button>
@@ -252,6 +266,25 @@ function ApprovalsPageContent() {
         payments={blockedDay.data?.data?.payments ?? []}
         onClose={() => setCloseBlock(null)}
       />
+
+      <Dialog open={!!genderApproval} onOpenChange={(open) => !open && setGenderApproval(null)}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader><DialogTitle>Approve new member</DialogTitle></DialogHeader>
+          {genderApproval && genderAccessFrom(genderCaps.data?.data).manage && (
+            <GymGenderSelect id="approval-gym-gender" value={genderApproval.choice} scope={genderScopeFrom(genderCaps.data?.data)} onChange={(choice) => setGenderApproval({ ...genderApproval, choice })} />
+          )}
+          {genderApproval && !genderAccessFrom(genderCaps.data?.data).manage && <p className="text-sm text-muted-foreground">You may approve this member, but you cannot set the gym gender record.</p>}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setGenderApproval(null)}>Cancel</Button>
+            <Button loading={decideMutation.isPending} disabled={genderCaps.isLoading} onClick={() => {
+              if (!genderApproval) return
+              const body = genderForCreate(genderApproval.choice, genderAccessFrom(genderCaps.data?.data).manage)
+              decideMutation.mutate({ request: genderApproval.request, gymGender: body.gymGender })
+              setGenderApproval(null)
+            }}>Approve</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <ConfirmDialog
         open={!!withdrawTarget}

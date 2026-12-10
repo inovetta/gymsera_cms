@@ -43,12 +43,14 @@ import { VerifyPaymentDialog, hasMembershipBreakdown } from '@/components/featur
 import { readCharge } from '@/lib/payments/charge'
 import { EditGymGenderDialog } from '@/components/features/members/gym-gender'
 import { organizationsApi } from '@/lib/api/organizations'
+import { httpStatus } from '@/lib/api/request-errors'
 import {
   GENDER_FIELD_LABEL,
   GENDER_RECORD_NOTE,
   branchGenderRecord,
   genderLabel,
   liveBranches,
+  genderScopeFrom,
   type BranchGenderRecord,
 } from '@/lib/members/gym-gender'
 
@@ -197,8 +199,12 @@ export default function MemberDetailPage() {
     })),
   })
   const genderRecords = genderBranches
-    .map((b, i) => branchGenderRecord(b, genderLookups[i]?.data?.data?.members?.find((m) => m.id === userId)))
-    .filter((r): r is BranchGenderRecord => !!r && r.access.view)
+    .map((b, i) => {
+      const row = genderLookups[i]?.data?.data?.members?.find((m) => m.id === userId)
+      const record = branchGenderRecord(b, row)
+      return record ? { ...record, scope: genderScopeFrom(row) } : null
+    })
+    .filter((r): r is NonNullable<typeof r> => !!r && r.access.view)
   // A9 N3: the photo route is per branch and needs a subscription of this member there.
   const photoBranchId = ((subscriptionsData?.data?.subscriptions ?? []) as MemberSubscription[])
     .find((s) => holdsAtBranch(organization, s.branchId, MEMBER_PHOTO_PERMISSION))?.branchId
@@ -357,7 +363,7 @@ export default function MemberDetailPage() {
       <>
         <Header title="Member Detail" />
         <div className="p-6">
-          <ErrorState error={userError} what="this member" onRetry={() => refetchUser()} />
+          <ErrorState error={userError} what="this member" onRetry={() => refetchUser()} messageOverride={httpStatus(userError) === 404 ? 'Member not found' : undefined} />
         </div>
       </>
     )
@@ -621,7 +627,7 @@ export default function MemberDetailPage() {
         </Dialog>
       </div>
       <EditGymGenderDialog
-        target={genderEdit ? { userId, branchId: genderEdit.branchId, branchName: genderEdit.branchName, memberName: user.fullName, current: genderEdit.gymGender } : null}
+        target={genderEdit ? { userId, branchId: genderEdit.branchId, branchName: genderEdit.branchName, memberName: user.fullName, current: genderEdit.gymGender, scope: genderEdit.scope } : null}
         onClose={() => setGenderEdit(null)}
       />
     </>

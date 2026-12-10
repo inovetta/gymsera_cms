@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -35,6 +35,8 @@ import { WAIVE_JOINING_FEE_PERMISSION } from '@/lib/payments/charge'
 import { GenderSummaryCards, GymGenderSelect } from '@/components/features/members/gym-gender'
 import {
   GENDER_FILTER_OPTIONS,
+  genderFilterOptionsForScope,
+  genderScopeFrom,
   genderAccessFrom,
   genderErrorMessage,
   genderForCreate,
@@ -103,6 +105,13 @@ export default function MembersPage() {
   // NEW-426: what the server says this person may do with the gender record here
   // (`callerCapabilities`); an older server sends nothing and the page stays as it was.
   const listAccess = genderAccessFrom(data?.data)
+  const listScope = genderScopeFrom(data?.data)
+  useEffect(() => {
+    if (!genderFilterOptionsForScope(listScope).some((option) => option.value === genderFilter)) {
+      setGenderFilter('all')
+      setPage(1)
+    }
+  }, [genderFilter, listScope])
   // The counts are the server's, asked for only when it says this person may see them.
   const { data: genderSummary } = useQuery({
     queryKey: ['gym-member-gender-summary', onlyBranchId ?? 'all'],
@@ -203,6 +212,7 @@ export default function MembersPage() {
     enabled: enrollOpen && !!branchId,
   })
   const enrollAccess = genderAccessFrom(enrollCaps?.data)
+  const enrollScope = genderScopeFrom(enrollCaps?.data)
   const mayManageGenderAt = (id: string) => !!id && id === branchId && enrollAccess.manage
 
   const members = data?.data?.members ?? []
@@ -315,7 +325,7 @@ export default function MembersPage() {
           }
         />
 
-        {listAccess.view && genderSummary && <GenderSummaryCards summary={genderSummary} />}
+        {listAccess.view && genderSummary && <GenderSummaryCards summary={genderSummary} scope={listScope} />}
 
         {/* Filters */}
         <div className="flex flex-col sm:flex-row gap-3 mb-6">
@@ -345,7 +355,7 @@ export default function MembersPage() {
                 <SelectValue placeholder="All genders" />
               </SelectTrigger>
               <SelectContent>
-                {GENDER_FILTER_OPTIONS.map((o) => (
+                {genderFilterOptionsForScope(listScope).map((o) => (
                   <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>
                 ))}
               </SelectContent>
@@ -521,7 +531,7 @@ export default function MembersPage() {
                 />
 
                 {mayManageGenderAt(branchId) && (
-                  <GymGenderSelect id="enroll-gym-gender" value={enrollGender} onChange={setEnrollGender} />
+                  <GymGenderSelect id="enroll-gym-gender" value={enrollGender} scope={enrollScope} onChange={setEnrollGender} />
                 )}
 
                 {planId && branchId && (

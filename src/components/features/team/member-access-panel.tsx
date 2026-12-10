@@ -34,6 +34,7 @@ import {
 import { useAuth } from '@/hooks/use-auth'
 import { useToast } from '@/hooks/use-toast'
 import { cn } from '@/lib/utils'
+import { GENDER_SCOPE_OPTIONS, type GenderScope } from '@/lib/members/gym-gender'
 
 const TIERS: AccessTier[] = ['OFF', 'REQUEST', 'DIRECT']
 
@@ -78,6 +79,7 @@ export function MemberAccessPanel({ assignmentId, onClose }: MemberAccessPanelPr
   const [pendingDangerous, setPendingDangerous] = React.useState<PermissionDef | null>(null)
   const [grantsChanged, setGrantsChanged] = React.useState(false)
   const [roleError, setRoleError] = React.useState<string | null>(null)
+  const [genderScopeError, setGenderScopeError] = React.useState<string | null>(null)
 
   // Start again from the server's copy whenever a new version of the record arrives.
   const loadedKey = detail ? `${detail.id}:${detail.version}` : ''
@@ -150,6 +152,21 @@ export function MemberAccessPanel({ assignmentId, onClose }: MemberAccessPanelPr
     },
   })
 
+  const genderScopeMutation = useMutation({
+    mutationFn: ({ branchId, scope }: { branchId: string; scope: GenderScope }) => teamApi.setGenderScope(detail!.id, branchId, scope),
+    onSuccess: (res) => {
+      setGenderScopeError(null)
+      queryClient.setQueryData(['team-member', assignmentId], res)
+      queryClient.invalidateQueries({ queryKey: ['team'] })
+      toast({ title: 'Member gender scope updated' })
+    },
+    onError: (error) => setGenderScopeError(
+      (error as { response?: { data?: { error?: { code?: string }; code?: string } } })?.response?.data?.error?.code === 'gender_out_of_scope'
+        ? 'That gender scope is outside your allowed scope.'
+        : teamErrorMessage(error).message
+    ),
+  })
+
   if (memberQuery.isLoading || rolesQuery.isLoading || catalogueQuery.isLoading) {
     return (
       <aside aria-label="Team member access" className="space-y-3 rounded-lg border bg-card p-4">
@@ -202,6 +219,8 @@ export function MemberAccessPanel({ assignmentId, onClose }: MemberAccessPanelPr
         ? 'You cannot manage a team member at or above your own level.'
         : null
   const locked = lockReason !== null
+  const canManageGenderScope = detail.callerCapabilities?.canManageGenderScope === true || detail.canManageGenderScope === true
+  const genderScopeLockedRole = detail.role.key === 'OWNER' || detail.role.key === 'ORG_ADMIN'
 
   const allPermissions = modules.flatMap((m) => m.permissions)
   const changes = diffChanges(allPermissions, detail, saved, working, role)
@@ -233,6 +252,33 @@ export function MemberAccessPanel({ assignmentId, onClose }: MemberAccessPanelPr
       </div>
 
       <div className="space-y-4 p-4">
+        {canManageGenderScope && (
+          <section aria-label="Member gender scope" className="space-y-3 rounded-md border p-3">
+            <div>
+              <h4 className="text-sm font-semibold">Member gender scope</h4>
+              <p className="text-xs text-muted-foreground">Limits which gym gender records this staff member can see and set.</p>
+            </div>
+            {genderScopeError && <p role="alert" className="text-sm text-destructive">{genderScopeError}</p>}
+            {detail.branches.map((branch) => {
+              const value: GenderScope = genderScopeLockedRole ? 'BOTH' : (branch.genderScope ?? branch.gender_scope ?? 'BOTH')
+              return (
+                <label key={branch.id} className="block space-y-1.5 text-sm">
+                  <span>{branch.name}</span>
+                  <select
+                    aria-label={`Member gender scope for ${branch.name}`}
+                    className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm disabled:opacity-50"
+                    value={value}
+                    disabled={genderScopeLockedRole || locked || genderScopeMutation.isPending}
+                    onChange={(e) => genderScopeMutation.mutate({ branchId: branch.id, scope: e.target.value as GenderScope })}
+                  >
+                    {GENDER_SCOPE_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                  </select>
+                </label>
+              )
+            })}
+            {genderScopeLockedRole && <p className="text-xs text-muted-foreground">Owners and organization admins always have Both.</p>}
+          </section>
+        )}
         {hasEverything(detail) ? (
           <div className="flex flex-col items-center py-8 text-center">
             <Crown className="mb-3 h-10 w-10 text-primary" />
