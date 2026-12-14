@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { organizationsApi } from '@/lib/api/organizations'
 import { useDebounce } from '@/hooks/use-debounce'
+import { memberLine } from '@/lib/members/no-contact'
 
 /**
  * Find one member of this organization by name, e-mail or phone (`/organizations/me/members?q=`), for matching a device
@@ -36,7 +37,7 @@ export function MemberPicker({ id, value, onChange }: { id: string; value: strin
                 className={`w-full rounded px-2 py-1 text-left text-sm ${value === m.id ? 'bg-primary text-primary-foreground' : 'hover:bg-muted'}`}
                 onClick={() => onChange(m.id, m.fullName)}
               >
-                {m.fullName}{m.email ? ` · ${m.email}` : ''}
+                {memberLine(m)}
               </button>
             </li>
           ))}

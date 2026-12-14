@@ -21,6 +21,12 @@ export interface User {
   profileImageUrl?: string
   lastLoginAt?: string
   createdAt: string
+  /** NEW-424: a member with no mobile and no email; the server sends `email: null` and never its internal address. */
+  noContact?: boolean
+  /** NEW-424: the gym's member code, shown on a receipt in place of an email. */
+  memberCode?: string | null
+  /** NEW-424: where a contact claim stands, when the server sends it on the member detail. */
+  contactClaim?: { state?: string | null; delivery?: string | null; expiresAt?: string | null } | null
 }
 
 /**

@@ -5,7 +5,9 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
-import { Plus, CheckCircle, XCircle, Inbox, ShieldCheck, AlertCircle, Undo2 } from 'lucide-react'
+import { Plus, CheckCircle, XCircle, Inbox, ShieldCheck, AlertCircle, Undo2, Printer } from 'lucide-react'
+import { ReceiptDialog } from '@/components/features/ledger/receipt-dialog'
+import { NoContactBadge } from '@/components/features/members/no-contact'
 import { Header } from '@/components/layout/header'
 import { PageHeader } from '@/components/features/page-header'
 import { DataTable, Column } from '@/components/features/data-table'
@@ -115,6 +117,7 @@ export default function PaymentsPage() {
   const [recordOpen, setRecordOpen] = useState(false)
   const [recordError, setRecordError] = useState<string | null>(null)
   const [collectTarget, setCollectTarget] = useState<Payment | null>(null)
+  const [receiptFor, setReceiptFor] = useState<Payment | null>(null)
   const [rejectTarget, setRejectTarget] = useState<Payment | null>(null)
   const [verifyTarget, setVerifyTarget] = useState<Payment | null>(null)
   const [rejectReason, setRejectReason] = useState('')
@@ -313,6 +316,7 @@ export default function PaymentsPage() {
             <div>
               <p className="font-medium text-sm">{member.name ?? row.userId}</p>
               <p className="text-xs text-muted-foreground">{member.subtitle ?? row.paymentFor}</p>
+              {row.user?.noContact === true && <NoContactBadge />}
             </div>
           </div>
         )
@@ -367,10 +371,24 @@ export default function PaymentsPage() {
       header: 'Actions',
       cell: (row) => {
         if (row.status === 'COMPLETED') {
+          // NEW-424: a member with no email gets a printed receipt (it records the print on the payment).
+          const receiptButton = row.user?.noContact === true && (
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              onClick={(e) => { e.stopPropagation(); setReceiptFor(row) }}
+              title="Print receipt"
+              aria-label="Print receipt"
+            >
+              <Printer className="h-4 w-4" />
+            </Button>
+          )
           // PAY-07: a refund is its own permission, with its own tier (Direct / Needs approval).
           const tier = tierAt(organization, 'payments.refund', row.branchId ?? branchId)
-          if (tier === 'OFF') return <span className="text-muted-foreground text-xs">—</span>
+          if (tier === 'OFF') return receiptButton || <span className="text-muted-foreground text-xs">—</span>
           return (
+            <div className="flex items-center gap-1">
+            {receiptButton}
             <Button
               size="icon-sm"
               variant="ghost"
@@ -383,6 +401,7 @@ export default function PaymentsPage() {
             >
               <Undo2 className="h-4 w-4" />
             </Button>
+            </div>
           )
         }
         // NEW-423: the server's flags say what is still possible; permissions say who may do it.
@@ -703,6 +722,12 @@ export default function PaymentsPage() {
         </DialogContent>
       </Dialog>
 
+      <ReceiptDialog
+        paymentId={receiptFor?.id ?? null}
+        gymName={organization?.name}
+        branchName={(organization?.branches ?? []).find((b) => b.id === receiptFor?.branchId)?.name}
+        onClose={() => setReceiptFor(null)}
+      />
       <RecordCollectionDialog
         payment={collectTarget}
         memberName={collectTarget?.user?.fullName}

@@ -23,6 +23,7 @@ import { formatDate } from '@/lib/utils'
 import { useDebounce } from '@/hooks/use-debounce'
 import { useGymAccess } from '@/hooks/use-gym-access'
 import { useToast } from '@/hooks/use-toast'
+import { memberLine } from '@/lib/members/no-contact'
 
 const SOURCE_LABEL: Record<UnlinkedUser['source'], string> = {
   scan: 'Seen at a scan',
@@ -153,7 +154,7 @@ export default function UnlinkedUsersPage() {
                       className={`w-full rounded px-2 py-1 text-left text-sm ${memberId === m.id ? 'bg-primary text-primary-foreground' : 'hover:bg-muted'}`}
                       onClick={() => setMemberId(m.id)}
                     >
-                      {m.fullName}{m.email ? ` · ${m.email}` : ''}
+                      {memberLine(m)}
                     </button>
                   </li>
                 ))}

@@ -69,7 +69,11 @@ export interface UpdateBranchPayload {
 }
 
 export interface EnrollMemberPayload {
-  email: string
+  /** Left out for a member with no mobile / no email (NEW-424). */
+  email?: string
+  /** NEW-424: sent only when ticked; the server makes the member with sign-in off. */
+  noContact?: boolean
+  dateOfBirth?: string
   fullName?: string
   phone?: string
   planId: string
@@ -244,6 +248,20 @@ export const organizationsApi = {
   searchMember: async (email: string): Promise<ApiResponse<{ user: User | null }>> => {
     const { data } = await apiClient.get('/organizations/me/members/search', { params: { email } })
     return data
+  },
+
+  /**
+   * NEW-424: asks the server whether a member with this name (and date of birth) already exists at the
+   * branch. Agent A adds the route; an older server answers 404 and the caller skips the warning.
+   */
+  checkDuplicateMember: async (branchId: string, params: { fullName: string; dateOfBirth?: string }): Promise<unknown | null> => {
+    try {
+      const { data } = await apiClient.get(`/host/branches/${branchId}/members/duplicate-check`, { params })
+      return data
+    } catch (error) {
+      if ((error as { response?: { status?: number } })?.response?.status === 404) return null
+      throw error
+    }
   },
 
   enrollMember: async (payload: EnrollMemberPayload): Promise<ApiResponse<{ user: User; subscription: MemberSubscription; userCreated: boolean }>> => {

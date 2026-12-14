@@ -56,6 +56,7 @@ import {
   toChoice,
   type GymGenderChoice,
 } from '@/lib/members/gym-gender'
+import { MemberEmailLine } from '@/components/features/members/no-contact'
 
 const recordPaymentSchema = z.object({
   method: z.enum(['CASH', 'BANK_TRANSFER', 'CARD', 'WALLET']),
@@ -281,7 +282,7 @@ export default function SubscriptionsPage() {
             </Avatar>
             <div>
               <p className="text-sm font-medium leading-none">{u?.fullName ?? '—'}</p>
-              {u?.email && <p className="text-xs text-muted-foreground">{u.email}</p>}
+              <MemberEmailLine person={u} />
             </div>
           </div>
         )
@@ -406,7 +407,7 @@ export default function SubscriptionsPage() {
                 </Avatar>
                 <div className="flex-1 min-w-0">
                   <p className="font-semibold">{(detail.subscription as any).user?.fullName ?? '—'}</p>
-                  <p className="text-sm text-muted-foreground">{(detail.subscription as any).user?.email}</p>
+                  <MemberEmailLine person={(detail.subscription as any).user} className="text-sm text-muted-foreground" />
                   <p className="text-xs text-muted-foreground">{(detail.subscription as any).user?.phone}</p>
                 </div>
                 <StatusBadge status={detail.subscription.status} />

@@ -1,3 +1,4 @@
+import type { ClaimIssued } from '@/lib/members/no-contact'
 import apiClient from './client'
 import { ApiResponse, User, UserDetail } from '@/types'
 
@@ -37,6 +38,12 @@ export const usersApi = {
 
   getUser: async (id: string): Promise<ApiResponse<{ user: UserDetail }>> => {
     const { data } = await apiClient.get(`/users/${id}`)
+    return data
+  },
+
+  /** NEW-424: staff issue a contact claim; a printed code comes back once, in this response only. */
+  addMemberContact: async (id: string, payload: { email: string; delivery: 'EMAIL' | 'PRINTED' }): Promise<ApiResponse<ClaimIssued>> => {
+    const { data } = await apiClient.post(`/users/${id}/contact`, payload)
     return data
   },
 
