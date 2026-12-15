@@ -23,9 +23,12 @@ export interface FreezeRequest {
   usedDays?: number | null
   source?: FreezeSource
   requestedAt?: string | null
-  /** The contract names `startDate` / `endDate` for both the freeze and the membership; see docs/changes/NEW-429-cms.md. */
+  /** The freeze's first day. */
   startDate: string
-  endDate?: string | null
+  /** The freeze's last frozen day. */
+  freezeEndDate?: string | null
+  membershipStartDate?: string | null
+  membershipEndDate?: string | null
   requestedDays: number
   approvedDays?: number | null
   actualDays?: number | null

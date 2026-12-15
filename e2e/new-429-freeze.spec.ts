@@ -22,7 +22,8 @@ const sub = {
 const pending = {
   id: REQ_ID, subscriptionId: SUB_ID, branchId: BRANCH_ID, memberId: 'u1', memberName: 'Ali Raza', memberCode: 'GE-0042',
   branchName: 'Uptown', planName: 'Monthly', allowanceDays: 14, usedDays: 4, source: 'MEMBER', requestedAt: '2027-01-10T08:00:00.000Z',
-  startDate: '2027-01-15', endDate: '2027-02-08', requestedDays: 7, approvedDays: null, reason: 'Travelling for work', status: 'PENDING',
+  startDate: '2027-01-15', freezeEndDate: '2027-01-21', membershipStartDate: '2027-01-01', membershipEndDate: '2027-02-08',
+  requestedDays: 7, approvedDays: null, reason: 'Travelling for work', status: 'PENDING',
 };
 const historyRow = {
   id: FREEZE_ID, status: 'APPROVED', source: 'MEMBER', startDate: '2027-01-15', endDate: '2027-01-21', requestedDays: 7,
@@ -110,6 +111,13 @@ test.describe('NEW-429 freeze review queue', () => {
     await expect(panel.getByText('Ali Raza')).toBeVisible();
     await expect(panel.getByText('GE-0042')).toBeVisible();
     await expect(panel.getByText('Uptown')).toBeVisible();
+    // freeze start and end, and the membership's own end date, each under its own heading
+    const row = panel.getByRole('row', { name: /Ali Raza/ });
+    const cells = await panel.getByRole('columnheader').allInnerTexts();
+    const cell = (h: string) => row.getByRole('cell').nth(cells.indexOf(h));
+    await expect(cell('Freeze starts')).toHaveText('Jan 15, 2027');
+    await expect(cell('Freeze ends')).toHaveText('Jan 21, 2027');
+    await expect(cell('Membership ends')).toHaveText('Feb 08, 2027');
     await expect(panel.getByText('Monthly')).toBeVisible();
     await expect(panel.getByText('Travelling for work')).toBeVisible();
     await expect(panel.getByText('4 used · 10 left of 14')).toBeVisible();

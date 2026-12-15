@@ -83,13 +83,18 @@ export function FreezeRequestsPanel({ branches, pinnedBranchId }: Props) {
     { key: 'branch', header: 'Branch', cell: (r) => <span className="text-sm">{r.branchName ?? '—'}</span> },
     {
       key: 'start',
-      header: 'Starts',
+      header: 'Freeze starts',
       cell: (r) => <span className="text-sm whitespace-nowrap">{formatDate(r.startDate)}</span>,
     },
     {
-      key: 'endDate',
-      header: 'Ends',
-      cell: (r) => <span className="text-sm whitespace-nowrap">{r.endDate ? formatDate(r.endDate) : '—'}</span>,
+      key: 'freezeEndDate',
+      header: 'Freeze ends',
+      cell: (r) => <span className="text-sm whitespace-nowrap">{r.freezeEndDate ? formatDate(r.freezeEndDate) : '—'}</span>,
+    },
+    {
+      key: 'membershipEndDate',
+      header: 'Membership ends',
+      cell: (r) => <span className="text-sm whitespace-nowrap text-muted-foreground">{r.membershipEndDate ? formatDate(r.membershipEndDate) : '—'}</span>,
     },
     {
       key: 'days',

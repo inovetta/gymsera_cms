@@ -10,7 +10,7 @@ Contract: `gymsera_be` `docs/changes/NEW-429.md` (branch `feat/new-429-traveller
 | End freeze early: `POST /subscriptions/staff/:id/freezes/:freezeId/end-early`, only from the detail history, and only on a freeze with `isActive: true` (queue rows do not carry it). 409 `freeze_not_active` shown. | panel, detail |
 | Freeze history in the detail from `freezes[]`, and allowance used/left from `freeze{}` (also shown in the direct freeze dialog). | `lib/subscriptions/freeze.ts` |
 
-Open point for Agent A: queue rows are said to add the subscription's `startDate`/`endDate`, but a request already has its own `startDate` (the freeze start). The CMS reads `startDate` as the freeze start and `endDate` as the "Ends" column.
+Queue row dates (contract 6de5680): `startDate` = freeze start, `freezeEndDate` = last frozen day, `membershipEndDate` = the membership's end. The table shows "Freeze starts", "Freeze ends" and "Membership ends". `membershipStartDate` is typed but not shown.
 
 Tests: `tests/lib/new-429-freeze.test.ts`, `tests/api/new-429-freeze-api.test.ts`, `e2e/new-429-freeze.spec.ts` (14 cases, includes a 720px-high window).
 
