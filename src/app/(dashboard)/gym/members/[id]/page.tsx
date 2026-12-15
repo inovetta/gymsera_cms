@@ -43,6 +43,8 @@ import { VerifyPaymentDialog, hasMembershipBreakdown } from '@/components/featur
 import { readCharge } from '@/lib/payments/charge'
 import { EditGymGenderDialog } from '@/components/features/members/gym-gender'
 import { organizationsApi } from '@/lib/api/organizations'
+import { AddContactDialog, ClaimState, NoContactBadge } from '@/components/features/members/no-contact'
+import { NO_CONTACT_PROFILE_NOTE } from '@/lib/members/no-contact'
 import { httpStatus } from '@/lib/api/request-errors'
 import {
   GENDER_FIELD_LABEL,
@@ -191,6 +193,7 @@ export default function MemberDetailPage() {
   })
 
   const user = userData?.data?.user
+  const [addContactOpen, setAddContactOpen] = useState(false)
   // NEW-426: the gym's record at each branch where the member has a live membership, read from that
   // branch's member list row, which carries the value and this person's flags for that branch.
   const genderBranches = liveBranches((subscriptionsData?.data?.subscriptions ?? []) as MemberSubscription[])
@@ -402,9 +405,15 @@ export default function MemberDetailPage() {
                   <h2 className="text-2xl font-bold">{user.fullName}</h2>
                   <StatusBadge status={user.status} />
                   {user.isVerified && <Badge variant="success" className="text-xs">Verified</Badge>}
+                  {user.noContact === true && <NoContactBadge />}
                 </div>
                 <div className="grid gap-2 text-sm text-muted-foreground sm:grid-cols-3">
-                  {user.email && (
+                  {user.noContact === true ? (
+                    <div className="flex items-center gap-2" data-testid="member-no-contact">
+                      <Mail className="h-4 w-4" />
+                      <NoContactBadge />
+                    </div>
+                  ) : user.email && (
                     <div className="flex items-center gap-2">
                       <Mail className="h-4 w-4" />
                       <span>{user.email}</span>
@@ -421,8 +430,20 @@ export default function MemberDetailPage() {
                     <span>Joined {formatDate(user.memberSince)}</span>
                   </div>
                 </div>
+                {user.noContact === true && (
+                  <div className="mt-2 space-y-1">
+                    <p className="text-xs text-muted-foreground">{NO_CONTACT_PROFILE_NOTE}</p>
+                    <ClaimState person={user} />
+                  </div>
+                )}
               </div>
               <div className="flex gap-2 shrink-0">
+                {user.noContact === true && (
+                  <Button variant="outline" onClick={() => setAddContactOpen(true)}>
+                    <Mail className="h-4 w-4 mr-2" />
+                    Add contact and give access
+                  </Button>
+                )}
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <Button variant="outline">
@@ -630,6 +651,7 @@ export default function MemberDetailPage() {
           </DialogContent>
         </Dialog>
       </div>
+      <AddContactDialog userId={userId} memberName={user.fullName} open={addContactOpen} onClose={() => setAddContactOpen(false)} />
       <EditGymGenderDialog
         target={genderEdit ? { userId, branchId: genderEdit.branchId, branchName: genderEdit.branchName, memberName: user.fullName, current: genderEdit.gymGender, scope: genderEdit.scope } : null}
         onClose={() => setGenderEdit(null)}

@@ -26,6 +26,7 @@ import { useDebounce } from '@/hooks/use-debounce'
 import { useToast } from '@/hooks/use-toast'
 import { useGymAccess } from '@/hooks/use-gym-access'
 import { holdsAtBranch } from '@/lib/access/menu'
+import { NO_CONTACT_TICK_HELP, NO_CONTACT_TICK_LABEL, duplicatesFrom, noContactBody, scopeErrorMessage, type DuplicateHit } from '@/lib/members/no-contact'
 import { enrollToast } from '@/lib/members/enroll-toast'
 import { addsWithoutVerify, enrollCollectionFields } from '@/lib/members/enroll-collection'
 import { RequestCollectedDialog } from '@/components/features/payments/request-collected-dialog'
@@ -44,14 +45,17 @@ import {
   type GenderFilter,
   type GymGenderChoice,
 } from '@/lib/members/gym-gender'
+import { MemberEmailLine } from '@/components/features/members/no-contact'
 
 const enrollSchema = z.object({
-  email: z.string().email('Valid email required'),
+  // NEW-424: the email is checked on submit (not needed for a member with no mobile / no email).
+  email: z.string().optional(),
   fullName: z.string().optional(),
   phone: z.string().optional(),
   planId: z.string().min(1, 'Please select a plan'),
   branchId: z.string().min(1, 'Please select a branch'),
   startDate: z.string().optional(),
+  dateOfBirth: z.string().optional(),
 })
 
 type EnrollForm = z.infer<typeof enrollSchema>
@@ -72,6 +76,9 @@ export default function MembersPage() {
   const [lookupEmail, setLookupEmail] = useState('')
   const [foundUser, setFoundUser] = useState<User | null | undefined>(undefined)
   const [lookingUp, setLookingUp] = useState(false)
+  // NEW-424: a member with no mobile / no email, and the duplicate warning shown before saving.
+  const [noContact, setNoContact] = useState(false)
+  const [dupes, setDupes] = useState<DuplicateHit[] | null>(null)
 
   const debouncedSearch = useDebounce(search, 400)
   const { organization } = useGymAccess()
@@ -135,13 +142,14 @@ export default function MembersPage() {
 
   const form = useForm<EnrollForm>({
     resolver: zodResolver(enrollSchema),
-    defaultValues: { email: '', fullName: '', phone: '', planId: '', branchId: '', startDate: '' },
+    defaultValues: { email: '', fullName: '', phone: '', planId: '', branchId: '', startDate: '', dateOfBirth: '' },
   })
 
   const enrollMutation = useMutation({
     mutationFn: (values: EnrollForm) => organizationsApi.enrollMember({
-      email: values.email,
+      ...noContactBody(noContact, values.email ?? ''),
       fullName: values.fullName || undefined,
+      ...(noContact && values.dateOfBirth ? { dateOfBirth: values.dateOfBirth } : {}),
       phone: values.phone || undefined,
       planId: values.planId,
       branchId: values.branchId,
@@ -156,7 +164,7 @@ export default function MembersPage() {
       toast(enrollToast(res.data))
       const sent = res.data as { status?: string; approvalRequestId?: string }
       if (sent.status === 'PENDING' && sent.approvalRequestId && holdsAtBranch(organization, values.branchId, 'payments.record')) {
-        setCollectFor({ requestId: sent.approvalRequestId, name: values.fullName || values.email })
+        setCollectFor({ requestId: sent.approvalRequestId, name: values.fullName || values.email || 'New member' })
       }
       setEnrollOpen(false)
       resetEnrollDialog()
@@ -165,7 +173,7 @@ export default function MembersPage() {
       const sentGender = !!genderForCreate(enrollGender, mayManageGenderAt(values.branchId)).gymGender
       toast({
         title: 'Enrollment failed',
-        description: (sentGender ? genderErrorMessage(err) : null) ?? err?.response?.data?.message ?? 'An error occurred',
+        description: scopeErrorMessage(err) ?? (sentGender ? genderErrorMessage(err) : null) ?? err?.response?.data?.message ?? 'An error occurred',
         variant: 'destructive',
       })
     },
@@ -180,6 +188,34 @@ export default function MembersPage() {
     setEnrollGender('')
     setLookupEmail('')
     setFoundUser(undefined)
+    setNoContact(false)
+    setDupes(null)
+  }
+
+  const tickNoContact = (on: boolean) => {
+    setNoContact(on)
+    setDupes(null)
+    form.setValue('email', '')
+    setLookupEmail('')
+    // No account can exist without an email: the form opens as a new member.
+    setFoundUser(on ? null : undefined)
+  }
+
+  // NEW-424: warns, never blocks. A server without the route answers 404 and nothing is shown.
+  const submitEnroll = async (values: EnrollForm, confirmed = false) => {
+    if (noContact) {
+      if (!values.fullName?.trim()) { form.setError('fullName', { message: 'Name is required' }); return }
+    } else if (!z.string().email().safeParse(values.email).success) {
+      form.setError('email', { message: 'Valid email required' }); return
+    }
+    if (noContact && !confirmed) {
+      try {
+        const hits = duplicatesFrom(await organizationsApi.checkDuplicateMember(values.branchId, { fullName: values.fullName!.trim(), dateOfBirth: values.dateOfBirth || undefined }))
+        if (hits.length) { setDupes(hits); return }
+      } catch { /* a failed check never blocks adding the member */ }
+    }
+    setDupes(null)
+    enrollMutation.mutate(values)
   }
 
   const handleLookup = async () => {
@@ -238,7 +274,7 @@ export default function MembersPage() {
           </Avatar>
           <div>
             <p className="font-medium text-sm">{row.fullName}</p>
-            <p className="text-xs text-muted-foreground">{row.email}</p>
+            <MemberEmailLine person={row} />
           </div>
         </div>
       ),
@@ -394,13 +430,21 @@ export default function MembersPage() {
 
       {/* Enroll Member Dialog */}
       <Dialog open={enrollOpen} onOpenChange={(open) => { setEnrollOpen(open); if (!open) resetEnrollDialog() }}>
-        <DialogContent className="max-w-lg">
+        <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Enroll Member</DialogTitle>
           </DialogHeader>
 
+          <label className="flex items-start gap-2 rounded-md border px-3 py-2 text-sm">
+            <input type="checkbox" checked={noContact} onChange={(e) => tickNoContact(e.target.checked)} data-testid="no-contact-tick" className="mt-1" />
+            <span>
+              <span className="font-medium">{NO_CONTACT_TICK_LABEL}</span>
+              <span className="block text-xs text-muted-foreground">{NO_CONTACT_TICK_HELP}</span>
+            </span>
+          </label>
+
           {/* Email lookup */}
-          <div className="space-y-2">
+          {!noContact && <div className="space-y-2">
             <label className="text-sm font-medium">Member Email *</label>
             <div className="flex gap-2">
               <Input
@@ -430,24 +474,25 @@ export default function MembersPage() {
                 <StatusBadge status={foundUser.status} />
               </div>
             )}
-          </div>
+          </div>}
 
           {/* Rest of the form — only show after lookup */}
           {foundUser !== undefined && (
             <Form {...form}>
-              <form onSubmit={form.handleSubmit((v) => enrollMutation.mutate(v))} className="space-y-4">
+              <form onSubmit={form.handleSubmit((v) => submitEnroll(v))} className="space-y-4">
                 {/* Hidden email field */}
                 <input type="hidden" {...form.register('email')} />
 
                 {/* Show name/phone only if new user */}
                 {foundUser === null && (
+                  <>
                   <div className="grid grid-cols-2 gap-3">
                     <FormField
                       control={form.control}
                       name="fullName"
                       render={({ field }) => (
                         <FormItem>
-                          <FormLabel>Full Name</FormLabel>
+                          <FormLabel>Full Name{noContact ? ' *' : ''}</FormLabel>
                           <FormControl>
                             <Input placeholder="John Doe" {...field} />
                           </FormControl>
@@ -468,6 +513,35 @@ export default function MembersPage() {
                         </FormItem>
                       )}
                     />
+                  </div>
+                  {noContact && (
+                    <FormField
+                      control={form.control}
+                      name="dateOfBirth"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Date of birth (helps spot duplicates)</FormLabel>
+                          <FormControl>
+                            <Input type="date" {...field} />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                  )}
+                  </>
+                )}
+
+                {dupes && (
+                  <div role="alert" data-testid="duplicate-warning" className="rounded-md border border-warning/50 bg-warning/10 p-3 text-sm space-y-2">
+                    <p className="font-medium">A member with this name{form.getValues('dateOfBirth') ? ' and date of birth' : ''} may already be at this branch.</p>
+                    <ul className="list-disc pl-5 text-xs text-muted-foreground">
+                      {dupes.slice(0, 3).map((d, i) => <li key={d.id ?? i}>{d.fullName ?? 'Member'}{d.memberCode ? ` · ${d.memberCode}` : ''}</li>)}
+                    </ul>
+                    <div className="flex gap-2">
+                      <Button type="button" size="sm" variant="outline" onClick={() => setDupes(null)}>Go back</Button>
+                      <Button type="button" size="sm" onClick={() => submitEnroll(form.getValues(), true)} disabled={enrollMutation.isPending}>Add anyway</Button>
+                    </div>
                   </div>
                 )}
 

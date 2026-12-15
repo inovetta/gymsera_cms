@@ -22,6 +22,7 @@ import { describeRequestError } from '@/lib/api/request-errors'
 import { holdsAtBranch, holdsPermission } from '@/lib/access/menu'
 import { useAuth } from '@/hooks/use-auth'
 import { useGymAccess } from '@/hooks/use-gym-access'
+import { MemberEmailLine } from '@/components/features/members/no-contact'
 
 export default function InvoicesPage() {
   const { isGymHost } = useAuth()
@@ -65,7 +66,7 @@ export default function InvoicesPage() {
       cell: (row) => (
         <div>
           <p className="font-medium text-sm">{row.user?.fullName ?? '—'}</p>
-          <p className="text-xs text-muted-foreground">{row.user?.email}</p>
+          <MemberEmailLine person={row.user} />
         </div>
       ),
     },
@@ -190,7 +191,7 @@ export default function InvoicesPage() {
                 <div>
                   <p className="text-sm text-muted-foreground">Member</p>
                   <p className="font-medium">{selectedInvoice.user?.fullName ?? '—'}</p>
-                  <p className="text-sm text-muted-foreground">{selectedInvoice.user?.email}</p>
+                  <MemberEmailLine person={selectedInvoice.user} className="text-sm text-muted-foreground" />
                 </div>
                 <StatusBadge status={selectedInvoice.status} />
               </div>

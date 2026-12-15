@@ -30,6 +30,7 @@ import { organizationsApi } from '@/lib/api/organizations'
 import { AttendanceLog } from '@/types'
 import { formatDate, getInitials } from '@/lib/utils'
 import { useToast } from '@/hooks/use-toast'
+import { MemberEmailLine } from '@/components/features/members/no-contact'
 
 const checkInSchema = z.object({
   email: z.string().min(1, 'Member email is required').email('Valid email required'),
@@ -143,7 +144,7 @@ export default function AttendancePage() {
           </Avatar>
           <div>
             <p className="font-medium text-sm">{row.user?.fullName ?? '—'}</p>
-            <p className="text-xs text-muted-foreground">{row.user?.email}</p>
+            <MemberEmailLine person={row.user} />
           </div>
         </div>
       ),

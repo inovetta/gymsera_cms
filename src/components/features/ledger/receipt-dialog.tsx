@@ -39,6 +39,8 @@ export function ReceiptDialog({ paymentId, gymName, branchName, onClose }: Props
     ? [
         ['Receipt no.', payment.id.slice(0, 8).toUpperCase()],
         ['Member', payment.user?.fullName],
+        // NEW-424: a member with no email is found on the receipt by their member code.
+        ...(payment.user?.noContact === true ? ([['Member code', payment.user?.memberCode]] as [string, string | null | undefined][]) : []),
         ['Amount', formatMoney(payment.amount, payment.currency || 'PKR')],
         ['Method', payment.method?.replace(/_/g, ' ')],
         ['Status', paymentState(payment).label],
