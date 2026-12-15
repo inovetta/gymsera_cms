@@ -59,7 +59,7 @@ import {
 import { MemberEmailLine } from '@/components/features/members/no-contact'
 import { FreezeRequestsPanel, EndEarlyDialog, FREEZE_QUEUE_KEY } from '@/components/features/subscriptions/freeze-requests-panel'
 import { StaffFreezeDialog } from '@/components/features/subscriptions/staff-freeze-dialog'
-import { FREEZE_STATUS_LABEL, freezeErrorMessage, readFreezeAllowance, readFreezeHistory, type FreezeRequest } from '@/lib/subscriptions/freeze'
+import { FREEZE_STATUS_LABEL, endableFreezes, freezeErrorMessage, readFreezeAllowance, readFreezeHistory, rowMayReviewFreezes } from '@/lib/subscriptions/freeze'
 
 const recordPaymentSchema = z.object({
   method: z.enum(['CASH', 'BANK_TRANSFER', 'CARD', 'WALLET']),
@@ -78,7 +78,7 @@ export default function SubscriptionsPage() {
   const freezeView = view === 'freeze_requests'
   const requestsView = view === 'new_member_requests'
   // NEW-429: ending a freeze early from the detail.
-  const [endingFreeze, setEndingFreeze] = useState<FreezeRequest | null>(null)
+  const [endingFreeze, setEndingFreeze] = useState<{ id: string; subscriptionId: string } | null>(null)
   // The payment the collection dialog was opened for. Held while it is open, so a refusal stays on
   // screen even after the reloaded detail no longer offers a collection.
   const [collectPayment, setCollectPayment] = useState<Payment | null>(null)
@@ -108,20 +108,8 @@ export default function SubscriptionsPage() {
   // NEW-426: the gender the reviewer chose, for the request it was chosen on.
   const [genderChoice, setGenderChoice] = useState<{ id: string; value: GymGenderChoice } | null>(null)
 
-  // NEW-429: the list of subscriptions says nothing about who may review freezes, so the tab is shown
-  // once the review queue answers this person (a 403 or an older server's 404 means no tab).
-  const freezeProbe = useQuery({
-    queryKey: [FREEZE_QUEUE_KEY, 'probe', scopedSubscriptionBranchId ?? 'all'],
-    queryFn: () => subscriptionsApi.getFreezeRequests({ status: 'PENDING', ...(scopedSubscriptionBranchId ? { branchId: scopedSubscriptionBranchId } : {}) }),
-    retry: false,
-    staleTime: 30_000,
-  })
-  const showFreezeTab = freezeProbe.isSuccess
-  const pendingFreezes = freezeProbe.data?.data?.requests?.length ?? 0
-
   const { data, isLoading, error: listError, refetch } = useQuery({
-    enabled: !freezeView,
-    queryKey: ['staff-subscriptions', view, statusFilter, page, scopedSubscriptionBranchId ?? 'all'],
+    queryKey: ['staff-subscriptions', requestsView ? 'new_member_requests' : 'regular', statusFilter, page, scopedSubscriptionBranchId ?? 'all'],
     queryFn: () => subscriptionsApi.getStaffSubscriptions({
       view: requestsView ? 'new_member_requests' : 'regular',
       // The requests tab always shows every status.
@@ -235,12 +223,12 @@ export default function SubscriptionsPage() {
     : !!detail && ['PENDING', 'ACTIVE', 'FROZEN'].includes(detail.subscription.status)
   // NEW-429: freezing, reviewing and ending a freeze share one permission, which the server reports as
   // `freezeReview`. An older server sends none, and the button stays as it was.
+  const freezeHistory = readFreezeHistory(detail)
   const mayFreeze = allowed?.freezeReview ? isAllowed(allowed, 'freezeReview') : true
   const mayEndFreeze = isAllowed(allowed, 'freezeReview')
+  const endableIds = new Set(endableFreezes(freezeHistory).map((f) => f.id))
   const freezeTimeZone = useBranchTimezone(detail?.subscription.branchId, freezeOpen)
-  const freezeHistory = readFreezeHistory(detail)
-  const freezeAllowance = readFreezeAllowance(detail) ??
-    (typeof detail?.subscription.plan?.freezeLimitDays === 'number' ? { allowanceDays: detail.subscription.plan.freezeLimitDays } : null)
+  const freezeAllowance = readFreezeAllowance(detail)
   const mayWaiveOnVerify = allowed ? isAllowed(allowed, 'waiveJoiningFee') : holds(WAIVE_JOINING_FEE_PERMISSION)
   // With allowedActions the start date is chosen in the collect and activate dialogs, not here.
   const maySetStart = !allowed && !!detail && mayVerify && startsOnApproval(detail.subscription) &&
@@ -270,6 +258,18 @@ export default function SubscriptionsPage() {
   }
 
   const allSubscriptions = data?.data?.subscriptions ?? []
+  // NEW-429: each row of the list carries `allowedActions.freezeReview` for its branch. Once a row has
+  // allowed it, the tab stays for this visit, so it does not vanish on another page or filter.
+  const [freezeTabSeen, setFreezeTabSeen] = useState(false)
+  if (!freezeTabSeen && allSubscriptions.some(rowMayReviewFreezes)) setFreezeTabSeen(true)
+  const showFreezeTab = freezeTabSeen
+  const freezeCount = useQuery({
+    queryKey: [FREEZE_QUEUE_KEY, 'count', scopedSubscriptionBranchId ?? 'all'],
+    queryFn: () => subscriptionsApi.getFreezeRequests({ status: 'PENDING', ...(scopedSubscriptionBranchId ? { branchId: scopedSubscriptionBranchId } : {}) }),
+    enabled: showFreezeTab,
+    retry: false,
+  })
+  const pendingFreezes = freezeCount.data?.data?.requests?.length ?? 0
   const pagination = data?.pagination
   const totalPages = pagination?.totalPages ?? 1
   const pendingRequests = data?.meta?.pendingNewMemberRequests ?? 0
@@ -495,13 +495,13 @@ export default function SubscriptionsPage() {
                   {freezeHistory.map((f) => (
                     <div key={f.id} className="flex items-center justify-between gap-3 text-sm border rounded-md px-3 py-2">
                       <div className="min-w-0">
-                        <p className="font-medium">{formatDate(f.startDate)} · {f.actualDays ?? f.approvedDays ?? f.requestedDays} day{(f.actualDays ?? f.approvedDays ?? f.requestedDays) === 1 ? '' : 's'}</p>
+                        <p className="font-medium">{formatDate(f.startDate)} → {formatDate(f.endDate)} · {f.actualDays ?? f.approvedDays ?? f.requestedDays} day{(f.actualDays ?? f.approvedDays ?? f.requestedDays) === 1 ? '' : 's'}</p>
                         {f.reason && <p className="text-xs text-muted-foreground truncate">{f.reason}</p>}
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
                         <Badge variant="outline" className="text-xs">{FREEZE_STATUS_LABEL[f.status] ?? f.status}</Badge>
-                        {f.status === 'APPROVED' && mayEndFreeze && (
-                          <Button size="sm" variant="outline" onClick={() => setEndingFreeze({ ...f, subscriptionId: detail.subscription.id })}>End early</Button>
+                        {endableIds.has(f.id) && mayEndFreeze && (
+                          <Button size="sm" variant="outline" onClick={() => setEndingFreeze({ id: f.id, subscriptionId: detail.subscription.id })}>End early</Button>
                         )}
                       </div>
                     </div>

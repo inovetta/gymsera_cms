@@ -8,21 +8,24 @@ import { httpStatus, serverCode, serverMessage } from '@/lib/api/request-errors'
 export type FreezeStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'WITHDRAWN' | 'ENDED_EARLY' | 'COMPLETED' | 'CANCELLED'
 export type FreezeSource = 'MEMBER' | 'STAFF' | 'LEGACY'
 
+/** A row of `GET /subscriptions/staff/freeze-requests` (contract NEW-429, commit 80b51e3). */
 export interface FreezeRequest {
   id: string
   subscriptionId: string
   branchId: string
   memberId?: string
-  /** Agent A adds the member's name and code to queue rows; both shapes are read until the contract says which. */
-  memberName?: string | null
-  memberCode?: string | null
-  member?: { fullName?: string | null; memberCode?: string | null; code?: string | null } | null
+  memberName: string
+  /** Null when the member has no device PIN. */
+  memberCode: string | null
+  branchName: string | null
   planName?: string | null
   allowanceDays?: number | null
   usedDays?: number | null
   source?: FreezeSource
   requestedAt?: string | null
+  /** The contract names `startDate` / `endDate` for both the freeze and the membership; see docs/changes/NEW-429-cms.md. */
   startDate: string
+  endDate?: string | null
   requestedDays: number
   approvedDays?: number | null
   actualDays?: number | null
@@ -30,6 +33,21 @@ export interface FreezeRequest {
   status: FreezeStatus
   reviewedAt?: string | null
   reviewNote?: string | null
+}
+
+/** A row of `freezes[]` on `GET /subscriptions/staff/:id`. `isActive`: approved and today is inside its range. */
+export interface FreezeHistoryItem {
+  id: string
+  status: FreezeStatus
+  source: FreezeSource
+  startDate: string
+  endDate: string
+  requestedDays: number
+  approvedDays: number | null
+  actualDays: number | null
+  reason: string | null
+  reviewNote: string | null
+  isActive: boolean
 }
 
 export const FREEZE_STATUS_LABEL: Record<FreezeStatus, string> = {
@@ -41,9 +59,6 @@ export const FREEZE_STATUS_LABEL: Record<FreezeStatus, string> = {
   COMPLETED: 'Completed',
   CANCELLED: 'Cancelled',
 }
-
-export const freezeMemberName = (r: FreezeRequest): string => r.memberName ?? r.member?.fullName ?? 'Member'
-export const freezeMemberCode = (r: FreezeRequest): string | null => r.memberCode ?? r.member?.memberCode ?? r.member?.code ?? null
 
 /** Days still free to approve: the plan's allowance minus what is already used. Null when the server did not say. */
 export function remainingAllowance(r: Pick<FreezeRequest, 'allowanceDays' | 'usedDays'>): number | null {
@@ -100,17 +115,22 @@ export function freezeEndDate(startDate: string, days: number): string | null {
   return d.toISOString().slice(0, 10)
 }
 
-/** The freeze history a staff detail carries, if it carries one (the contract lists none yet). */
-export function readFreezeHistory(detail: unknown): FreezeRequest[] {
-  const d = detail as { freezes?: unknown; freezeHistory?: unknown; subscription?: { freezes?: unknown } } | null | undefined
-  const list = d?.freezes ?? d?.freezeHistory ?? d?.subscription?.freezes
-  return Array.isArray(list) ? (list as FreezeRequest[]) : []
+/** `freezes[]` of the staff detail; empty on a server that does not send it. */
+export function readFreezeHistory(detail: unknown): FreezeHistoryItem[] {
+  const list = (detail as { freezes?: unknown } | null | undefined)?.freezes
+  return Array.isArray(list) ? (list as FreezeHistoryItem[]) : []
 }
 
-/** The staff detail's allowance block (same shape as the member's `freeze`), if the server sends it. */
-export interface FreezeAllowance { allowed?: boolean; allowanceDays?: number; usedDays?: number; remainingDays?: number }
+/** `freeze` of the staff detail: the plan's allowance and what is used and left. */
+export interface FreezeAllowance { allowanceDays: number; usedDays: number; remainingDays: number }
 export function readFreezeAllowance(detail: unknown): FreezeAllowance | null {
-  const d = detail as { freeze?: FreezeAllowance; subscription?: { freeze?: FreezeAllowance } } | null | undefined
-  const f = d?.freeze ?? d?.subscription?.freeze
-  return f && typeof f === 'object' ? f : null
+  const f = (detail as { freeze?: Partial<FreezeAllowance> } | null | undefined)?.freeze
+  return f && typeof f === 'object' && typeof f.allowanceDays === 'number' ? (f as FreezeAllowance) : null
 }
+
+/** The freezes that can be ended early: only the server's `isActive` says so. */
+export const endableFreezes = (history: FreezeHistoryItem[]) => history.filter((f) => f.isActive === true)
+
+/** Reads `allowedActions.freezeReview.allowed` off one row of `GET /subscriptions/staff`. */
+export const rowMayReviewFreezes = (row: unknown): boolean =>
+  (row as { allowedActions?: { freezeReview?: { allowed?: boolean } } } | null | undefined)?.allowedActions?.freezeReview?.allowed === true

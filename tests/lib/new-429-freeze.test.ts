@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
-  approvedDaysInput, freezeEndDate, freezeErrorMessage, freezeMemberCode, freezeMemberName, isFreezeGone,
-  readFreezeAllowance, readFreezeHistory, remainingAllowance, FREEZE_GONE_COPY, REJECT_REASON_REQUIRED,
+  approvedDaysInput, endableFreezes, freezeEndDate, freezeErrorMessage, isFreezeGone,
+  readFreezeAllowance, readFreezeHistory, remainingAllowance, rowMayReviewFreezes, FREEZE_GONE_COPY, REJECT_REASON_REQUIRED,
 } from '@/lib/subscriptions/freeze'
 import { isAllowed } from '@/lib/subscriptions/allowed-actions'
 
@@ -47,21 +47,26 @@ describe('NEW-429 freeze helpers', () => {
     expect(freezeErrorMessage(apiError(500, {}))).toMatch(/Try again/)
   })
 
-  it('reads the member name and code in either shape, with a safe fallback', () => {
-    expect(freezeMemberName({ memberName: 'Ali Raza' } as any)).toBe('Ali Raza')
-    expect(freezeMemberName({ member: { fullName: 'Sara' } } as any)).toBe('Sara')
-    expect(freezeMemberName({} as any)).toBe('Member')
-    expect(freezeMemberCode({ memberCode: 'GE-1' } as any)).toBe('GE-1')
-    expect(freezeMemberCode({ member: { code: 'GE-2' } } as any)).toBe('GE-2')
-    expect(freezeMemberCode({} as any)).toBeNull()
+  it('reads freezes[] and freeze{} exactly as the contract sends them, and nothing else', () => {
+    expect(readFreezeHistory({})).toEqual([])
+    expect(readFreezeHistory({ freezes: [{ id: 'f1', isActive: true }] })).toHaveLength(1)
+    expect(readFreezeHistory({ freezes: 'x' })).toEqual([])
+    expect(readFreezeHistory({ freezeHistory: [{ id: 'f1' }], subscription: { freezes: [{ id: 'f2' }] } })).toEqual([])
+    expect(readFreezeAllowance({})).toBeNull()
+    expect(readFreezeAllowance({ freeze: { allowanceDays: 14, usedDays: 2, remainingDays: 12 } })).toEqual({ allowanceDays: 14, usedDays: 2, remainingDays: 12 })
   })
 
-  it('reads freeze history and allowance only when the detail has them', () => {
-    expect(readFreezeHistory({})).toEqual([])
-    expect(readFreezeHistory({ freezes: [{ id: 'f1' }] })).toHaveLength(1)
-    expect(readFreezeHistory({ freezes: 'x' })).toEqual([])
-    expect(readFreezeAllowance({})).toBeNull()
-    expect(readFreezeAllowance({ freeze: { allowanceDays: 14, usedDays: 2 } })?.allowanceDays).toBe(14)
+  it('only a freeze with isActive true can be ended early', () => {
+    const rows: any[] = [{ id: 'a', status: 'APPROVED', isActive: true }, { id: 'b', status: 'APPROVED', isActive: false }, { id: 'c', status: 'COMPLETED' }]
+    expect(endableFreezes(rows).map((f) => f.id)).toEqual(['a'])
+  })
+
+  it('a list row allows the freeze tab only when its allowedActions.freezeReview.allowed is true', () => {
+    expect(rowMayReviewFreezes({ allowedActions: { freezeReview: { allowed: true } } })).toBe(true)
+    expect(rowMayReviewFreezes({ allowedActions: { freezeReview: { allowed: false, reason: 'permission_denied' } } })).toBe(false)
+    expect(rowMayReviewFreezes({ allowedActions: {} })).toBe(false)
+    expect(rowMayReviewFreezes({})).toBe(false)
+    expect(rowMayReviewFreezes(null)).toBe(false)
   })
 
   it('freezeReview follows the server; absent means not allowed', () => {

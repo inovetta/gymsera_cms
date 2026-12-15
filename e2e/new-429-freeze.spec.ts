@@ -21,10 +21,14 @@ const sub = {
 };
 const pending = {
   id: REQ_ID, subscriptionId: SUB_ID, branchId: BRANCH_ID, memberId: 'u1', memberName: 'Ali Raza', memberCode: 'GE-0042',
-  planName: 'Monthly', allowanceDays: 14, usedDays: 4, source: 'MEMBER', requestedAt: '2027-01-10T08:00:00.000Z',
-  startDate: '2027-01-15', requestedDays: 7, approvedDays: null, reason: 'Travelling for work', status: 'PENDING',
+  branchName: 'Uptown', planName: 'Monthly', allowanceDays: 14, usedDays: 4, source: 'MEMBER', requestedAt: '2027-01-10T08:00:00.000Z',
+  startDate: '2027-01-15', endDate: '2027-02-08', requestedDays: 7, approvedDays: null, reason: 'Travelling for work', status: 'PENDING',
 };
-const approved = { ...pending, id: FREEZE_ID, status: 'APPROVED', approvedDays: 7, reason: 'Surgery' };
+const historyRow = {
+  id: FREEZE_ID, status: 'APPROVED', source: 'MEMBER', startDate: '2027-01-15', endDate: '2027-01-21', requestedDays: 7,
+  approvedDays: 7, actualDays: null, reason: 'Surgery', reviewNote: null, isActive: true,
+};
+const FREEZE_BLOCK = { allowanceDays: 14, usedDays: 4, remainingDays: 10 };
 
 type Opts = {
   role: 'owner' | 'frontDesk' | 'oldServer';
@@ -32,6 +36,8 @@ type Opts = {
   decide?: (body: any) => { status: number; body: any } | null;
   directFreeze?: { status: number; body: any };
   history?: any[];
+  /** the staff list's per-row allowedActions; default follows the role */
+  listActions?: any;
   endEarly?: { status: number; body: any };
 };
 type Calls = { decisions: any[]; freezes: any[]; ends: any[]; queueUrls: string[] };
@@ -72,13 +78,14 @@ async function serve(page: Page, o: Opts): Promise<Calls> {
       return json(route, { subscription: sub });
     }
     if (path === '/subscriptions/staff' && method === 'GET') {
-      return json(route, { subscriptions: [sub] }, 200, { pagination: { total: 1, page: 1, totalPages: 1 } });
+      const listActions = o.listActions ?? (o.role === 'oldServer' ? undefined : { cancel: yes, freezeReview: owner ? yes : no });
+      return json(route, { subscriptions: [{ ...sub, ...(listActions ? { allowedActions: listActions } : {}) }] }, 200, { pagination: { total: 1, page: 1, totalPages: 1 } });
     }
     if (path === `/subscriptions/staff/${SUB_ID}` && method === 'GET') {
       return json(route, {
         subscription: sub, payments: [], invoice: null,
         ...(o.role === 'oldServer' ? {} : { allowedActions: { cancel: yes, freezeReview: owner ? yes : no } }),
-        ...(o.history ? { freezes: o.history } : {}),
+        ...(o.role === 'oldServer' ? {} : { freezes: o.history ?? [], freeze: FREEZE_BLOCK }),
       });
     }
     if (path === '/ledger/today') return json(route, { businessDate: '2027-01-10', ledgerDay: { status: 'OPEN' } });
@@ -102,16 +109,26 @@ test.describe('NEW-429 freeze review queue', () => {
     const panel = await openQueue(page);
     await expect(panel.getByText('Ali Raza')).toBeVisible();
     await expect(panel.getByText('GE-0042')).toBeVisible();
+    await expect(panel.getByText('Uptown')).toBeVisible();
     await expect(panel.getByText('Monthly')).toBeVisible();
     await expect(panel.getByText('Travelling for work')).toBeVisible();
     await expect(panel.getByText('4 used · 10 left of 14')).toBeVisible();
     expect(calls.queueUrls.some((u) => u.includes('status=PENDING'))).toBe(true);
   });
 
-  test('front desk and an older server: no tab', async ({ page }) => {
-    await serve(page, { role: 'frontDesk' });
+  test('front desk (list says not allowed) and an older server (list says nothing): no tab, and no queue call', async ({ page }) => {
+    const calls = await serve(page, { role: 'frontDesk' });
     await page.goto('/gym/subscriptions');
     await expect(page.getByRole('tab', { name: 'Subscriptions' })).toBeVisible();
+    await expect(page.getByTestId('freeze-requests-tab')).toHaveCount(0);
+    await page.waitForTimeout(300);
+    expect(calls.queueUrls).toHaveLength(0);
+  });
+
+  test('older server: no tab either', async ({ page }) => {
+    await serve(page, { role: 'oldServer' });
+    await page.goto('/gym/subscriptions');
+    await expect(page.getByText('Ali Raza').first()).toBeVisible();
     await expect(page.getByTestId('freeze-requests-tab')).toHaveCount(0);
   });
 
@@ -180,19 +197,14 @@ test.describe('NEW-429 freeze review queue', () => {
     await expect.poll(() => calls.queueUrls.length).toBeGreaterThan(before);
   });
 
-  test('an approved freeze can be ended early from the queue', async ({ page }) => {
-    const calls = await serve(page, { role: 'owner', queue: [approved] });
+  test('the queue offers no End early (only the detail knows which freeze is active)', async ({ page }) => {
+    await serve(page, { role: 'owner', queue: [{ ...pending, status: 'APPROVED' }] });
     await page.goto('/gym/subscriptions');
     await page.getByTestId('freeze-requests-tab').click();
-    // the default filter is Pending; the approved one is under Approved
     await page.getByRole('combobox', { name: 'Status' }).click();
     await page.getByRole('option', { name: 'Approved' }).click();
-    const panel = page.getByTestId('freeze-requests-panel');
-    await panel.getByRole('button', { name: 'End freeze early' }).click();
-    const dialog = page.getByRole('dialog', { name: 'End freeze early' });
-    await dialog.getByRole('button', { name: 'End freeze', exact: true }).click();
-    await expect(dialog).toBeHidden();
-    expect(calls.ends).toEqual([{}]);
+    await expect(page.getByTestId('freeze-requests-panel').getByText('Ali Raza')).toBeVisible();
+    await expect(page.getByRole('button', { name: /End/ })).toHaveCount(0);
   });
 });
 
@@ -212,7 +224,7 @@ test.describe('NEW-429 direct freeze and history in the detail', () => {
     const detail = await openDetail(page);
     await detail.getByRole('button', { name: 'Freeze', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Freeze Subscription' });
-    await expect(dialog.getByTestId('freeze-allowance')).toContainText('14');
+    await expect(dialog.getByTestId('freeze-allowance')).toContainText('4 of 14 freeze days used · 10 left');
     const box = await dialog.boundingBox();
     expect(box!.y).toBeGreaterThanOrEqual(0);
     expect(box!.y + box!.height).toBeLessThanOrEqual(720);
@@ -249,11 +261,21 @@ test.describe('NEW-429 direct freeze and history in the detail', () => {
     await expect(detail.getByRole('button', { name: 'Freeze', exact: true })).toBeVisible();
   });
 
-  test('history in the detail, with End early on an approved freeze', async ({ page }) => {
-    const calls = await serve(page, { role: 'owner', history: [{ ...approved, id: FREEZE_ID }, { ...pending, id: 'old', status: 'COMPLETED', actualDays: 5 }] });
+  test('history in the detail: End early only on the freeze the server marks isActive', async ({ page }) => {
+    const calls = await serve(page, {
+      role: 'owner',
+      history: [
+        historyRow,
+        { ...historyRow, id: 'future', startDate: '2027-03-01', endDate: '2027-03-07', isActive: false },
+        { ...historyRow, id: 'old', status: 'COMPLETED', actualDays: 5, isActive: false },
+      ],
+    });
     const detail = await openDetail(page);
-    await expect(detail.getByTestId('freeze-history')).toContainText('Approved');
-    await expect(detail.getByTestId('freeze-history')).toContainText('Completed');
+    const history = detail.getByTestId('freeze-history');
+    await expect(history).toContainText('Approved');
+    await expect(history).toContainText('Completed');
+    await expect(history).toContainText('Jan 15, 2027 → Jan 21, 2027');
+    await expect(detail.getByRole('button', { name: 'End early' })).toHaveCount(1);
     await detail.getByRole('button', { name: 'End early' }).click();
     const dialog = page.getByRole('dialog', { name: 'End freeze early' });
     await dialog.getByLabel(/Reason/).fill('Back early');
@@ -263,7 +285,7 @@ test.describe('NEW-429 direct freeze and history in the detail', () => {
   });
 
   test('409 freeze_not_active is explained', async ({ page }) => {
-    await serve(page, { role: 'owner', history: [approved], endEarly: { status: 409, body: { code: 'freeze_not_active', message: 'Only an active approved freeze can end early' } } });
+    await serve(page, { role: 'owner', history: [historyRow], endEarly: { status: 409, body: { code: 'freeze_not_active', message: 'Only an active approved freeze can end early' } } });
     const detail = await openDetail(page);
     await detail.getByRole('button', { name: 'End early' }).click();
     await page.getByRole('dialog', { name: 'End freeze early' }).getByRole('button', { name: 'End freeze', exact: true }).click();

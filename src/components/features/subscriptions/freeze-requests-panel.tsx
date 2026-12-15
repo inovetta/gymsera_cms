@@ -19,8 +19,6 @@ import {
   approvedDaysInput,
   freezeEndDate,
   freezeErrorMessage,
-  freezeMemberCode,
-  freezeMemberName,
   isFreezeGone,
   remainingAllowance,
   type FreezeRequest,
@@ -46,10 +44,8 @@ export function FreezeRequestsPanel({ branches, pinnedBranchId }: Props) {
   const [status, setStatus] = useState<FreezeStatus | 'all'>('PENDING')
   const [branchId, setBranchId] = useState<string>('all')
   const [decide, setDecide] = useState<{ request: FreezeRequest; mode: 'APPROVE' | 'REJECT' } | null>(null)
-  const [ending, setEnding] = useState<FreezeRequest | null>(null)
 
   const effectiveBranch = pinnedBranchId ?? (branchId === 'all' ? undefined : branchId)
-  const branchName = (id: string) => branches.find((b) => b.id === id)?.name ?? '—'
 
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: [FREEZE_QUEUE_KEY, status, effectiveBranch ?? 'all'],
@@ -68,7 +64,7 @@ export function FreezeRequestsPanel({ branches, pinnedBranchId }: Props) {
   }
   /** A request that vanished (decided elsewhere, or outside the person's scope) just leaves the list. */
   const gone = (err: unknown) => {
-    if (isFreezeGone(err)) { refresh(); setDecide(null); setEnding(null); return true }
+    if (isFreezeGone(err)) { refresh(); setDecide(null); return true }
     return false
   }
 
@@ -78,17 +74,22 @@ export function FreezeRequestsPanel({ branches, pinnedBranchId }: Props) {
       header: 'Member',
       cell: (r) => (
         <div>
-          <p className="text-sm font-medium leading-none">{freezeMemberName(r)}</p>
-          {freezeMemberCode(r) && <p className="text-xs text-muted-foreground mt-1">{freezeMemberCode(r)}</p>}
+          <p className="text-sm font-medium leading-none">{r.memberName}</p>
+          {r.memberCode && <p className="text-xs text-muted-foreground mt-1">{r.memberCode}</p>}
         </div>
       ),
     },
     { key: 'plan', header: 'Plan', cell: (r) => <span className="text-sm">{r.planName ?? '—'}</span> },
-    { key: 'branch', header: 'Branch', cell: (r) => <span className="text-sm">{branchName(r.branchId)}</span> },
+    { key: 'branch', header: 'Branch', cell: (r) => <span className="text-sm">{r.branchName ?? '—'}</span> },
     {
       key: 'start',
       header: 'Starts',
       cell: (r) => <span className="text-sm whitespace-nowrap">{formatDate(r.startDate)}</span>,
+    },
+    {
+      key: 'endDate',
+      header: 'Ends',
+      cell: (r) => <span className="text-sm whitespace-nowrap">{r.endDate ? formatDate(r.endDate) : '—'}</span>,
     },
     {
       key: 'days',
@@ -133,9 +134,6 @@ export function FreezeRequestsPanel({ branches, pinnedBranchId }: Props) {
               <Button size="sm" onClick={() => setDecide({ request: r, mode: 'APPROVE' })}>Approve</Button>
               <Button size="sm" variant="outline" onClick={() => setDecide({ request: r, mode: 'REJECT' })}>Reject</Button>
             </>
-          )}
-          {r.status === 'APPROVED' && (
-            <Button size="sm" variant="outline" onClick={() => setEnding(r)}>End freeze early</Button>
           )}
         </div>
       ),
@@ -186,16 +184,6 @@ export function FreezeRequestsPanel({ branches, pinnedBranchId }: Props) {
           toast({ title: 'Could not save', description: freezeErrorMessage(err), variant: 'destructive' })
         }}
       />
-      <EndEarlyDialog
-        target={ending}
-        onClose={() => setEnding(null)}
-        onDone={() => { setEnding(null); refresh(); toast({ title: 'Freeze ended' }) }}
-        onError={(err) => {
-          if (gone(err)) { toast({ title: 'No longer available', description: freezeErrorMessage(err) }); return }
-          if ((err as any)?.response?.data?.code === 'freeze_not_active') refresh()
-          toast({ title: 'Could not end the freeze', description: freezeErrorMessage(err), variant: 'destructive' })
-        }}
-      />
     </div>
   )
 }
@@ -234,7 +222,7 @@ function DecideDialog({ target, onClose, onDone, onError }: {
           <DialogTitle>{approve ? 'Approve freeze' : 'Reject freeze'}</DialogTitle>
           {request && (
             <DialogDescription>
-              {freezeMemberName(request)} asked to freeze from {formatDate(request.startDate)} for {request.requestedDays} day{request.requestedDays === 1 ? '' : 's'}.
+              {request.memberName} asked to freeze from {formatDate(request.startDate)} for {request.requestedDays} day{request.requestedDays === 1 ? '' : 's'}.
             </DialogDescription>
           )}
         </DialogHeader>
@@ -281,7 +269,7 @@ function DecideDialog({ target, onClose, onDone, onError }: {
 
 /** Ends an approved freeze early (NEW-429). The server works out the new end date from the days used. */
 export function EndEarlyDialog({ target, onClose, onDone, onError }: {
-  target: Pick<FreezeRequest, 'id' | 'subscriptionId' | 'startDate'> & Partial<FreezeRequest> | null
+  target: { id: string; subscriptionId: string } | null
   onClose: () => void
   onDone: () => void
   onError: (err: unknown) => void
