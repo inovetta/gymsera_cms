@@ -430,7 +430,7 @@ export default function MembersPage() {
 
       {/* Enroll Member Dialog */}
       <Dialog open={enrollOpen} onOpenChange={(open) => { setEnrollOpen(open); if (!open) resetEnrollDialog() }}>
-        <DialogContent className="max-w-lg">
+        <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Enroll Member</DialogTitle>
           </DialogHeader>
