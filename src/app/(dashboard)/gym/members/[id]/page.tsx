@@ -67,6 +67,10 @@ export default function MemberDetailPage() {
   const queryClient = useQueryClient()
   const userId = params.id as string
   const { organization } = useGymAccess()
+  const subscriptionBranches = (organization?.branches ?? []).filter((b) => holdsAtBranch(organization, b.id, 'subscriptions.view'))
+  const scopedSubscriptionBranchId = !organization?.isOwner && subscriptionBranches.length === 1 ? subscriptionBranches[0].id : undefined
+  const attendanceBranches = (organization?.branches ?? []).filter((b) => holdsAtBranch(organization, b.id, 'checkins.view'))
+  const scopedAttendanceBranchId = !organization?.isOwner && attendanceBranches.length === 1 ? attendanceBranches[0].id : undefined
   // ZKTeco spec §10.4: the Devices tab for people who may see access devices.
   const mayViewDevices = holdsPermission(organization, 'devices.view', 'branch')
 
@@ -89,13 +93,13 @@ export default function MemberDetailPage() {
   })
 
   const { data: subscriptionsData, isLoading: subsLoading, error: subsLoadingError, refetch: refetch_subsLoading } = useQuery({
-    queryKey: ['user-subscriptions', userId],
-    queryFn: () => subscriptionsApi.getStaffSubscriptions({ userId, limit: 20 }),
+    queryKey: ['user-subscriptions', userId, scopedSubscriptionBranchId ?? 'all'],
+    queryFn: () => subscriptionsApi.getStaffSubscriptions({ userId, limit: 20, ...(scopedSubscriptionBranchId ? { branchId: scopedSubscriptionBranchId } : {}) }),
   })
 
   const { data: attendanceData, isLoading: attendanceLoading, error: attendanceLoadingError, refetch: refetch_attendanceLoading } = useQuery({
-    queryKey: ['user-attendance', userId],
-    queryFn: () => attendanceApi.getAttendance({ userId, limit: 10 }),
+    queryKey: ['user-attendance', userId, scopedAttendanceBranchId ?? 'all'],
+    queryFn: () => attendanceApi.getAttendance({ userId, limit: 10, ...(scopedAttendanceBranchId ? { branchId: scopedAttendanceBranchId } : {}) }),
   })
 
   // NEW-423b: GET /payments needs a branch from everyone but the owner (400 otherwise), so a team

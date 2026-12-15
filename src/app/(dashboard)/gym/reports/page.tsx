@@ -59,18 +59,18 @@ export default function GymReportsPage() {
   const [branchChoice, setBranchChoice] = useState('')
   const [exporting, setExporting] = useState(false)
 
-  // Revenue figures need dashboard.revenue.view. The yearly and branch reports are scoped by the
-  // server to the branches where it is held; the organization-wide monthly breakdown is not
-  // scoped by the server at all, so only someone who holds it organization-wide may open it.
+  // Revenue figures need dashboard.revenue.view. Restricted callers name their selected branch;
+  // organization-wide callers keep the all-branch default unless they explicitly choose one.
   const mayView = holdsPermission(organization, 'dashboard.revenue.view', 'branch')
   const orgWide = holdsPermission(organization, 'dashboard.revenue.view', 'org')
   const accessKnown = !!organization || !contextLoading
   const revenueBranches = (organization?.branches ?? []).filter((b) => holdsAtBranch(organization, b.id, 'dashboard.revenue.view'))
   const branchId = revenueBranches.find((b) => b.id === branchChoice)?.id ?? revenueBranches[0]?.id
+  const reportBranchId = !orgWide || branchChoice ? branchId : undefined
 
   const yearlyQuery = useQuery({
-    queryKey: ['report-yearly', year],
-    queryFn: () => reportsApi.getYearlyRevenue(year),
+    queryKey: ['report-yearly', year, reportBranchId ?? 'all'],
+    queryFn: () => reportsApi.getYearlyRevenue(year, reportBranchId),
     enabled: mayView && !!organization,
   })
   const branchQuery = useQuery({
@@ -79,15 +79,15 @@ export default function GymReportsPage() {
     enabled: mayView && !!branchId,
   })
   const monthlyQuery = useQuery({
-    queryKey: ['report-monthly', year, month],
-    queryFn: () => reportsApi.getMonthlyReport(year, month),
+    queryKey: ['report-monthly', year, month, reportBranchId ?? 'all'],
+    queryFn: () => reportsApi.getMonthlyReport(year, month, reportBranchId),
     enabled: orgWide && !!organization,
   })
 
   const handleExport = async () => {
     setExporting(true)
     try {
-      const blob = await reportsApi.exportMonthlyPdf(year, month)
+      const blob = await reportsApi.exportMonthlyPdf(year, month, reportBranchId)
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
       a.href = url

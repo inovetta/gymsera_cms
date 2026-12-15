@@ -98,6 +98,8 @@ export default function SubscriptionsPage() {
 
   const debouncedSearch = useDebounce(search, 400)
   const { organization } = useGymAccess()
+  const subscriptionBranches = (organization?.branches ?? []).filter((b) => holdsAtBranch(organization, b.id, 'subscriptions.view'))
+  const scopedSubscriptionBranchId = !organization?.isOwner && subscriptionBranches.length === 1 ? subscriptionBranches[0].id : undefined
   // NEW-407: the payment the joining fee is waived on; another payment starts with it off.
   const [waiveForPayment, setWaiveForPayment] = useState<string | null>(null)
   // NEW-408: the chosen start date belongs to the subscription it was typed on.
@@ -106,11 +108,12 @@ export default function SubscriptionsPage() {
   const [genderChoice, setGenderChoice] = useState<{ id: string; value: GymGenderChoice } | null>(null)
 
   const { data, isLoading, error: listError, refetch } = useQuery({
-    queryKey: ['staff-subscriptions', view, statusFilter, page],
+    queryKey: ['staff-subscriptions', view, statusFilter, page, scopedSubscriptionBranchId ?? 'all'],
     queryFn: () => subscriptionsApi.getStaffSubscriptions({
       view,
       // The requests tab always shows every status.
       status: !requestsView && statusFilter !== 'all' ? statusFilter : undefined,
+      ...(scopedSubscriptionBranchId ? { branchId: scopedSubscriptionBranchId } : {}),
       page,
       limit: 20,
     }),
