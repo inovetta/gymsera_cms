@@ -1,18 +1,27 @@
 import { clsx, type ClassValue } from 'clsx'
 import { twMerge } from 'tailwind-merge'
 import { format, formatDistanceToNow } from 'date-fns'
+import { toMinor } from '@/lib/money'
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
 }
 
+/**
+ * NEW-431: an amount as the server sent it. Whole amounts have no decimals ("Rs 5,000"); any amount
+ * with paisa/cents shows exactly two ("Rs 1,500.50"). `Intl` treats PKR as a zero-decimal currency,
+ * so the old `minimumFractionDigits: 0` rounded 1500.55 to "Rs 1,501" and showed USD 1500.5 as "1,500.5".
+ * The whole-or-not decision is made on integer minor units (lib/money), never on a float.
+ */
 export function formatCurrency(amount: number | string | null | undefined, currency = 'PKR') {
   const parsed = typeof amount === 'number' ? amount : parseFloat(String(amount))
   const value = isNaN(parsed) || !isFinite(parsed) ? 0 : parsed
+  const minor = toMinor(value) ?? 0
+  const digits = minor % 100 === 0 ? 0 : 2
   try {
-    return new Intl.NumberFormat('en-PK', { style: 'currency', currency, minimumFractionDigits: 0 }).format(value)
+    return new Intl.NumberFormat('en-PK', { style: 'currency', currency, minimumFractionDigits: digits, maximumFractionDigits: digits }).format(minor / 100)
   } catch (e) {
-    return `${currency} ${value.toLocaleString(undefined, { minimumFractionDigits: 0 })}`
+    return `${currency} ${(minor / 100).toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits })}`
   }
 }
 
