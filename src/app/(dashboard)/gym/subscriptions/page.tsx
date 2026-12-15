@@ -42,6 +42,7 @@ import { SET_START_DATE_PERMISSION, startDateError } from '@/lib/subscriptions/s
 import { useToast } from '@/hooks/use-toast'
 import { pendingPlanChange, startsOnApproval } from '@/lib/subscriptions/dates'
 import { PaymentProofView } from '@/components/features/payment-proof-view'
+import { PriceLines } from '@/components/features/pricing/price-lines'
 import { CancelSubscriptionDialog } from '@/components/features/refunds/cancel-subscription-dialog'
 import { RefundPolicyDialog } from '@/components/features/refunds/refund-policy-dialog'
 import { GymGenderSelect } from '@/components/features/members/gym-gender'
@@ -409,7 +410,7 @@ export default function SubscriptionsPage() {
 
       {/* Subscription Detail Dialog */}
       <Dialog open={detailOpen} onOpenChange={(open) => { setDetailOpen(open); if (!open) { setWaiveForPayment(null); setStartChoice(null) } }}>
-        <DialogContent className="max-w-2xl">
+        <DialogContent className="max-w-2xl max-h-[calc(100dvh-2rem)] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Subscription Detail</DialogTitle>
           </DialogHeader>
@@ -519,6 +520,12 @@ export default function SubscriptionsPage() {
                       <p className="text-sm font-semibold">Invoice {invoice.invoiceNo}</p>
                       <StatusBadge status={invoice.status} />
                     </div>
+                    {/* NEW-432: the invoice's own lines when the server sent them. */}
+                    {invoice.lines && invoice.lines.length > 0 && (
+                      <div data-testid="invoice-lines-detail">
+                        <PriceLines lines={invoice.lines} taxLine={invoice.taxLine} currency={invoice.currency} testIdPrefix="invoice-line" />
+                      </div>
+                    )}
                     <div className="grid grid-cols-3 gap-2 text-xs">
                       <div>
                         <p className="text-muted-foreground">Subtotal</p>

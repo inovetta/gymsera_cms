@@ -1,4 +1,5 @@
 import { toMinor } from '@/lib/money'
+import type { PriceLine } from '@/lib/pricing/types'
 
 /**
  * NEW-407: what the API says a member pays for a plan (POST /subscriptions/preview). The server
@@ -13,6 +14,11 @@ export interface ChargePreview {
   total: number
   isNewMember?: boolean
   joiningFeeWaived?: boolean
+  /** NEW-432: the server's itemised lines, when it sends them. Shown as sent; never summed here. */
+  lines?: PriceLine[]
+  /** NEW-432: null or absent = no tax was charged. */
+  taxLine?: PriceLine | null
+  durationLabel?: string
 }
 
 export const WAIVE_JOINING_FEE_PERMISSION = 'payments.waive_joining_fee'
@@ -28,5 +34,8 @@ export function readCharge(data: any): ChargePreview | null {
     total: Number(total),
     isNewMember: typeof data.isNewMember === 'boolean' ? data.isNewMember : undefined,
     joiningFeeWaived: data.joiningFeeWaived === true,
+    ...(Array.isArray(data.lines) && data.lines.length > 0 ? { lines: data.lines as PriceLine[] } : {}),
+    ...(data.taxLine && typeof data.taxLine === 'object' ? { taxLine: data.taxLine as PriceLine } : {}),
+    ...(typeof data.durationLabel === 'string' ? { durationLabel: data.durationLabel } : {}),
   }
 }

@@ -3,6 +3,7 @@ import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import PlansPage from '@/app/(dashboard)/gym/plans/page'
+import { PlanFormPage } from '@/components/features/plans/plan-form-page'
 import { plansApi } from '@/lib/api/plans'
 import { organizationsApi } from '@/lib/api/organizations'
 import { ok } from '../fixtures/team'
@@ -15,6 +16,8 @@ import { ok } from '../fixtures/team'
  * the price label said "PKR" and every amount was formatted as PKR whatever the plan's currency;
  * QUARTERLY 1 read "1 Quarter" while the API sells it as 3 months (mobile planDurationLabel).
  */
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }), useParams: () => ({}) }))
+vi.mock('next/link', () => ({ default: ({ href, children, ...r }: any) => <a href={href} {...r}>{children}</a> }))
 vi.mock('@/components/layout/header', () => ({ Header: () => <div /> }))
 const { toastSpy } = vi.hoisted(() => ({ toastSpy: vi.fn() }))
 vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast: toastSpy }) }))
@@ -61,6 +64,13 @@ const mount = () =>
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })}>
       <PlansPage />
+    </QueryClientProvider>
+  )
+
+const renderForm = (planId?: string) =>
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })}>
+      <PlanFormPage planId={planId} />
     </QueryClientProvider>
   )
 
@@ -117,15 +127,13 @@ describe('P9b: Show to Travellers on /gym/plans (NEW-112, R-77)', () => {
     expect(shown).not.toMatch(/raw server text|Failed/)
   })
 
-  it('the create form has the Show to Travellers switch and sends isPublic', async () => {
-    mount()
-    await screen.findByTestId('plan-card-p1')
-    fireEvent.click(screen.getAllByRole('button', { name: /create plan/i })[0])
-    const dialog = await screen.findByRole('dialog')
-    expect(within(dialog).getByRole('switch', { name: 'Show to Travellers' })).toBeChecked()
-    fireEvent.change(within(dialog).getByLabelText(/plan name/i), { target: { value: 'Day Pass' } })
-    fireEvent.click(within(dialog).getByRole('switch', { name: 'Show to Travellers' }))
-    fireEvent.click(within(dialog).getByRole('button', { name: /^create plan$/i }))
+  it('the create form (a full page since NEW-432) has the Show to Travellers switch and sends isPublic', async () => {
+    renderForm()
+    await screen.findByLabelText(/plan name/i)
+    expect(screen.getByRole('switch', { name: 'Show to Travellers' })).toBeChecked()
+    fireEvent.change(screen.getByLabelText(/plan name/i), { target: { value: 'Day Pass' } })
+    fireEvent.click(screen.getByRole('switch', { name: 'Show to Travellers' }))
+    fireEvent.click(screen.getByRole('button', { name: /^create plan$/i }))
     await waitFor(() => expect(createPlan).toHaveBeenCalled())
     expect(createPlan.mock.calls[0][0]).toMatchObject({ name: 'Day Pass', isPublic: false })
   })
@@ -142,12 +150,9 @@ describe('P9b: plan currency and naming from the server (R-80)', () => {
   })
 
   it('the price label names the currency of the branch the plan is for, never a fixed PKR', async () => {
-    mount()
-    await screen.findByTestId('plan-card-p1')
-    fireEvent.click(within(card('p3')).getByRole('button', { name: 'Edit Plan' }))
-    const dialog = await screen.findByRole('dialog')
-    expect(within(dialog).getByText('Price (USD) *')).toBeInTheDocument()
-    expect(within(dialog).queryByText(/PKR/)).not.toBeInTheDocument()
+    renderForm('p3')
+    expect(await screen.findByText('Price (USD) *')).toBeInTheDocument()
+    expect(screen.queryByText(/PKR/)).not.toBeInTheDocument()
   })
 
   it('the plan name is shown as typed, trimmed (no added words)', async () => {
