@@ -26,6 +26,8 @@ export interface AllowedActions {
   activateWithoutPayment?: AllowedAction
   cancel?: AllowedAction
   waiveJoiningFee?: AllowedAction
+  /** NEW-429: may review freeze requests, freeze directly and end a freeze early (`subscriptions.freeze.request.review`). */
+  freezeReview?: AllowedAction
   setStartDate?: StartDateAction
 }
 
