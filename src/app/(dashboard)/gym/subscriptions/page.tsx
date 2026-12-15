@@ -57,18 +57,15 @@ import {
   type GymGenderChoice,
 } from '@/lib/members/gym-gender'
 import { MemberEmailLine } from '@/components/features/members/no-contact'
+import { FreezeRequestsPanel, EndEarlyDialog, FREEZE_QUEUE_KEY } from '@/components/features/subscriptions/freeze-requests-panel'
+import { StaffFreezeDialog } from '@/components/features/subscriptions/staff-freeze-dialog'
+import { FREEZE_STATUS_LABEL, endableFreezes, freezeErrorMessage, readFreezeAllowance, readFreezeHistory, rowMayReviewFreezes } from '@/lib/subscriptions/freeze'
 
 const recordPaymentSchema = z.object({
   method: z.enum(['CASH', 'BANK_TRANSFER', 'CARD', 'WALLET']),
   notes: z.string().optional(),
 })
 type RecordPaymentForm = z.infer<typeof recordPaymentSchema>
-
-const freezeSchema = z.object({
-  freezeFrom: z.string().min(1, 'Required'),
-  freezeTo: z.string().min(1, 'Required'),
-})
-type FreezeForm = z.infer<typeof freezeSchema>
 
 export default function SubscriptionsPage() {
   const { toast } = useToast()
@@ -77,8 +74,11 @@ export default function SubscriptionsPage() {
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState<string>('all')
   // NEW-420: members' own first-time requests are their own list; the server splits them.
-  const [view, setView] = useState<'regular' | 'new_member_requests'>('regular')
+  const [view, setView] = useState<'regular' | 'new_member_requests' | 'freeze_requests'>('regular')
+  const freezeView = view === 'freeze_requests'
   const requestsView = view === 'new_member_requests'
+  // NEW-429: ending a freeze early from the detail.
+  const [endingFreeze, setEndingFreeze] = useState<{ id: string; subscriptionId: string } | null>(null)
   // The payment the collection dialog was opened for. Held while it is open, so a refusal stays on
   // screen even after the reloaded detail no longer offers a collection.
   const [collectPayment, setCollectPayment] = useState<Payment | null>(null)
@@ -109,9 +109,9 @@ export default function SubscriptionsPage() {
   const [genderChoice, setGenderChoice] = useState<{ id: string; value: GymGenderChoice } | null>(null)
 
   const { data, isLoading, error: listError, refetch } = useQuery({
-    queryKey: ['staff-subscriptions', view, statusFilter, page, scopedSubscriptionBranchId ?? 'all'],
+    queryKey: ['staff-subscriptions', requestsView ? 'new_member_requests' : 'regular', statusFilter, page, scopedSubscriptionBranchId ?? 'all'],
     queryFn: () => subscriptionsApi.getStaffSubscriptions({
-      view,
+      view: requestsView ? 'new_member_requests' : 'regular',
       // The requests tab always shows every status.
       status: !requestsView && statusFilter !== 'all' ? statusFilter : undefined,
       ...(scopedSubscriptionBranchId ? { branchId: scopedSubscriptionBranchId } : {}),
@@ -129,11 +129,6 @@ export default function SubscriptionsPage() {
   const recordPaymentForm = useForm<RecordPaymentForm>({
     resolver: zodResolver(recordPaymentSchema),
     defaultValues: { method: 'CASH', notes: '' },
-  })
-
-  const freezeForm = useForm<FreezeForm>({
-    resolver: zodResolver(freezeSchema),
-    defaultValues: { freezeFrom: '', freezeTo: '' },
   })
 
   const invalidate = () => {
@@ -202,18 +197,6 @@ export default function SubscriptionsPage() {
     onError: (err: any) => toast({ title: 'Error', description: err?.response?.data?.message ?? 'Failed', variant: 'destructive' }),
   })
 
-  const freezeMutation = useMutation({
-    mutationFn: ({ id, payload }: { id: string; payload: FreezeForm }) =>
-      subscriptionsApi.freezeSubscription(id, payload),
-    onSuccess: (res) => {
-      invalidate()
-      setFreezeOpen(false)
-      freezeForm.reset()
-      toast(staffActionToast(res?.data, 'Subscription frozen'))
-    },
-    onError: (err: any) => toast({ title: 'Error', description: err?.response?.data?.message ?? 'Failed', variant: 'destructive' }),
-  })
-
   const detail = detailData?.data
   const latestPayment: Payment | null = detail?.payments?.[0] ?? null
   const invoice: Invoice | null = detail?.invoice ?? null
@@ -238,6 +221,14 @@ export default function SubscriptionsPage() {
   const mayCancel = allowed
     ? isAllowed(allowed, 'cancel')
     : !!detail && ['PENDING', 'ACTIVE', 'FROZEN'].includes(detail.subscription.status)
+  // NEW-429: freezing, reviewing and ending a freeze share one permission, which the server reports as
+  // `freezeReview`. An older server sends none, and the button stays as it was.
+  const freezeHistory = readFreezeHistory(detail)
+  const mayFreeze = allowed?.freezeReview ? isAllowed(allowed, 'freezeReview') : true
+  const mayEndFreeze = isAllowed(allowed, 'freezeReview')
+  const endableIds = new Set(endableFreezes(freezeHistory).map((f) => f.id))
+  const freezeTimeZone = useBranchTimezone(detail?.subscription.branchId, freezeOpen)
+  const freezeAllowance = readFreezeAllowance(detail)
   const mayWaiveOnVerify = allowed ? isAllowed(allowed, 'waiveJoiningFee') : holds(WAIVE_JOINING_FEE_PERMISSION)
   // With allowedActions the start date is chosen in the collect and activate dialogs, not here.
   const maySetStart = !allowed && !!detail && mayVerify && startsOnApproval(detail.subscription) &&
@@ -267,6 +258,18 @@ export default function SubscriptionsPage() {
   }
 
   const allSubscriptions = data?.data?.subscriptions ?? []
+  // NEW-429: each row of the list carries `allowedActions.freezeReview` for its branch. Once a row has
+  // allowed it, the tab stays for this visit, so it does not vanish on another page or filter.
+  const [freezeTabSeen, setFreezeTabSeen] = useState(false)
+  if (!freezeTabSeen && allSubscriptions.some(rowMayReviewFreezes)) setFreezeTabSeen(true)
+  const showFreezeTab = freezeTabSeen
+  const freezeCount = useQuery({
+    queryKey: [FREEZE_QUEUE_KEY, 'count', scopedSubscriptionBranchId ?? 'all'],
+    queryFn: () => subscriptionsApi.getFreezeRequests({ status: 'PENDING', ...(scopedSubscriptionBranchId ? { branchId: scopedSubscriptionBranchId } : {}) }),
+    enabled: showFreezeTab,
+    retry: false,
+  })
+  const pendingFreezes = freezeCount.data?.data?.requests?.length ?? 0
   const pagination = data?.pagination
   const totalPages = pagination?.totalPages ?? 1
   const pendingRequests = data?.meta?.pendingNewMemberRequests ?? 0
@@ -352,10 +355,23 @@ export default function SubscriptionsPage() {
                 <Badge className="ml-2 text-xs" data-testid="pending-requests-badge">{pendingRequests}</Badge>
               )}
             </TabsTrigger>
+            {showFreezeTab && (
+              <TabsTrigger value="freeze_requests" data-testid="freeze-requests-tab">
+                Freeze requests
+                {pendingFreezes > 0 && <Badge className="ml-2 text-xs" data-testid="pending-freezes-badge">{pendingFreezes}</Badge>}
+              </TabsTrigger>
+            )}
           </TabsList>
         </Tabs>
 
-        {!requestsView && (
+        {freezeView && showFreezeTab && (
+          <FreezeRequestsPanel
+            branches={subscriptionBranches.map((b) => ({ id: b.id, name: b.name }))}
+            pinnedBranchId={scopedSubscriptionBranchId}
+          />
+        )}
+
+        {!requestsView && !freezeView && (
         <div className="flex flex-col sm:flex-row gap-3 mb-6">
           <Select value={statusFilter} onValueChange={(v) => { setStatusFilter(v); setPage(1) }}>
             <SelectTrigger className="w-48">
@@ -373,6 +389,7 @@ export default function SubscriptionsPage() {
         </div>
         )}
 
+        {!freezeView && (
         <DataTable
           columns={columns}
           data={allSubscriptions}
@@ -387,6 +404,7 @@ export default function SubscriptionsPage() {
           onPageChange={setPage}
           onRowClick={(sub) => { setSelectedSub(sub); setDetailOpen(true) }}
         />
+        )}
       </div>
 
       {/* Subscription Detail Dialog */}
@@ -469,6 +487,27 @@ export default function SubscriptionsPage() {
                   <p className="font-mono text-xs truncate">{detail.subscription.qrCode ?? '—'}</p>
                 </div>
               </div>
+
+              {/* NEW-429: the freezes of this membership, when the server sends them */}
+              {freezeHistory.length > 0 && (
+                <div data-testid="freeze-history" className="space-y-2">
+                  <p className="text-sm font-semibold">Freezes</p>
+                  {freezeHistory.map((f) => (
+                    <div key={f.id} className="flex items-center justify-between gap-3 text-sm border rounded-md px-3 py-2">
+                      <div className="min-w-0">
+                        <p className="font-medium">{formatDate(f.startDate)} → {formatDate(f.endDate)} · {f.actualDays ?? f.approvedDays ?? f.requestedDays} day{(f.actualDays ?? f.approvedDays ?? f.requestedDays) === 1 ? '' : 's'}</p>
+                        {f.reason && <p className="text-xs text-muted-foreground truncate">{f.reason}</p>}
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <Badge variant="outline" className="text-xs">{FREEZE_STATUS_LABEL[f.status] ?? f.status}</Badge>
+                        {endableIds.has(f.id) && mayEndFreeze && (
+                          <Button size="sm" variant="outline" onClick={() => setEndingFreeze({ id: f.id, subscriptionId: detail.subscription.id })}>End early</Button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
 
               <Separator />
 
@@ -621,7 +660,7 @@ export default function SubscriptionsPage() {
                 )}
 
                 {/* Freeze */}
-                {detail.subscription.status === 'ACTIVE' && (
+                {detail.subscription.status === 'ACTIVE' && mayFreeze && (
                   <Button size="sm" variant="outline" onClick={() => setFreezeOpen(true)}>
                     Freeze
                   </Button>
@@ -754,51 +793,24 @@ export default function SubscriptionsPage() {
       />
       <RefundPolicyDialog open={policyOpen} onOpenChange={setPolicyOpen} />
 
-      {/* Freeze Dialog */}
-      <Dialog open={freezeOpen} onOpenChange={setFreezeOpen}>
-        <DialogContent className="max-w-sm">
-          <DialogHeader>
-            <DialogTitle>Freeze Subscription</DialogTitle>
-          </DialogHeader>
-          <Form {...freezeForm}>
-            <form
-              onSubmit={freezeForm.handleSubmit((v) =>
-                freezeMutation.mutate({ id: detail?.subscription.id ?? '', payload: v })
-              )}
-              className="space-y-4"
-            >
-              <div className="grid grid-cols-2 gap-3">
-                <FormField
-                  control={freezeForm.control}
-                  name="freezeFrom"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>From</FormLabel>
-                      <FormControl><Input type="date" {...field} /></FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-                <FormField
-                  control={freezeForm.control}
-                  name="freezeTo"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>To</FormLabel>
-                      <FormControl><Input type="date" {...field} /></FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-              </div>
-              <DialogFooter>
-                <Button type="button" variant="outline" onClick={() => setFreezeOpen(false)}>Cancel</Button>
-                <Button type="submit" loading={freezeMutation.isPending}>Freeze</Button>
-              </DialogFooter>
-            </form>
-          </Form>
-        </DialogContent>
-      </Dialog>
+      {/* NEW-429: staff freeze with {startDate, days, reason?}; the reason is optional */}
+      <StaffFreezeDialog
+        open={freezeOpen}
+        onOpenChange={setFreezeOpen}
+        subscriptionId={detail?.subscription.id ?? ''}
+        allowance={freezeAllowance}
+        timeZone={freezeTimeZone}
+        onDone={() => { invalidate(); queryClient.invalidateQueries({ queryKey: [FREEZE_QUEUE_KEY] }) }}
+      />
+      <EndEarlyDialog
+        target={endingFreeze}
+        onClose={() => setEndingFreeze(null)}
+        onDone={() => { setEndingFreeze(null); invalidate(); queryClient.invalidateQueries({ queryKey: [FREEZE_QUEUE_KEY] }); toast({ title: 'Freeze ended' }) }}
+        onError={(err) => {
+          if (['freeze_not_active', 'freeze_request_decided'].includes(String((err as any)?.response?.data?.code))) { invalidate(); setEndingFreeze(null) }
+          toast({ title: 'Could not end the freeze', description: freezeErrorMessage(err), variant: 'destructive' })
+        }}
+      />
     </>
   )
 }

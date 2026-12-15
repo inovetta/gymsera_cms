@@ -1,5 +1,6 @@
 import apiClient from './client'
 import { ApiResponse, MemberSubscription, Payment, Invoice } from '@/types'
+import type { FreezeRequest } from '@/lib/subscriptions/freeze'
 import type { AllowedActions, CollectionPreview, CollectionPreviewPayload } from '@/lib/subscriptions/allowed-actions'
 
 export interface GetSubscriptionsParams {
@@ -67,8 +68,33 @@ export const subscriptionsApi = {
 
   // NEW-250: staff routes. /subscriptions/:id/freeze|cancel are the member's own routes and answer
   // 404 for staff (NEW-08). 200 = done; 202 = sent for approval (the caller's tier is REQUEST).
-  freezeSubscription: async (id: string, payload: { freezeFrom: string; freezeTo: string }): Promise<ApiResponse<StaffSubscriptionActionResult>> => {
+  // NEW-429: the body is `{startDate, days, reason?}`; the old `{freezeFrom, freezeTo}` is still taken. The reason is optional for staff.
+  freezeSubscription: async (
+    id: string,
+    payload: { freezeFrom: string; freezeTo: string; reason?: string } | { startDate: string; days: number; reason?: string }
+  ): Promise<ApiResponse<StaffSubscriptionActionResult>> => {
     const { data } = await apiClient.post(`/subscriptions/staff/${id}/freeze`, payload)
+    return data
+  },
+
+  /** NEW-429: the review queue. A 403 means the person may not review; the CMS then shows no tab. */
+  getFreezeRequests: async (params?: { branchId?: string; status?: string }): Promise<ApiResponse<{ requests: FreezeRequest[] }>> => {
+    const { data } = await apiClient.get('/subscriptions/staff/freeze-requests', { params })
+    return data
+  },
+
+  /** NEW-429: `approvedDays` only when the reviewer changed the days; `reason` is required to reject. */
+  decideFreezeRequest: async (
+    requestId: string,
+    body: { decision: 'APPROVE' | 'REJECT'; approvedDays?: number; reason?: string }
+  ): Promise<ApiResponse<{ request?: FreezeRequest; subscription?: MemberSubscription }>> => {
+    const { data } = await apiClient.post(`/subscriptions/staff/freeze-requests/${requestId}/decide`, body)
+    return data
+  },
+
+  /** NEW-429: the end date is recomputed by the server from the days actually used. */
+  endFreezeEarly: async (id: string, freezeId: string, reason?: string): Promise<ApiResponse<{ subscription?: MemberSubscription }>> => {
+    const { data } = await apiClient.post(`/subscriptions/staff/${id}/freezes/${freezeId}/end-early`, reason ? { reason } : {})
     return data
   },
 
