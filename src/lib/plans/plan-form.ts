@@ -23,17 +23,19 @@ export const planSchema = z.object({
   isTrial: z.boolean(),
   // NEW-112: Show to Travellers. On by default, as in the app (create_or_edit_plan_dialog.dart).
   isPublic: z.boolean(),
+  // NEW-432: who may buy it. Future purchases only; current members keep their membership.
+  audience: z.enum(['EVERYONE', 'WOMEN', 'MEN']),
 })
 
 export type PlanForm = z.infer<typeof planSchema>
 
 export const EMPTY_PLAN_FORM: PlanForm = {
   name: '', description: '', branchId: 'gym-wide', durationType: 'MONTHLY', durationValue: 1,
-  price: 0, joiningFee: 0, securityFee: 0, visitLimit: null, freezeLimitDays: 0, isTrial: false, isPublic: true,
+  price: 0, joiningFee: 0, securityFee: 0, visitLimit: null, freezeLimitDays: 0, isTrial: false, isPublic: true, audience: 'EVERYONE',
 }
 
 /** NEW-400: the fields PATCH /membership-plans/:id declares. The route refuses any other (a plan keeps its branch). */
-export const updatePayload = (v: PlanForm): UpdatePlanPayload => ({
+export const updatePayload = (v: PlanForm, originalAudience?: PlanForm['audience']): UpdatePlanPayload => ({
   name: v.name,
   description: v.description,
   durationType: v.durationType,
@@ -45,6 +47,9 @@ export const updatePayload = (v: PlanForm): UpdatePlanPayload => ({
   freezeLimitDays: v.freezeLimitDays,
   isTrial: v.isTrial,
   isPublic: v.isPublic,
+  // NEW-432: only when it changes (an edit) or is not the default (a create), so a plan that never
+  // had an audience, or an older server, sees exactly the body it saw before.
+  ...(v.audience !== (originalAudience ?? 'EVERYONE') ? { audience: v.audience } : {}),
 })
 
 export const createPayload = (v: PlanForm): CreatePlanPayload => ({

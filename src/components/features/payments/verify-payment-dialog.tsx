@@ -9,7 +9,7 @@ import { StartDateField, useBranchTimezone } from '@/components/features/payment
 import { SET_START_DATE_PERMISSION, startDateError } from '@/lib/subscriptions/start-date'
 import { startsOnApproval } from '@/lib/subscriptions/dates'
 import { subscriptionsApi } from '@/lib/api/subscriptions'
-import { WAIVE_JOINING_FEE_PERMISSION } from '@/lib/payments/charge'
+import { quotedFrom, WAIVE_JOINING_FEE_PERMISSION } from '@/lib/payments/charge'
 import { holdsAtBranch, holdsPermission } from '@/lib/access/menu'
 import { useGymAccess } from '@/hooks/use-gym-access'
 import { formatMinor, toMinor } from '@/lib/money'
@@ -100,6 +100,7 @@ function VerifyBody({ payment, onClose, onConfirm, loading }: VerifyPaymentDialo
           userId={payment.userId}
           currency={payment.currency}
           recordedAmount={payment.amount}
+          quoted={quotedFrom(payment, subscription)}
           mayWaive={mayWaive}
           waive={waive}
           onWaiveChange={setWaive}

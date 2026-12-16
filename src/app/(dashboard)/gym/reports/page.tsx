@@ -16,6 +16,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { MembershipRevenueSection } from '@/components/features/pricing/membership-revenue'
 import { reportsApi } from '@/lib/api/reports'
 import { describeRequestError } from '@/lib/api/request-errors'
 import { formatMoney, toMinor } from '@/lib/money'
@@ -162,6 +163,9 @@ export default function GymReportsPage() {
             </Card>
           )}
         </section>
+
+        {/* NEW-432: membership revenue by option, duration or audience */}
+        {mayView && !!organization && <MembershipRevenueSection branchId={reportBranchId} enabled />}
 
         {/* One branch: the server's own totals */}
         <section className="space-y-3" aria-labelledby="branch-title">

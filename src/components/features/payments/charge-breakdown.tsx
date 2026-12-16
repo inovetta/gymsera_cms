@@ -4,7 +4,7 @@ import { useId } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Switch } from '@/components/ui/switch'
 import { subscriptionsApi } from '@/lib/api/subscriptions'
-import { readCharge } from '@/lib/payments/charge'
+import { readCharge, type QuotedCharge } from '@/lib/payments/charge'
 import { formatMinor, toMinor } from '@/lib/money'
 import { PriceLines } from '@/components/features/pricing/price-lines'
 
@@ -20,6 +20,8 @@ interface ChargeBreakdownProps {
   mayWaive?: boolean
   waive?: boolean
   onWaiveChange?: (waive: boolean) => void
+  /** NEW-432: the payment's frozen quote. Shown instead of working the amount out again; no waiver is offered on it. */
+  quoted?: QuotedCharge | null
 }
 
 const useCharge = (params: { planId?: string; branchId?: string; userId?: string; waive: boolean; enabled: boolean }) =>
@@ -44,11 +46,11 @@ const useCharge = (params: { planId?: string; branchId?: string; userId?: string
  * is offered only when the API says this is a new member with a joining fee to pay.
  */
 export function ChargeBreakdown({
-  planId, branchId, userId, currency, recordedAmount, mayWaive, waive = false, onWaiveChange,
+  planId, branchId, userId, currency, recordedAmount, mayWaive, waive = false, onWaiveChange, quoted,
 }: ChargeBreakdownProps) {
   const switchId = useId()
-  const base = useCharge({ planId, branchId, userId, waive: false, enabled: true })
-  const waived = useCharge({ planId, branchId, userId, waive: true, enabled: waive })
+  const base = useCharge({ planId, branchId, userId, waive: false, enabled: !quoted })
+  const waived = useCharge({ planId, branchId, userId, waive: true, enabled: waive && !quoted })
 
   const money = (amount: number | string) => formatMinor(toMinor(amount), currency || 'PKR')
   const recorded = toMinor(recordedAmount)
@@ -58,6 +60,13 @@ export function ChargeBreakdown({
   const matches = !!charge && (recorded === null || toMinor(charge.total) === recorded)
   const offerWaive = !!mayWaive && !!onWaiveChange && charge?.isNewMember === true && charge.joiningFee > 0
 
+  if (quoted) {
+    return (
+      <div data-testid="charge-breakdown" className="rounded-md border bg-muted/40 p-3 space-y-2 text-sm">
+        <PriceLines lines={quoted.lines} total={quoted.total} currency={currency || 'PKR'} testIdPrefix="quoted-line" />
+      </div>
+    )
+  }
   if (base.isLoading) return <p className="text-xs text-muted-foreground">Working out the amount…</p>
   if (!charge && recorded === null) {
     return base.isError ? <p className="text-xs text-muted-foreground">The amount could not be shown. The server works it out.</p> : null

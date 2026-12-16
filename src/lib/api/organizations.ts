@@ -86,6 +86,12 @@ export interface EnrollMemberPayload {
   paymentCollected?: boolean
   /** NEW-426: the gym's record; sent only when chosen (a strict older server refuses the field). */
   gymGender?: GymGender
+  /** NEW-432: the option bought and the server quote that priced it; sent only when staff picked an option. */
+  pricingOptionId?: string
+  membershipType?: 'INDIVIDUAL' | 'FAMILY'
+  quoteId?: string
+  /** NEW-432: with `waiveJoiningFee: true` on a quoted purchase, `reason` (at least 10 characters) is required. */
+  reason?: string
 }
 
 export interface DeleteBranchPayload {

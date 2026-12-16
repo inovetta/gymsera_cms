@@ -1,5 +1,6 @@
 import apiClient from './client'
 import { ApiResponse, MembershipPlan } from '@/types'
+import type { PlanAudience } from '@/lib/pricing/types'
 
 export interface CreatePlanPayload {
   name: string
@@ -16,6 +17,8 @@ export interface CreatePlanPayload {
   isTrial: boolean
   /** Show to Travellers (NEW-112). Absent = the API's default. */
   isPublic?: boolean
+  /** NEW-432: who may buy it. Absent = EVERYONE. */
+  audience?: PlanAudience
 }
 
 /** PATCH /membership-plans/:id: no `branchId`, the route refuses it (NEW-400). */
@@ -25,8 +28,9 @@ export interface UpdatePlanPayload extends Partial<Omit<CreatePlanPayload, 'bran
 
 export const plansApi = {
   /** With `branchId`: that branch's plans plus the gym-wide ones (what the mobile listing editor shows). */
-  getHostPlans: async (branchId?: string): Promise<ApiResponse<{ plans: MembershipPlan[] }>> => {
-    const { data } = await apiClient.get('/membership-plans/host', { params: branchId ? { branchId } : undefined })
+  getHostPlans: async (branchId?: string, audience?: PlanAudience): Promise<ApiResponse<{ plans: MembershipPlan[] }> & { meta?: { genderScope?: 'WOMEN' | 'MEN' | null } }> => {
+    const params = { ...(branchId ? { branchId } : {}), ...(audience ? { audience } : {}) }
+    const { data } = await apiClient.get('/membership-plans/host', { params: Object.keys(params).length ? params : undefined })
     return data
   },
 
@@ -35,6 +39,7 @@ export const plansApi = {
     return data
   },
 
+  /** The reply carries `activeSubscriptionCount` (ACTIVE or FROZEN members of the plan). */
   updatePlan: async (id: string, payload: UpdatePlanPayload): Promise<ApiResponse<{ plan: MembershipPlan }>> => {
     const { data } = await apiClient.patch(`/membership-plans/${id}`, payload)
     return data

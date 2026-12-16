@@ -1,0 +1,41 @@
+import { httpStatus, plainRequestError, serverCode } from '@/lib/api/request-errors'
+
+/**
+ * NEW-432: plain words for the pricing, audience and quote refusals (contract §6 and §8). Matched on the
+ * server's `code`, so the sentence is clear even when the reply carries no message. Anything else
+ * falls back to the page's own sentence through the shared reader.
+ */
+export const PRICING_ERROR_COPY: Record<string, string> = {
+  plan_audience_mismatch: "This member doesn't match who the plan is for. Pick a plan that suits them, or change the plan's audience.",
+  profile_gender_required: "This plan is for one gender and the member's gender isn't recorded. Set the member's gender, then try again.",
+  plan_audience_incompatible_with_gym_gender: "This plan's audience doesn't fit the gym's gender setting. A women-only gym can't have a men-only plan, and a men-only gym can't have a women-only plan.",
+  stale_quote: 'The price changed since it was worked out. It has been calculated again; check it and confirm.',
+  quote_already_used: 'This price quote was already used. It has been calculated again; check it and confirm.',
+  quote_amount_mismatch: "The amount doesn't match the quote. It has been calculated again; check it and confirm.",
+  discount_not_eligible: "This discount can't be applied here.",
+  manual_concession_reason_required: 'Say why this discount is given. The reason is required.',
+  duplicate_active_pricing_option: 'An active option with this duration and membership type already exists on this plan. Deactivate it first, or change this one.',
+  pricing_option_inactive: 'This pricing option is not available for purchase.',
+  plan_not_found: 'This plan was not found. It may have been deleted, or it is outside what you manage.',
+  pricing_option_not_found: 'This pricing option was not found. It may have been removed.',
+}
+
+/** Codes that mean "ask the server for a new quote". */
+export const REQUOTE_CODES = new Set(['stale_quote', 'quote_already_used', 'quote_amount_mismatch'])
+
+export const isRequoteError = (error: unknown): boolean => REQUOTE_CODES.has(serverCode(error) ?? '')
+
+/** A 404 on a plan, option or subscription the caller's scope doesn't cover is a normal "not found". */
+export const isNotFound = (error: unknown): boolean => httpStatus(error) === 404 || serverCode(error) === 'not_found'
+
+export const NOT_FOUND_COPY = 'Not found. It may have been deleted, or it is outside what you manage.'
+
+/** The copy for a known pricing code, or null when the refusal is about something else. */
+export const knownPricingError = (error: unknown): string | null => PRICING_ERROR_COPY[serverCode(error) ?? ''] ?? null
+
+export function pricingErrorMessage(error: unknown, fallback: string): string {
+  const code = serverCode(error)
+  if (code && PRICING_ERROR_COPY[code]) return PRICING_ERROR_COPY[code]
+  if (isNotFound(error)) return NOT_FOUND_COPY
+  return plainRequestError(error, fallback)
+}

@@ -12,6 +12,12 @@ export interface GetPaymentsParams {
   branchId?: string
   from?: string
   to?: string
+  /** NEW-432: filters by what was bought; matching rows carry optionId, durationLabel, membershipType, audience. */
+  pricingOptionId?: string
+  durationUnit?: 'DAY' | 'WEEK' | 'MONTH' | 'YEAR'
+  durationValue?: number
+  membershipType?: 'INDIVIDUAL' | 'FAMILY'
+  audience?: 'EVERYONE' | 'WOMEN' | 'MEN'
 }
 
 export interface RecordPaymentPayload {

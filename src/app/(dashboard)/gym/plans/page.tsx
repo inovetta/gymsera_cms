@@ -25,9 +25,12 @@ import { organizationsApi } from '@/lib/api/organizations'
 import { MembershipPlan } from '@/types'
 import { formatCurrency } from '@/lib/utils'
 import { ERROR_COPY_FALLBACK } from '@/lib/api/error-copy'
-import { plainRequestError } from '@/lib/api/request-errors'
+import { audienceFilterChoices, scopeFromPlanList } from '@/lib/pricing/audience'
+import { NOT_FOUND_COPY, isNotFound, pricingErrorMessage } from '@/lib/pricing/errors'
+import type { PlanAudience } from '@/lib/pricing/types'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { branchesWithoutVisiblePlan, isDeletedPlan, isLastVisiblePlan, isTravellerVisible, planDisplayName, planDurationLabel } from '@/lib/plans/plan-display'
-import { cardPrice, hasPricingContract, optionDuration, visibleOptions, visibleSavings, mayDo } from '@/lib/pricing/options'
+import { AUDIENCE_LABEL, planAudience, cardPrice, hasPricingContract, optionDuration, visibleOptions, visibleSavings, mayDo } from '@/lib/pricing/options'
 import { useToast } from '@/hooks/use-toast'
 
 const durationColors: Record<string, string> = {
@@ -114,6 +117,9 @@ function PlanCard({ plan, onEdit, onPricing, onDelete, onToggle, onTogglePublic 
           ) : (
             <Badge variant="secondary" className="text-xs">Gym-wide</Badge>
           )}
+          {plan.audience && plan.audience !== 'EVERYONE' && (
+            <Badge variant="outline" className="text-xs" data-testid={`plan-audience-${plan.id}`}>{AUDIENCE_LABEL[planAudience(plan)]}</Badge>
+          )}
           {/* NEW-112: travellers see a plan only when it is active and shown to them (R-77). */}
           <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs ${visible ? 'bg-success/10 text-success' : 'bg-muted text-muted-foreground'}`}>
             {visible ? <Eye className="h-3 w-3" aria-hidden="true" /> : <EyeOff className="h-3 w-3" aria-hidden="true" />}
@@ -181,10 +187,13 @@ export default function PlansPage() {
   // The last plan travellers can see somewhere: refused before sending, with the API's own copy.
   const [mustStayVisible, setMustStayVisible] = useState<string | null>(null)
 
+  const [audienceFilter, setAudienceFilter] = useState<PlanAudience | 'all'>('all')
   const { data, isLoading, error: loadError, refetch } = useQuery({
     queryKey: ['plans'],
     queryFn: () => plansApi.getHostPlans(),
   })
+  // NEW-427: a restricted staff member sees only their audience and Everyone; the server says which (meta.genderScope).
+  const filterChoices = audienceFilterChoices(scopeFromPlanList(data))
 
   const { data: branchesData } = useQuery({
     queryKey: ['branches'],
@@ -194,7 +203,7 @@ export default function PlansPage() {
   const activeBranches = branches.filter((b) => (b.status || '').toUpperCase() === 'ACTIVE')
 
   const failed = (fallback: string) => (err: unknown) =>
-    toast({ title: 'Error', description: plainRequestError(err, fallback), variant: 'destructive' })
+    toast({ title: 'Error', description: pricingErrorMessage(err, fallback), variant: 'destructive' })
 
   const toggleMutation = useMutation({
     mutationFn: (id: string) => plansApi.togglePlanStatus(id),
@@ -235,7 +244,11 @@ export default function PlansPage() {
   const openEdit = (plan: MembershipPlan) => router.push(`/gym/plans/${plan.id}/edit`)
   const openPricing = (plan: MembershipPlan) => router.push(`/gym/plans/${plan.id}/pricing`)
 
-  const plans = data?.data?.plans ?? []
+  const allPlans = data?.data?.plans ?? []
+  // The list is filtered here, so the lock and branch checks below still see every plan.
+  const plans = allPlans
+  const shownPlans = audienceFilter === 'all' ? allPlans : allPlans.filter((p) => planAudience(p) === audienceFilter)
+  const hasAudiences = allPlans.some((p) => !!p.audience)
   const branchIds = activeBranches.map((b) => b.id)
   const mustStay = (plan: MembershipPlan) => isLastVisiblePlan(plan, plans, branchIds)
   const notLive = branchesWithoutVisiblePlan(activeBranches, plans)
@@ -264,10 +277,25 @@ export default function PlansPage() {
           </Alert>
         )}
 
+        {hasAudiences && (
+          <div className="mb-4 flex items-center gap-2" data-testid="audience-filter">
+            <span className="text-sm text-muted-foreground">Audience</span>
+            <Select value={audienceFilter} onValueChange={(v) => setAudienceFilter(v as PlanAudience | 'all')}>
+              <SelectTrigger className="w-44" aria-label="Filter by audience"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All audiences</SelectItem>
+                {filterChoices.map((a) => <SelectItem key={a} value={a}>{AUDIENCE_LABEL[a]}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
+        )}
+
         {isLoading ? (
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {[1, 2, 3].map((i) => <Skeleton key={i} className="h-64 rounded-lg" />)}
           </div>
+        ) : loadError && isNotFound(loadError) ? (
+          <Alert data-testid="plans-not-found"><AlertDescription>{NOT_FOUND_COPY}</AlertDescription></Alert>
         ) : loadError ? (
           <ErrorState error={loadError} what="your membership plans" onRetry={() => refetch()} />
         ) : plans.length === 0 ? (
@@ -277,9 +305,11 @@ export default function PlansPage() {
             description="Create your first membership plan to start enrolling members"
             action={<Button onClick={openCreate}><Plus className="h-4 w-4 mr-2" />Create Plan</Button>}
           />
+        ) : shownPlans.length === 0 ? (
+          <EmptyState icon={CreditCard} title="No plans for this audience" description="Try another audience." />
         ) : (
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {plans.map((plan) => (
+            {shownPlans.map((plan) => (
               <PlanCard
                 key={plan.id}
                 plan={plan}

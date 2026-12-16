@@ -26,7 +26,7 @@ import { organizationsApi } from '@/lib/api/organizations'
 import { describeRequestError } from '@/lib/api/request-errors'
 import { formatCurrency } from '@/lib/utils'
 import { planDisplayName } from '@/lib/plans/plan-display'
-import { MEMBERSHIP_TYPE_LABEL, hasPricingContract, mayDo, optionDuration, optionsOf, whyNot } from '@/lib/pricing/options'
+import { MEMBERSHIP_TYPE_LABEL, hasPricingContract, mayDo, optionDiscountText, optionName, optionTitle, optionsOf, whyNot } from '@/lib/pricing/options'
 import type { PricingOption } from '@/lib/pricing/types'
 import { useToast } from '@/hooks/use-toast'
 
@@ -131,21 +131,21 @@ export default function ManagePricingPage() {
                     <Card key={o.id} data-testid={`option-${o.id}`} className={archived ? 'opacity-60' : undefined}>
                       <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4">
                         <div className="min-w-0">
-                          <p className="font-medium">{o.label}</p>
+                          <p className="font-medium">{optionName(o)}</p>
                           <p className="text-sm text-muted-foreground">
-                            {optionDuration(o)} · {MEMBERSHIP_TYPE_LABEL[o.membershipType] ?? o.membershipType}
+                            {o.displayName ? `${optionTitle(o)} · ` : ''}{MEMBERSHIP_TYPE_LABEL[o.membershipType] ?? o.membershipType}{optionDiscountText(o, (n) => money(n)) ? ` · ${optionDiscountText(o, (n) => money(n))}` : ''}
                           </p>
                         </div>
                         <div className="text-right">
-                          <p className="font-semibold" data-testid={`option-price-${o.id}`}>{money(o.price, o.currency)}</p>
+                          <p className="font-semibold" data-testid={`option-price-${o.id}`}>{money(o.price)}</p>
                           {o.effectiveMonthly != null && (
-                            <p className="text-xs text-muted-foreground" data-testid={`option-monthly-${o.id}`}>{money(o.effectiveMonthly, o.currency)} a month</p>
+                            <p className="text-xs text-muted-foreground" data-testid={`option-monthly-${o.id}`}>{money(o.effectiveMonthly)} a month</p>
                           )}
                         </div>
                         <StatusBadge status={o.status} />
                         <DropdownMenu>
                           <DropdownMenuTrigger asChild>
-                            <Button variant="ghost" size="icon-sm" aria-label={`Actions for ${o.label}`}><MoreHorizontal className="h-4 w-4" /></Button>
+                            <Button variant="ghost" size="icon-sm" aria-label={`Actions for ${optionTitle(o)}`}><MoreHorizontal className="h-4 w-4" /></Button>
                           </DropdownMenuTrigger>
                           <DropdownMenuContent align="end">
                             <DropdownMenuItem onClick={() => setPreviewing(o)}>Preview price</DropdownMenuItem>

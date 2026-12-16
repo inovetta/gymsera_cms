@@ -11,7 +11,7 @@ import { PriceLines } from '@/components/features/pricing/price-lines'
 import { pricingApi } from '@/lib/api/pricing'
 import { describeRequestError } from '@/lib/api/request-errors'
 import { formatCurrency, formatDate } from '@/lib/utils'
-import { optionDuration } from '@/lib/pricing/options'
+import { optionTitle } from '@/lib/pricing/options'
 import type { PricingOption } from '@/lib/pricing/types'
 
 /**
@@ -37,13 +37,13 @@ export function PreviewDialog({ open, onOpenChange, planId, planBranchId, option
     enabled: open && !!option && (!needsBranch || !!branchId),
   })
   const preview = query.data?.data
-  const currency = preview?.currency ?? option?.currency ?? undefined
+  const currency = preview?.currency ?? undefined
 
   return (
     <ScrollDialog open={open} onOpenChange={onOpenChange} size="md">
       <ScrollDialogHeader>
         <ScrollDialogTitle>Price preview</ScrollDialogTitle>
-        <ScrollDialogDescription>{option ? `${option.label} · ${optionDuration(option)}` : ''}. This is what the server charges a new member.</ScrollDialogDescription>
+        <ScrollDialogDescription>{option ? optionTitle(option) : ''}. This is what the server charges a new member.</ScrollDialogDescription>
       </ScrollDialogHeader>
       <ScrollDialogBody className="space-y-4">
         {needsBranch && (

@@ -35,8 +35,8 @@ vi.mock('@/components/ui/dropdown-menu', () => ({
 
 const allowAll = { add: { allowed: true }, edit: { allowed: true }, deactivate: { allowed: true }, duplicate: { allowed: true }, archive: { allowed: true } }
 const opt = (over: Record<string, unknown>) => ({
-  id: 'o1', label: 'Monthly', durationUnit: 'MONTH', durationValue: 1, membershipType: 'INDIVIDUAL', price: '4000.00',
-  status: 'ACTIVE', durationLabel: '1 month', effectiveMonthly: '4000.00', currency: 'PKR', ...over,
+  id: 'o1', durationUnit: 'MONTH', durationValue: 1, membershipType: 'INDIVIDUAL', price: '4000.00',
+  status: 'ACTIVE', durationLabel: '1 month', effectiveMonthly: '4000.00', audience: 'EVERYONE', ...over,
 })
 const legacy = {
   id: 'p1', businessId: 'g1', branchId: 'b1', name: 'Premium', durationType: 'MONTHLY', durationValue: 1, price: '4000.00',
@@ -49,8 +49,8 @@ const withOptions = {
   allowedActions: { pricingOptions: allowAll },
   pricingOptions: [
     opt({ id: 'o1' }),
-    opt({ id: 'o3', label: '3 months', durationValue: 3, durationLabel: '3 months', price: '11400.00', effectiveMonthly: '3800.00' }),
-    opt({ id: 'o9', label: 'Old', status: 'ARCHIVED', durationLabel: '1 month' }),
+    opt({ id: 'o3', durationValue: 3, durationLabel: '3 months', price: '11400.00', effectiveMonthly: '3800.00' }),
+    opt({ id: 'o9', status: 'ARCHIVED', durationValue: 6, durationLabel: '6 months' }),
   ],
 }
 const branches = [{ id: 'b1', branchName: 'Uptown', status: 'ACTIVE', currency: 'PKR' }]
@@ -77,7 +77,7 @@ describe('NEW-432: the plan card', () => {
     const list = screen.getByTestId('plan-options-p1')
     expect(within(list).getByText('3 months')).toBeInTheDocument()
     expect(within(list).getByText('Rs 11,400')).toBeInTheDocument()
-    expect(within(list).queryByText(/old/i)).not.toBeInTheDocument()
+    expect(within(list).queryByText('6 months')).not.toBeInTheDocument()
   })
 
   it('a plan with one active option shows no "From"', async () => {

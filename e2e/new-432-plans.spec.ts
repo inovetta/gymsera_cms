@@ -12,8 +12,8 @@ import { BRANCH_ID, answerShell, contextFor, json, signIn } from './support/api'
 const PLAN_ID = '77777777-7777-4777-8777-777777777777';
 const allow = { add: { allowed: true }, edit: { allowed: true }, deactivate: { allowed: true }, duplicate: { allowed: true }, archive: { allowed: true } };
 const option = (over: Record<string, unknown>) => ({
-  id: 'o1', label: 'Monthly', durationUnit: 'MONTH', durationValue: 1, membershipType: 'INDIVIDUAL', price: '4000.00',
-  status: 'ACTIVE', durationLabel: '1 month', effectiveMonthly: '4000.00', currency: 'PKR', ...over,
+  id: 'o1', durationUnit: 'MONTH', durationValue: 1, membershipType: 'INDIVIDUAL', price: '4000.00',
+  status: 'ACTIVE', durationLabel: '1 month', effectiveMonthly: '4000.00', audience: 'WOMEN', ...over,
 });
 const legacyPlan = {
   id: PLAN_ID, businessId: 'g1', branchId: BRANCH_ID, name: 'Premium', durationType: 'MONTHLY', durationValue: 1,
@@ -22,10 +22,12 @@ const legacyPlan = {
 };
 const newPlan = {
   ...legacyPlan,
+  audience: 'WOMEN',
+  activeSubscriptionCount: 4,
   startingPrice: '3800.00',
   savings: { amount: '600.00', percent: '5.00', comparisonLabel: 'against 3 monthly payments' },
   allowedActions: { pricingOptions: allow },
-  pricingOptions: [option({ id: 'o1' }), option({ id: 'o3', label: '3 months', durationValue: 3, durationLabel: '3 months', price: '11400.00', effectiveMonthly: '3800.00' })],
+  pricingOptions: [option({ id: 'o1' }), option({ id: 'o3', durationValue: 3, durationLabel: '3 months', price: '11400.00', effectiveMonthly: '3800.00' })],
 };
 
 async function serve(page: Page, plan: unknown) {
@@ -66,6 +68,26 @@ test.describe('NEW-432: plans and pricing options', () => {
     await expect(page.getByTestId(`plan-price-${PLAN_ID}`)).toContainText('3,800');
     await expect(page.getByTestId(`plan-savings-${PLAN_ID}`)).toContainText('against 3 monthly payments');
     await expect(page.getByTestId(`plan-options-${PLAN_ID}`)).toContainText('3 months');
+  });
+
+  test('the card shows the audience badge and the list can be filtered by audience', async ({ page }) => {
+    await serve(page, newPlan);
+    await page.goto('/gym/plans');
+    await expect(page.getByTestId(`plan-audience-${PLAN_ID}`)).toHaveText('Women only');
+    await page.getByRole('combobox', { name: 'Filter by audience' }).click();
+    await page.getByRole('option', { name: 'Men only', exact: true }).click();
+    await expect(page.getByTestId(`plan-card-${PLAN_ID}`)).toHaveCount(0);
+  });
+
+  test('changing the audience of a plan with members shows the warning and the dialog-free form fits', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await serve(page, newPlan);
+    await page.goto(`/gym/plans/${PLAN_ID}/edit`);
+    await expect(page.getByLabel(/plan name/i)).toHaveValue('Premium');
+    await page.getByRole('combobox', { name: 'Audience' }).click();
+    await page.getByRole('option', { name: 'Everyone', exact: true }).click();
+    await expect(page.getByTestId('audience-warning')).toContainText('Existing members are not affected; it only changes who can buy from now on.');
+    await inViewport(page, page.getByRole('button', { name: 'Save Changes' }));
   });
 
   test('a server without pricing options keeps the old card', async ({ page }) => {
