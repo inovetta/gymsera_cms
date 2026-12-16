@@ -179,7 +179,7 @@ test.describe('NEW-435: reception desk attach', () => {
     expect(calls.enrolls[0]).toMatchObject({ quoteId: 'q-ref', pricingOptionId: 'o1', membershipType: 'INDIVIDUAL' });
     expect(calls.enrolls[0]).not.toHaveProperty('referralPartnerId');
     // Sent for approval (REQUEST tier): the toast says so.
-    await expect(page.getByText('Sent for approval')).toBeVisible();
+    await expect(page.getByText('Sent for approval', { exact: true })).toBeVisible();
   });
 
   test('staff without referrals.attach see no referral fields', async ({ page }) => {

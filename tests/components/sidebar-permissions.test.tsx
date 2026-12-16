@@ -1,13 +1,13 @@
 import React from 'react'
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { cleanup, render, screen, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { Sidebar } from '@/components/layout/sidebar'
 import { meApi, MyContext } from '@/lib/api/me'
 import { approvalsApi } from '@/lib/api/approvals'
 import { organizationsApi } from '@/lib/api/organizations'
 import { apiError, ok } from '../fixtures/team'
-import { branchManagerContext, orgAdminContext, ownerContext, plainMemberContext, twoOrgContext } from '../fixtures/context'
+import { branchManagerContext, orgAdminContext, ownerContext, plainMemberContext, twoOrgContext, withPermissions } from '../fixtures/context'
 import { useSelectedOrgStore } from '@/stores/selected-org.store'
 
 vi.mock('next/navigation', () => ({
@@ -39,6 +39,9 @@ const GYM_PAGES = [
   'Business Profile', 'Branches', 'Plans', 'Members', 'Team & access', 'Approvals',
   'Subscriptions', 'Attendance', 'Access devices', 'Payments', 'Invoices', 'Ledger', 'Payouts', 'Trainers', 'Reports',
 ]
+
+// NEW-435: the owner holds every key, so Referrals sits after Members; the Org Admin fixture holds no referrals key.
+const OWNER_PAGES = GYM_PAGES.flatMap((t) => (t === 'Members' ? [t, 'Referrals'] : [t]))
 
 let getContext: ReturnType<typeof vi.spyOn>
 let getMine: ReturnType<typeof vi.spyOn>
@@ -125,12 +128,20 @@ describe('Sidebar — menu follows effective permissions, not the account role (
     expect(titles).toContain('Approvals')
   })
 
+  it('NEW-435: Referrals appears with referrals.view at a branch and not without it', async () => {
+    renderSidebar(withPermissions(branchManagerContext, ['referrals.view']))
+    expect(await menu()).toContain('Referrals')
+    cleanup()
+    renderSidebar(branchManagerContext)
+    expect(await menu()).not.toContain('Referrals')
+  })
+
   it('the owner still sees everything, including the account settings', async () => {
     accountRole = 'GYM_HOST'
     getMine.mockResolvedValue(ok({ organization: { status: 'ACTIVE' }, subscription: null }) as never)
     renderSidebar(ownerContext)
 
-    expect(await menu()).toEqual(['Dashboard', 'Businesses', ...GYM_PAGES, 'My Committee', 'Organization Profile', 'Subscription & Billing'])
+    expect(await menu()).toEqual(['Dashboard', 'Businesses', ...OWNER_PAGES, 'My Committee', 'Organization Profile', 'Subscription & Billing'])
   })
 
   it('an owner whose organization is not active sees the settings but no gym pages (unchanged)', async () => {
