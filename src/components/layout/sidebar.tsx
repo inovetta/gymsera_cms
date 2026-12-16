@@ -40,6 +40,7 @@ import {
   ScanFace,
   Flag,
   PiggyBank,
+  Gift,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useAuth } from '@/hooks/use-auth'
@@ -94,6 +95,7 @@ const navSections: NavSection[] = [
       { title: 'Branches', href: '/gym/branches', icon: GitBranch, permission: 'branch.settings', scope: 'org' },
       { title: 'Plans', href: '/gym/plans', icon: CreditCard, permission: 'plans.view', scope: 'branch' },
       { title: 'Members', href: '/gym/members', icon: Users, permission: 'members.view', scope: 'branch' },
+      { title: 'Referrals', href: '/gym/referrals', icon: Gift, permission: 'referrals.view', scope: 'branch' },
       // The /team and /approvals endpoints resolve org-wide grants only.
       { title: 'Team & access', href: '/gym/team', icon: UserCog, permission: 'team.view', scope: 'org' },
       { title: 'Approvals', href: '/gym/approvals', icon: ClipboardCheck, permission: 'approvals.view', scope: 'org' },

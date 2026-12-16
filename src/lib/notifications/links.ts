@@ -33,6 +33,9 @@ export function resolveNotificationPath(
   if (path === '/host/committees') return '/gym/committee'
   const committee = /^\/host\/committees\/([^/]+)$/.exec(path)
   if (committee) return `/gym/committee/${committee[1]}`
+  // NEW-435: the partner notifications (added, suspended, joined, limit nearly reached) open that partner.
+  const partner = /^\/host\/referrals\/partners\/([^/]+)$/.exec(path)
+  if (partner) return `/gym/referrals/partners/${partner[1]}`
   if (path === '/notifications') return '/notifications'
   // `/admin/organizations/<organizationId>` is filled in by the server; the id is a path segment.
   if (/^\/admin\/organizations\/[^/]+$/.test(path)) return path
