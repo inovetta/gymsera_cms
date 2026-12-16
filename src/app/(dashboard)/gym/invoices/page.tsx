@@ -12,7 +12,8 @@ import { Button } from '@/components/ui/button'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Card, CardContent, CardHeader } from '@/components/ui/card'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { ScrollDialog, ScrollDialogBody, ScrollDialogFooter, ScrollDialogHeader, ScrollDialogTitle } from '@/components/ui/scroll-dialog'
+import { PriceLines } from '@/components/features/pricing/price-lines'
 import { Separator } from '@/components/ui/separator'
 import { invoicesApi } from '@/lib/api/invoices'
 import { Invoice } from '@/types'
@@ -179,60 +180,74 @@ export default function InvoicesPage() {
         </Card>
       </div>
 
-      {/* Invoice Detail Dialog */}
-      <Dialog open={!!selectedInvoice} onOpenChange={(open) => !open && setSelectedInvoice(null)}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Invoice {selectedInvoice?.invoiceNo}</DialogTitle>
-          </DialogHeader>
-          {selectedInvoice && (
-            <div className="space-y-4">
-              <div className="flex justify-between">
-                <div>
-                  <p className="text-sm text-muted-foreground">Member</p>
-                  <p className="font-medium">{selectedInvoice.user?.fullName ?? '—'}</p>
-                  <MemberEmailLine person={selectedInvoice.user} className="text-sm text-muted-foreground" />
-                </div>
-                <StatusBadge status={selectedInvoice.status} />
+      {/* Invoice Detail Dialog: the header and the close button stay on screen; the lines scroll (NEW-432). */}
+      <ScrollDialog open={!!selectedInvoice} onOpenChange={(open) => !open && setSelectedInvoice(null)} size="lg">
+        <ScrollDialogHeader>
+          <ScrollDialogTitle>Invoice {selectedInvoice?.invoiceNo}</ScrollDialogTitle>
+        </ScrollDialogHeader>
+        {selectedInvoice && (
+          <ScrollDialogBody className="space-y-4">
+            <div className="flex justify-between">
+              <div>
+                <p className="text-sm text-muted-foreground">Member</p>
+                <p className="font-medium">{selectedInvoice.user?.fullName ?? '—'}</p>
+                <MemberEmailLine person={selectedInvoice.user} className="text-sm text-muted-foreground" />
               </div>
-              <Separator />
-              <div className="space-y-2">
-                <div className="flex justify-between text-sm">
-                  <span className="text-muted-foreground">Type</span>
-                  <span>{selectedInvoice.invoiceType}</span>
-                </div>
-                <div className="flex justify-between text-sm">
-                  <span className="text-muted-foreground">Subtotal</span>
-                  <span>{formatMoney(selectedInvoice.subtotal)}</span>
-                </div>
-                <Separator />
-                <div className="flex justify-between font-semibold">
-                  <span>Total</span>
-                  <span>{formatMoney(selectedInvoice.totalAmount)}</span>
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-4 text-sm">
-                <div>
-                  <p className="text-muted-foreground">Issued</p>
-                  <p>{formatDate(selectedInvoice.createdAt)}</p>
-                </div>
-                {selectedInvoice.dueDate && (
-                  <div>
-                    <p className="text-muted-foreground">Due Date</p>
-                    <p>{formatDate(selectedInvoice.dueDate)}</p>
-                  </div>
-                )}
-                {selectedInvoice.paidAt && (
-                  <div>
-                    <p className="text-muted-foreground">Paid At</p>
-                    <p>{formatDate(selectedInvoice.paidAt)}</p>
-                  </div>
-                )}
-              </div>
+              <StatusBadge status={selectedInvoice.status} />
             </div>
-          )}
-        </DialogContent>
-      </Dialog>
+            <Separator />
+            <div className="space-y-2">
+              <div className="flex justify-between text-sm">
+                <span className="text-muted-foreground">Type</span>
+                <span>{selectedInvoice.invoiceType}</span>
+              </div>
+              {/* NEW-432: itemised lines when the server sent them; older invoices keep subtotal and total. */}
+              {selectedInvoice.lines && selectedInvoice.lines.length > 0 ? (
+                <PriceLines
+                  lines={selectedInvoice.lines}
+                  taxLine={selectedInvoice.taxLine}
+                  total={selectedInvoice.totalAmount}
+                  currency={selectedInvoice.currency}
+                  testIdPrefix="invoice-line"
+                />
+              ) : (
+                <>
+                  <div className="flex justify-between text-sm">
+                    <span className="text-muted-foreground">Subtotal</span>
+                    <span>{formatMoney(selectedInvoice.subtotal)}</span>
+                  </div>
+                  <Separator />
+                  <div className="flex justify-between font-semibold">
+                    <span>Total</span>
+                    <span>{formatMoney(selectedInvoice.totalAmount)}</span>
+                  </div>
+                </>
+              )}
+            </div>
+            <div className="grid grid-cols-2 gap-4 text-sm">
+              <div>
+                <p className="text-muted-foreground">Issued</p>
+                <p>{formatDate(selectedInvoice.createdAt)}</p>
+              </div>
+              {selectedInvoice.dueDate && (
+                <div>
+                  <p className="text-muted-foreground">Due Date</p>
+                  <p>{formatDate(selectedInvoice.dueDate)}</p>
+                </div>
+              )}
+              {selectedInvoice.paidAt && (
+                <div>
+                  <p className="text-muted-foreground">Paid At</p>
+                  <p>{formatDate(selectedInvoice.paidAt)}</p>
+                </div>
+              )}
+            </div>
+          </ScrollDialogBody>
+        )}
+        <ScrollDialogFooter>
+          <Button type="button" variant="outline" onClick={() => setSelectedInvoice(null)}>Close</Button>
+        </ScrollDialogFooter>
+      </ScrollDialog>
     </>
   )
 }

@@ -1,3 +1,4 @@
+import type { PlanSavings, PricingOption, PricingOptionActions, PriceLine } from '@/lib/pricing/types'
 export type UserRole = 'MEMBER' | 'TRAINER' | 'BRANCH_MANAGER' | 'GYM_HOST' | 'PLATFORM_ADMIN'
 export type UserStatus = 'ACTIVE' | 'INACTIVE' | 'SUSPENDED' | 'PENDING_DELETION' | 'DELETED'
 export type OrganizationStatus = 'DRAFT' | 'PENDING_REVIEW' | 'UNDER_REVIEW' | 'APPROVED' | 'REJECTED' | 'SUSPENDED' | 'ACTIVE' | 'PENDING_DELETION' | 'DELETED'
@@ -286,6 +287,14 @@ export interface MembershipPlan {
   currency?: string
   posterUrl?: string
   branch?: Branch
+  /** NEW-432: absent on an API without the contract; every screen then shows the plan's own price. */
+  pricingOptions?: PricingOption[]
+  /** NEW-432: the lowest active purchasable option's price, as the server computed it. */
+  startingPrice?: number | string | null
+  /** NEW-432: `null` or absent = nothing to show. */
+  savings?: PlanSavings | null
+  /** NEW-432: `allowedActions.pricingOptions.{add,edit,deactivate,duplicate,archive}`. */
+  allowedActions?: { pricingOptions?: PricingOptionActions } | null
 }
 
 export interface MemberSubscription {
@@ -390,6 +399,11 @@ export interface Invoice {
   paidAt?: string
   createdAt: string
   user?: User
+  /** NEW-432: itemised lines; absent on older invoices and an older API. A discount's amount is negative. */
+  lines?: PriceLine[] | null
+  /** NEW-432: null = no tax was charged, so no tax row. */
+  taxLine?: PriceLine | null
+  currency?: string | null
 }
 
 export interface Trainer {

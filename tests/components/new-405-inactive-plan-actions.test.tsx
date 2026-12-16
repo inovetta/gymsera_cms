@@ -12,6 +12,7 @@ import { ok } from '../fixtures/team'
  * found" (membership-plan.service.js#updatePlan looks for status ACTIVE). A deactivated plan
  * (status ACTIVE, isDeactivated) was labelled "Deactivate", so there was no "Activate" to press.
  */
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }) }))
 vi.mock('@/components/layout/header', () => ({ Header: () => <div /> }))
 vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast: vi.fn() }) }))
 globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} } as unknown as typeof ResizeObserver

@@ -6,6 +6,7 @@ import { Switch } from '@/components/ui/switch'
 import { subscriptionsApi } from '@/lib/api/subscriptions'
 import { readCharge } from '@/lib/payments/charge'
 import { formatMinor, toMinor } from '@/lib/money'
+import { PriceLines } from '@/components/features/pricing/price-lines'
 
 interface ChargeBreakdownProps {
   planId?: string
@@ -69,12 +70,17 @@ export function ChargeBreakdown({
 
   return (
     <div data-testid="charge-breakdown" className="rounded-md border bg-muted/40 p-3 space-y-2 text-sm">
-      {rows.map(([label, amount]) => (
-        <div key={label} className="flex justify-between">
-          <span className="text-muted-foreground">{label}</span>
-          <span data-testid={`charge-${label.split(' ')[0].toLowerCase()}`}>{money(amount)}</span>
-        </div>
-      ))}
+      {/* NEW-432: the server's own lines when it sends them (discounts, deposit, tax); else the three fixed rows. */}
+      {matches && shown?.lines ? (
+        <PriceLines lines={shown.lines} taxLine={shown.taxLine} currency={currency || 'PKR'} testIdPrefix="charge-line" />
+      ) : (
+        rows.map(([label, amount]) => (
+          <div key={label} className="flex justify-between">
+            <span className="text-muted-foreground">{label}</span>
+            <span data-testid={`charge-${label.split(' ')[0].toLowerCase()}`}>{money(amount)}</span>
+          </div>
+        ))
+      )}
       <div className="flex justify-between font-semibold">
         <span>Total</span>
         <span data-testid="charge-total">{total === undefined || total === null ? '…' : money(total)}</span>
