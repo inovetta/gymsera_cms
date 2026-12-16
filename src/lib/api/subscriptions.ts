@@ -11,6 +11,12 @@ export interface GetSubscriptionsParams {
   userId?: string
   /** NEW-420 (contract A12): leave out for every row. */
   view?: 'new_member_requests' | 'regular'
+  /** NEW-432: filters by what was bought; matching rows carry optionId, durationLabel, membershipType, audience. */
+  pricingOptionId?: string
+  durationUnit?: 'DAY' | 'WEEK' | 'MONTH' | 'YEAR'
+  durationValue?: number
+  membershipType?: 'INDIVIDUAL' | 'FAMILY'
+  audience?: 'EVERYONE' | 'WOMEN' | 'MEN'
 }
 
 export interface PreviewSubscriptionPayload {

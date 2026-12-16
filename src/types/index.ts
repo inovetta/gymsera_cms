@@ -1,4 +1,4 @@
-import type { PlanSavings, PricingOption, PricingOptionActions, PriceLine } from '@/lib/pricing/types'
+import type { PlanAudience, PlanSavings, PricingOption, PricingOptionActions, PriceLine, PricingRowFields } from '@/lib/pricing/types'
 export type UserRole = 'MEMBER' | 'TRAINER' | 'BRANCH_MANAGER' | 'GYM_HOST' | 'PLATFORM_ADMIN'
 export type UserStatus = 'ACTIVE' | 'INACTIVE' | 'SUSPENDED' | 'PENDING_DELETION' | 'DELETED'
 export type OrganizationStatus = 'DRAFT' | 'PENDING_REVIEW' | 'UNDER_REVIEW' | 'APPROVED' | 'REJECTED' | 'SUSPENDED' | 'ACTIVE' | 'PENDING_DELETION' | 'DELETED'
@@ -293,11 +293,15 @@ export interface MembershipPlan {
   startingPrice?: number | string | null
   /** NEW-432: `null` or absent = nothing to show. */
   savings?: PlanSavings | null
-  /** NEW-432: `allowedActions.pricingOptions.{add,edit,deactivate,duplicate,archive}`. */
-  allowedActions?: { pricingOptions?: PricingOptionActions } | null
+  /** NEW-432: `allowedActions.pricingOptions.{add,edit,deactivate,duplicate,archive}`; `pricingOptionsById` is per option. */
+  allowedActions?: { pricingOptions?: PricingOptionActions; pricingOptionsById?: Record<string, PricingOptionActions> } | null
+  /** NEW-432: who may buy it. Absent on an older API (read as everyone). */
+  audience?: PlanAudience
+  /** NEW-432: in the plan PATCH reply: subscriptions ACTIVE or FROZEN on this plan. */
+  activeSubscriptionCount?: number
 }
 
-export interface MemberSubscription {
+export interface MemberSubscription extends PricingRowFields {
   id: string
   /** NEW-426: the gym's own record of the member's gender; absent on an older server or without members.gender.view. */
   gymGender?: 'MALE' | 'FEMALE' | null
@@ -343,7 +347,7 @@ export interface AttendanceLog {
   branch?: Pick<Branch, 'id' | 'branchName'> | null
 }
 
-export interface Payment {
+export interface Payment extends PricingRowFields {
   id: string
   userId: string
   paymentFor: string

@@ -21,10 +21,12 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { plansApi } from '@/lib/api/plans'
 import { organizationsApi } from '@/lib/api/organizations'
 import { ERROR_COPY_FALLBACK } from '@/lib/api/error-copy'
-import { plainRequestError } from '@/lib/api/request-errors'
+import { genderScopeFrom } from '@/lib/members/gym-gender'
+import { AUDIENCE_CHANGE_WARNING, audienceChoices } from '@/lib/pricing/audience'
+import { NOT_FOUND_COPY, isNotFound, pricingErrorMessage } from '@/lib/pricing/errors'
 import { isLastVisiblePlan } from '@/lib/plans/plan-display'
 import { EMPTY_PLAN_FORM, PlanForm, createPayload, planSchema, updatePayload } from '@/lib/plans/plan-form'
-import { hasPricingContract, optionsOf } from '@/lib/pricing/options'
+import { AUDIENCE_LABEL, hasPricingContract, optionsOf, planAudience } from '@/lib/pricing/options'
 import { useToast } from '@/hooks/use-toast'
 
 const LAST_VISIBLE_PLAN = ERROR_COPY_FALLBACK.last_visible_plan.en
@@ -35,6 +37,7 @@ const SECTIONS = [
   ['fees', 'Fees'],
   ['rules', 'Rules'],
   ['visibility', 'Visibility'],
+  ['audience', 'Who can buy'],
 ] as const
 
 /**
@@ -75,16 +78,17 @@ export function PlanFormPage({ planId }: { planId?: string }) {
       freezeLimitDays: plan.freezeLimitDays,
       isTrial: plan.isTrial,
       isPublic: !!plan.isPublic || editLocked,
+      audience: planAudience(plan),
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [plan?.id])
 
   const failed = (fallback: string) => (err: unknown) =>
-    toast({ title: 'Error', description: plainRequestError(err, fallback), variant: 'destructive' })
+    toast({ title: 'Error', description: pricingErrorMessage(err, fallback), variant: 'destructive' })
 
-  const done = (title: string) => {
+  const done = (title: string, description?: string) => {
     queryClient.invalidateQueries({ queryKey: ['plans'] })
-    toast({ title })
+    toast({ title, description })
     router.push('/gym/plans')
   }
 
@@ -94,14 +98,36 @@ export function PlanFormPage({ planId }: { planId?: string }) {
     onError: failed('The plan was not created. Please try again.'),
   })
   const updateMutation = useMutation({
-    mutationFn: (v: PlanForm) => plansApi.updatePlan(planId!, updatePayload(v)),
-    onSuccess: () => done('Plan updated successfully'),
+    mutationFn: (v: PlanForm) => plansApi.updatePlan(planId!, updatePayload(v, plan ? planAudience(plan) : undefined)),
+    onSuccess: (res, v) => {
+      // The reply counts the ACTIVE and FROZEN members; say so when the audience was what changed.
+      const count = res?.data?.plan?.activeSubscriptionCount ?? plan?.activeSubscriptionCount ?? 0
+      const changed = !!plan && v.audience !== planAudience(plan)
+      done('Plan updated successfully', changed && count > 0 ? `${count} current member${count === 1 ? '' : 's'} on this plan. ${AUDIENCE_CHANGE_WARNING}` : undefined)
+    },
     onError: failed('The plan was not saved. Please try again.'),
   })
   const saving = createMutation.isPending || updateMutation.isPending
   const onSubmit = (v: PlanForm) => (editing ? updateMutation.mutate(v) : createMutation.mutate(v))
 
   const chosenBranchId = form.watch('branchId')
+  const chosenAudience = form.watch('audience')
+
+  // NEW-427: a restricted staff member may write only their own audience. The server tells us through the member list's scope.
+  const scopeBranch = chosenBranchId && chosenBranchId !== 'gym-wide' ? chosenBranchId : undefined
+  const scopeQuery = useQuery({
+    queryKey: ['gym-member-gender-caps', scopeBranch ?? 'all'],
+    queryFn: () => organizationsApi.getMembers({ ...(scopeBranch ? { branchId: scopeBranch } : {}), limit: 1 }),
+  })
+  const scope = genderScopeFrom(scopeQuery.data)
+  const choices = audienceChoices(scope)
+  useEffect(() => {
+    // Create only: a restricted staff member's default is their own audience (EVERYONE is not allowed).
+    if (!editing && scopeQuery.isSuccess && !choices.includes(chosenAudience)) form.setValue('audience', choices[0])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editing, scopeQuery.isSuccess, scope])
+  const audienceChanged = editing && !!plan && chosenAudience !== planAudience(plan)
+  const showAudienceWarning = audienceChanged && (plan?.activeSubscriptionCount ?? 1) > 0
   const formCurrency =
     (plan?.currency && plan.branchId === (chosenBranchId === 'gym-wide' ? undefined : chosenBranchId) ? plan.currency : null) ||
     activeBranches.find((b) => b.id === chosenBranchId)?.currency ||
@@ -110,6 +136,8 @@ export function PlanFormPage({ planId }: { planId?: string }) {
     null
 
   const missing = editing && !plansQuery.isLoading && !plansQuery.error && !plan
+  // An out-of-scope plan is a 404 from the server: a normal not-found state, not a failure.
+  const loadNotFound = !!plansQuery.error && isNotFound(plansQuery.error)
   const withOptions = !!plan && hasPricingContract(plan) && optionsOf(plan).length > 0
 
   return (
@@ -124,6 +152,8 @@ export function PlanFormPage({ planId }: { planId?: string }) {
 
             {editing && plansQuery.isLoading ? (
               <div className="space-y-4">{[1, 2, 3].map((i) => <Skeleton key={i} className="h-40 rounded-lg" />)}</div>
+            ) : loadNotFound ? (
+              <Alert data-testid="plan-not-found"><AlertDescription>{NOT_FOUND_COPY}</AlertDescription></Alert>
             ) : plansQuery.error ? (
               <ErrorState error={plansQuery.error} what="this plan" onRetry={() => plansQuery.refetch()} />
             ) : missing ? (
@@ -286,6 +316,37 @@ export function PlanFormPage({ planId }: { planId?: string }) {
                           </FormControl>
                         </FormItem>
                       )} />
+                    </CardContent>
+                  </Card>
+
+                  <Card id="section-audience" data-testid="section-audience">
+                    <CardHeader>
+                      <CardTitle className="text-base">Who can buy</CardTitle>
+                      <CardDescription>Who this plan is offered to. It never affects check-in or device access.</CardDescription>
+                    </CardHeader>
+                    <CardContent className="space-y-3">
+                      <FormField control={form.control} name="audience" render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Audience</FormLabel>
+                          <Select onValueChange={field.onChange} value={field.value} disabled={!scopeQuery.isSuccess && !scopeQuery.isError}>
+                            <FormControl><SelectTrigger aria-label="Audience"><SelectValue /></SelectTrigger></FormControl>
+                            <SelectContent>
+                              {(field.value && !choices.includes(field.value) ? [field.value, ...choices] : choices).map((a) => (
+                                <SelectItem key={a} value={a} disabled={!choices.includes(a)}>{AUDIENCE_LABEL[a]}</SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                          <FormMessage />
+                        </FormItem>
+                      )} />
+                      {showAudienceWarning && (
+                        <Alert data-testid="audience-warning">
+                          <AlertDescription>
+                            {plan?.activeSubscriptionCount ? `${plan.activeSubscriptionCount} current member${plan.activeSubscriptionCount === 1 ? '' : 's'} on this plan. ` : ''}
+                            {AUDIENCE_CHANGE_WARNING}
+                          </AlertDescription>
+                        </Alert>
+                      )}
                     </CardContent>
                   </Card>
                 </form>

@@ -1,0 +1,114 @@
+'use client'
+
+import { useEffect, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { Button } from '@/components/ui/button'
+import { Label } from '@/components/ui/label'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { ConcessionDialog } from '@/components/features/pricing/concession-dialog'
+import { PriceLines } from '@/components/features/pricing/price-lines'
+import { staffQuoteApi } from '@/lib/api/pricing'
+import { pricingErrorMessage } from '@/lib/pricing/errors'
+import { optionDiscountText, optionTitle } from '@/lib/pricing/options'
+import { formatCurrency, formatDate } from '@/lib/utils'
+import type { Concession, MembershipType, PricingOption } from '@/lib/pricing/types'
+
+export interface QuoteSelection {
+  pricingOptionId: string
+  membershipType: MembershipType
+  quoteId: string
+}
+
+/**
+ * NEW-432: the option choice and the server's quote for a first membership (POST /host/subscriptions/quote).
+ * The CMS prices nothing: it sends who, which plan and option, and an optional concession, and shows the
+ * lines the server returns. The quote id goes back on the enrol call, which uses it (10 minutes, once).
+ */
+export function StaffQuotePanel({ planId, branchId, options, currency, memberId, newMember, mayConcede, onChange }: {
+  planId: string
+  branchId: string
+  options: PricingOption[]
+  currency?: string | null
+  /** An existing member; otherwise `newMember` (name needed before a quote can be made). */
+  memberId?: string
+  newMember?: { fullName: string; gymGender?: 'MALE' | 'FEMALE' | null }
+  mayConcede: boolean
+  onChange: (selection: QuoteSelection | null) => void
+}) {
+  const [optionId, setOptionId] = useState(options[0]?.id ?? '')
+  const [concession, setConcession] = useState<Concession | null>(null)
+  const [dialogOpen, setDialogOpen] = useState(false)
+  const option = options.find((o) => o.id === optionId) ?? options[0]
+  const who = memberId ? { memberId } : newMember?.fullName.trim() ? { newMember: { fullName: newMember.fullName.trim(), ...(newMember.gymGender ? { gymGender: newMember.gymGender } : {}) } } : null
+  const money = (n: number | string) => formatCurrency(Number(n), currency || undefined)
+
+  const query = useQuery({
+    queryKey: ['staff-quote', planId, branchId, option?.id, option?.membershipType, memberId ?? null, who && 'newMember' in who ? who.newMember : null, concession],
+    queryFn: () => staffQuoteApi.firstPayment({
+      ...who!, planId, branchId, pricingOptionId: option!.id, membershipType: option!.membershipType, ...(concession ? { concession } : {}),
+    }),
+    enabled: !!who && !!option,
+    retry: false,
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
+  })
+  const quote = query.data?.data
+  const failure = query.error ? pricingErrorMessage(query.error, 'The price could not be worked out.') : null
+
+  useEffect(() => {
+    onChange(quote?.quoteId && option ? { pricingOptionId: option.id, membershipType: option.membershipType, quoteId: quote.quoteId } : null)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [quote?.quoteId, option?.id])
+
+  return (
+    <div className="space-y-3" data-testid="staff-quote-panel">
+      <div className="space-y-1.5">
+        <Label htmlFor="quote-option">Duration and price *</Label>
+        <Select value={option?.id ?? ''} onValueChange={setOptionId}>
+          <SelectTrigger id="quote-option" aria-label="Duration and price"><SelectValue placeholder="Choose a duration" /></SelectTrigger>
+          <SelectContent>
+            {options.map((o) => {
+              const off = optionDiscountText(o, money)
+              return <SelectItem key={o.id} value={o.id}>{optionTitle(o)} · {money(o.price)}{off ? ` · ${off}` : ''}</SelectItem>
+            })}
+          </SelectContent>
+        </Select>
+      </div>
+
+      {!who && <p className="text-xs text-muted-foreground">Enter the member&apos;s name to see the price.</p>}
+      {who && query.isLoading && <p className="text-xs text-muted-foreground">Working out the amount…</p>}
+      {failure && <p role="alert" className="text-sm text-destructive" data-testid="quote-error">{failure}</p>}
+
+      {quote && (
+        <div className="space-y-2 rounded-md border bg-muted/40 p-3 text-sm" data-testid="charge-breakdown">
+          <PriceLines lines={quote.lines ?? []} taxLine={quote.taxLine} total={quote.total} currency={quote.currency ?? currency} testIdPrefix="quote-line" />
+          {quote.period?.startDate && quote.period?.endDate && (
+            <p className="text-xs text-muted-foreground">{formatDate(quote.period.startDate)} to {formatDate(quote.period.endDate)}</p>
+          )}
+          {quote.joiningFeeIncluded === false && <p className="text-xs text-muted-foreground">No joining fee: it is charged on a first membership only.</p>}
+        </div>
+      )}
+
+      {mayConcede && who && (
+        <div className="flex items-center gap-2">
+          <Button type="button" variant="outline" size="sm" onClick={() => setDialogOpen(true)}>
+            {concession ? 'Edit concession' : 'Give a concession'}
+          </Button>
+          {concession && (
+            <span className="text-xs text-muted-foreground" data-testid="concession-summary">
+              {concession.type === 'PERCENT' ? `${concession.value}% off` : `${money(concession.value)} off`} requested
+            </span>
+          )}
+        </div>
+      )}
+      <ConcessionDialog
+        open={dialogOpen}
+        onOpenChange={setDialogOpen}
+        current={concession}
+        error={concession && failure ? failure : null}
+        onApply={(c) => { setConcession(c); setDialogOpen(false) }}
+        onRemove={() => { setConcession(null); setDialogOpen(false) }}
+      />
+    </div>
+  )
+}

@@ -7,6 +7,7 @@ import { Label } from '@/components/ui/label'
 import { ScrollDialog, ScrollDialogBody, ScrollDialogFooter, ScrollDialogHeader, ScrollDialogTitle, ScrollDialogDescription } from '@/components/ui/scroll-dialog'
 import { toMinor } from '@/lib/money'
 import type { PricingOption } from '@/lib/pricing/types'
+import { optionTitle } from '@/lib/pricing/options'
 
 /** NEW-432: the copy is an inactive draft; the server never activates a duplicate identity. */
 export function DuplicateOptionDialog({ open, onOpenChange, option, pending, error, onSubmit }: {
@@ -20,7 +21,7 @@ export function DuplicateOptionDialog({ open, onOpenChange, option, pending, err
   const [label, setLabel] = useState('')
   const [price, setPrice] = useState('')
   useEffect(() => {
-    if (open && option) { setLabel(`${option.label} (copy)`); setPrice(String(option.price)) }
+    if (open && option) { setLabel(`${optionTitle(option)} (copy)`); setPrice(String(option.price)) }
   }, [open, option])
   const priceOk = toMinor(price) !== null && (toMinor(price) as number) >= 0
   return (

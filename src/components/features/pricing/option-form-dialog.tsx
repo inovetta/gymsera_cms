@@ -8,7 +8,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { ScrollDialog, ScrollDialogBody, ScrollDialogFooter, ScrollDialogHeader, ScrollDialogTitle, ScrollDialogDescription } from '@/components/ui/scroll-dialog'
 import type { PricingOptionPayload, PricingOptionUpdate } from '@/lib/api/pricing'
-import type { DurationUnit, MembershipType, PricingOption } from '@/lib/pricing/types'
+import type { DiscountType, DurationUnit, MembershipType, PricingOption } from '@/lib/pricing/types'
 import { CUSTOM_PRESET, DURATION_PRESETS, UNIT_LABEL, presetFor } from '@/lib/pricing/duration-presets'
 import { toMinor } from '@/lib/money'
 
@@ -21,19 +21,24 @@ interface State {
   price: string
   effectiveFrom: string
   effectiveTo: string
+  discountType: DiscountType
+  discountValue: string
   maxDiscountAmount: string
   reason: string
 }
 
 const initial = (o?: PricingOption | null): State => ({
-  label: o?.label ?? '',
+  // The server never returns a label; on edit a blank one leaves it as it is.
+  label: '',
   membershipType: o?.membershipType ?? 'INDIVIDUAL',
   preset: o ? presetFor(o.durationUnit, o.durationValue) : 'monthly',
   unit: o?.durationUnit ?? 'MONTH',
   value: String(o?.durationValue ?? 1),
   price: o ? String(o.price) : '',
-  effectiveFrom: o?.effectiveFrom?.slice(0, 10) ?? '',
-  effectiveTo: o?.effectiveTo?.slice(0, 10) ?? '',
+  effectiveFrom: '',
+  effectiveTo: '',
+  discountType: o?.discountType ?? 'PERCENT',
+  discountValue: o?.discountValue != null ? String(o.discountValue) : '',
   maxDiscountAmount: o?.maxDiscountAmount != null ? String(o.maxDiscountAmount) : '',
   reason: '',
 })
@@ -63,10 +68,12 @@ export function OptionFormDialog({ open, onOpenChange, option, currency, pending
 
   const valueNum = Number(s.value)
   const priceMinor = toMinor(s.price)
+  const discountNum = s.discountValue === '' ? null : Number(s.discountValue)
   const maxMinor = s.maxDiscountAmount === '' ? null : toMinor(s.maxDiscountAmount)
   const priceChanged = editing && option!.status !== 'DRAFT' && priceMinor !== toMinor(option!.price)
   const problems: string[] = []
-  if (!s.label.trim()) problems.push('Enter a name for this option.')
+  if (!editing && !s.label.trim()) problems.push('Enter a name for this option.')
+  if (discountNum !== null && (!Number.isFinite(discountNum) || discountNum < 0 || (s.discountType === 'PERCENT' && discountNum > 100))) problems.push(s.discountType === 'PERCENT' ? 'The discount must be between 0 and 100 percent.' : 'The discount must be a number, at least 0.')
   if (!Number.isInteger(valueNum) || valueNum < 1) problems.push('The duration must be a whole number, at least 1.')
   if (priceMinor === null || priceMinor < 0) problems.push('Enter the price, with at most two decimals.')
   if (s.maxDiscountAmount !== '' && (maxMinor === null || maxMinor < 0)) problems.push('The most discount must be a number, at least 0.')
@@ -77,13 +84,14 @@ export function OptionFormDialog({ open, onOpenChange, option, currency, pending
     setTouched(true)
     if (problems.length) return
     const body: PricingOptionUpdate = {
-      label: s.label.trim(),
+      ...(s.label.trim() ? { label: s.label.trim() } : {}),
       membershipType: s.membershipType,
       durationUnit: s.unit,
       durationValue: valueNum,
       price: Number(s.price),
       ...(s.effectiveFrom ? { effectiveFrom: s.effectiveFrom } : {}),
       ...(s.effectiveTo ? { effectiveTo: s.effectiveTo } : {}),
+      ...(discountNum !== null ? { discountType: s.discountType, discountValue: discountNum } : {}),
       ...(s.maxDiscountAmount !== '' ? { maxDiscountAmount: Number(s.maxDiscountAmount) } : {}),
       ...(priceChanged ? { reason: s.reason.trim() } : {}),
     }
@@ -102,8 +110,8 @@ export function OptionFormDialog({ open, onOpenChange, option, currency, pending
       </ScrollDialogHeader>
       <ScrollDialogBody className="space-y-4">
         <div className="space-y-1.5">
-          <Label htmlFor="opt-label">Name *</Label>
-          <Input id="opt-label" value={s.label} maxLength={80} placeholder="3 months" onChange={(e) => set('label', e.target.value)} />
+          <Label htmlFor="opt-label">{editing ? 'Name' : 'Name *'}</Label>
+          <Input id="opt-label" value={s.label} maxLength={80} placeholder={editing ? 'Leave blank to keep the name' : '3 months'} onChange={(e) => set('label', e.target.value)} />
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2">
@@ -168,6 +176,23 @@ export function OptionFormDialog({ open, onOpenChange, option, currency, pending
           <div className="space-y-1.5">
             <Label htmlFor="opt-to">On sale until</Label>
             <Input id="opt-to" type="date" value={s.effectiveTo} onChange={(e) => set('effectiveTo', e.target.value)} />
+          </div>
+        </div>
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="space-y-1.5">
+            <Label htmlFor="opt-dtype">Discount on this option</Label>
+            <Select value={s.discountType} onValueChange={(v) => set('discountType', v as DiscountType)}>
+              <SelectTrigger id="opt-dtype" aria-label="Discount type"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="PERCENT">Percent</SelectItem>
+                <SelectItem value="FIXED_AMOUNT">Fixed amount</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="opt-dvalue">{s.discountType === 'PERCENT' ? 'Discount (%)' : 'Discount amount'}</Label>
+            <Input id="opt-dvalue" inputMode="decimal" value={s.discountValue} placeholder="None" onChange={(e) => set('discountValue', e.target.value)} />
           </div>
         </div>
 

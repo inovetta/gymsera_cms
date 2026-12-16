@@ -29,6 +29,10 @@ export interface AllowedActions {
   /** NEW-429: may review freeze requests, freeze directly and end a freeze early (`subscriptions.freeze.request.review`). */
   freezeReview?: AllowedAction
   setStartDate?: StartDateAction
+  /** NEW-432: the server's price quotes for a renewal, a plan change and an upgrade (read-only). */
+  renew?: AllowedAction
+  changePlan?: AllowedAction
+  upgrade?: AllowedAction
 }
 
 /** POST /subscriptions/staff/:id/collection-preview. Every amount is the server's, in major units. */

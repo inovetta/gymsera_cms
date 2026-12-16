@@ -1,0 +1,293 @@
+/**
+ * NEW-432 (final contract): plan audience, the option's own discount, the staff quote and manual
+ * concession, lifecycle quotes and the membership-revenue report. The CMS prices nothing: every
+ * amount below is what a mocked server sent.
+ */
+import React from 'react'
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import PlansPage from '@/app/(dashboard)/gym/plans/page'
+import { PlanFormPage } from '@/components/features/plans/plan-form-page'
+import { OptionFormDialog } from '@/components/features/pricing/option-form-dialog'
+import { StaffQuotePanel } from '@/components/features/pricing/staff-quote-panel'
+import { LifecycleQuoteDialog } from '@/components/features/pricing/lifecycle-quote-dialog'
+import { MembershipRevenueSection } from '@/components/features/pricing/membership-revenue'
+import { plansApi } from '@/lib/api/plans'
+import { organizationsApi } from '@/lib/api/organizations'
+import { revenueApi, staffQuoteApi } from '@/lib/api/pricing'
+import { audienceChoices, audienceFilterChoices, AUDIENCE_CHANGE_WARNING } from '@/lib/pricing/audience'
+import { pricingErrorMessage, isNotFound, isRequoteError } from '@/lib/pricing/errors'
+import { updatePayload, EMPTY_PLAN_FORM } from '@/lib/plans/plan-form'
+import { ok } from '../fixtures/team'
+
+Element.prototype.scrollIntoView ??= vi.fn()
+Element.prototype.hasPointerCapture ??= vi.fn()
+Element.prototype.releasePointerCapture ??= vi.fn()
+globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} } as unknown as typeof ResizeObserver
+
+const push = vi.fn()
+const toast = vi.fn()
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push, replace: vi.fn() }), useParams: () => ({ id: 'p1' }) }))
+vi.mock('next/link', () => ({ default: ({ href, children, ...r }: any) => <a href={href} {...r}>{children}</a> }))
+vi.mock('@/components/layout/header', () => ({ Header: () => <div /> }))
+vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast }) }))
+vi.mock('@/components/ui/dropdown-menu', () => ({
+  DropdownMenu: ({ children }: any) => <div>{children}</div>,
+  DropdownMenuTrigger: ({ children }: any) => <div>{children}</div>,
+  DropdownMenuContent: ({ children }: any) => <div>{children}</div>,
+  DropdownMenuItem: ({ children, onClick }: any) => <button onClick={onClick}>{children}</button>,
+}))
+
+const client = () => new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+const wrap = (ui: React.ReactElement) => render(<QueryClientProvider client={client()}>{ui}</QueryClientProvider>)
+const apiError = (status: number, code: string, message = 'raw server text') => ({ response: { status, data: { code, message } } })
+
+const plan = (over: Record<string, unknown> = {}) => ({
+  id: 'p1', businessId: 'g1', branchId: 'b1', name: 'Premium', durationType: 'MONTHLY', durationValue: 1, price: '4000.00',
+  joiningFee: '0.00', securityFee: '0.00', freezeLimitDays: 0, isTrial: false, status: 'ACTIVE', isPublic: true, currency: 'PKR',
+  audience: 'EVERYONE', ...over,
+})
+const members = (scope?: string) => ok({ members: [], ...(scope ? { callerCapabilities: { genderScope: scope } } : {}) })
+const branches = [{ id: 'b1', branchName: 'Uptown', status: 'ACTIVE', currency: 'PKR' }]
+
+let plans: unknown[]
+let scope: string | undefined
+beforeEach(() => {
+  toast.mockClear(); push.mockClear()
+  plans = [plan()]
+  scope = undefined
+  vi.spyOn(plansApi, 'getHostPlans').mockImplementation(async () => ok({ plans }) as never)
+  vi.spyOn(organizationsApi, 'getBranches').mockResolvedValue(ok({ branches }) as never)
+  vi.spyOn(organizationsApi, 'getMembers').mockImplementation(async () => members(scope) as never)
+})
+afterEach(() => vi.restoreAllMocks())
+
+describe('NEW-432: audience helpers and error copy', () => {
+  it('shows a restricted staff member only the audience they may write', () => {
+    expect(audienceChoices('BOTH')).toEqual(['EVERYONE', 'WOMEN', 'MEN'])
+    expect(audienceChoices('FEMALE_ONLY')).toEqual(['WOMEN'])
+    expect(audienceChoices('MALE_ONLY')).toEqual(['MEN'])
+    expect(audienceFilterChoices('FEMALE_ONLY')).toEqual(['EVERYONE', 'WOMEN'])
+  })
+
+  it('has clear text for the audience and quote codes, and treats a 404 as not found', () => {
+    expect(pricingErrorMessage(apiError(409, 'plan_audience_mismatch'), 'x')).toMatch(/doesn't match who the plan is for/)
+    expect(pricingErrorMessage(apiError(409, 'profile_gender_required'), 'x')).toMatch(/gender isn't recorded/)
+    expect(pricingErrorMessage(apiError(422, 'plan_audience_incompatible_with_gym_gender'), 'x')).toMatch(/women-only gym can't have a men-only plan/)
+    expect(pricingErrorMessage(apiError(422, 'manual_concession_reason_required'), 'x')).toMatch(/reason is required/i)
+    expect(pricingErrorMessage(apiError(409, 'duplicate_active_pricing_option'), 'x')).toMatch(/already exists/)
+    expect(isNotFound(apiError(404, 'not_found'))).toBe(true)
+    expect(isRequoteError(apiError(409, 'stale_quote'))).toBe(true)
+    expect(isRequoteError(apiError(409, 'plan_audience_mismatch'))).toBe(false)
+  })
+
+  it('an update body carries the audience only when it changed', () => {
+    const form = { ...EMPTY_PLAN_FORM, name: 'A', audience: 'WOMEN' as const }
+    expect(updatePayload(form, 'WOMEN')).not.toHaveProperty('audience')
+    expect(updatePayload(form, 'EVERYONE')).toHaveProperty('audience', 'WOMEN')
+    expect(updatePayload({ ...form, audience: 'EVERYONE' })).not.toHaveProperty('audience')
+  })
+})
+
+describe('NEW-432: plan audience on the screens', () => {
+  it('cards show an audience badge (none for Everyone) and the list filters by audience', async () => {
+    plans = [plan({ id: 'p1', name: 'Premium' }), plan({ id: 'p2', name: 'Ladies', audience: 'WOMEN' }), plan({ id: 'p3', name: 'Gents', audience: 'MEN' })]
+    wrap(<PlansPage />)
+    expect(await screen.findByTestId('plan-audience-p2')).toHaveTextContent('Women only')
+    expect(screen.getByTestId('plan-audience-p3')).toHaveTextContent('Men only')
+    expect(screen.queryByTestId('plan-audience-p1')).not.toBeInTheDocument()
+    fireEvent.click(within(screen.getByTestId('audience-filter')).getByRole('combobox'))
+    fireEvent.click(await screen.findByRole('option', { name: 'Women only' }))
+    await waitFor(() => expect(screen.queryByTestId('plan-card-p3')).not.toBeInTheDocument())
+    expect(screen.getByTestId('plan-card-p2')).toBeInTheDocument()
+    expect(screen.queryByTestId('plan-card-p1')).not.toBeInTheDocument()
+  })
+
+  it('an API with no audience shows no filter and no badge', async () => {
+    plans = [{ ...plan(), audience: undefined }]
+    wrap(<PlansPage />)
+    await screen.findByTestId('plan-card-p1')
+    expect(screen.queryByTestId('audience-filter')).not.toBeInTheDocument()
+  })
+
+  it('a restricted staff member is offered only their own audience when creating', async () => {
+    scope = 'FEMALE_ONLY'
+    wrap(<PlanFormPage />)
+    await screen.findByLabelText(/plan name/i)
+    const select = await screen.findByRole('combobox', { name: 'Audience' })
+    await waitFor(() => expect(select).toHaveTextContent('Women only'))
+    fireEvent.click(select)
+    expect(await screen.findByRole('option', { name: 'Women only' })).toBeInTheDocument()
+    expect(screen.queryByRole('option', { name: 'Men only' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('option', { name: 'Everyone' })).not.toBeInTheDocument()
+  })
+
+  it('warns, with the contract words, when the audience of a plan with active members is edited', async () => {
+    plans = [plan({ activeSubscriptionCount: 12 })]
+    const update = vi.spyOn(plansApi, 'updatePlan').mockResolvedValue(ok({ plan: plan({ audience: 'WOMEN', activeSubscriptionCount: 12 }) }) as never)
+    wrap(<PlanFormPage planId="p1" />)
+    await waitFor(() => expect(screen.getByLabelText(/plan name/i)).toHaveValue('Premium'))
+    expect(screen.queryByTestId('audience-warning')).not.toBeInTheDocument()
+    const select = await screen.findByRole('combobox', { name: 'Audience' })
+    await waitFor(() => expect(select).not.toBeDisabled())
+    fireEvent.click(select)
+    fireEvent.click(await screen.findByRole('option', { name: 'Women only' }))
+    expect(screen.getByTestId('audience-warning')).toHaveTextContent('Existing members are not affected; it only changes who can buy from now on.')
+    expect(AUDIENCE_CHANGE_WARNING).toBe('Existing members are not affected; it only changes who can buy from now on.')
+    fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }))
+    await waitFor(() => expect(update).toHaveBeenCalled())
+    expect(update.mock.calls[0][1]).toMatchObject({ audience: 'WOMEN' })
+  })
+
+  it('a plan the server answers 404 for (out of scope) is a normal not-found state', async () => {
+    vi.spyOn(plansApi, 'getHostPlans').mockRejectedValue(apiError(404, 'not_found'))
+    wrap(<PlanFormPage planId="p1" />)
+    expect(await screen.findByTestId('plan-not-found')).toHaveTextContent(/not found/i)
+  })
+
+  it('shows the women-only-gym validation error in plain words', async () => {
+    vi.spyOn(plansApi, 'updatePlan').mockRejectedValue(apiError(422, 'plan_audience_incompatible_with_gym_gender'))
+    wrap(<PlanFormPage planId="p1" />)
+    await waitFor(() => expect(screen.getByLabelText(/plan name/i)).toHaveValue('Premium'))
+    fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }))
+    await waitFor(() => expect(toast).toHaveBeenCalled())
+    expect(JSON.stringify(toast.mock.calls)).toMatch(/women-only gym can't have a men-only plan/)
+  })
+})
+
+describe('NEW-432: the option form sends its own discount', () => {
+  it('create sends label, duration, price and the discount fields exactly', async () => {
+    const onSubmit = vi.fn()
+    render(<OptionFormDialog open onOpenChange={() => {}} onSubmit={onSubmit} currency="PKR" />)
+    fireEvent.change(screen.getByLabelText(/name \*/i), { target: { value: 'Monthly' } })
+    fireEvent.change(screen.getByLabelText(/price/i), { target: { value: '4000' } })
+    fireEvent.change(screen.getByLabelText('Discount (%)'), { target: { value: '15' } })
+    fireEvent.change(screen.getByLabelText(/most discount/i), { target: { value: '500' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Add option' }))
+    expect(onSubmit).toHaveBeenCalledWith({
+      label: 'Monthly', membershipType: 'INDIVIDUAL', durationUnit: 'MONTH', durationValue: 1, price: 4000,
+      discountType: 'PERCENT', discountValue: 15, maxDiscountAmount: 500,
+    })
+  })
+
+  it('edit prefills the discount from the read shape and does not need a name', () => {
+    const onSubmit = vi.fn()
+    const option = { id: 'o1', status: 'ACTIVE', durationUnit: 'MONTH', durationValue: 3, durationLabel: '3 months', membershipType: 'INDIVIDUAL', price: '10200.00', discountType: 'PERCENT', discountValue: 15 } as never
+    render(<OptionFormDialog open onOpenChange={() => {}} onSubmit={onSubmit} option={option} />)
+    expect(screen.getByLabelText('Discount (%)')).toHaveValue('15')
+    fireEvent.click(screen.getByRole('button', { name: 'Save option' }))
+    const body = onSubmit.mock.calls[0][0]
+    expect(body).not.toHaveProperty('label')
+    expect(body).toMatchObject({ discountType: 'PERCENT', discountValue: 15, durationValue: 3 })
+  })
+})
+
+const OPTIONS = [
+  { id: 'o1', status: 'ACTIVE', durationUnit: 'MONTH', durationValue: 1, durationLabel: '1 month', membershipType: 'INDIVIDUAL', price: '4000.00' },
+  { id: 'o3', status: 'ACTIVE', durationUnit: 'MONTH', durationValue: 3, durationLabel: '3 months', membershipType: 'INDIVIDUAL', price: '10200.00', discountType: 'PERCENT', discountValue: 15 },
+] as never[]
+const QUOTE = {
+  quoteId: 'q-1', expiresAt: '2027-01-10T10:10:00Z', currency: 'PKR', joiningFeeIncluded: true, taxLine: null, total: '9650.00',
+  lines: [
+    { type: 'MEMBERSHIP', description: '3 months', amount: '12000.00' },
+    { type: 'DISCOUNT', description: 'Manual concession', amount: '-2350.00' },
+  ],
+  period: { startDate: '2027-01-10', endDate: '2027-04-09' },
+}
+
+describe('NEW-432: staff quote and manual concession in Add Member', () => {
+  it('asks the server for the quote of an existing member and shows its lines and total as sent', async () => {
+    const quote = vi.spyOn(staffQuoteApi, 'firstPayment').mockResolvedValue(ok(QUOTE) as never)
+    const onChange = vi.fn()
+    wrap(<StaffQuotePanel planId="p1" branchId="b1" options={OPTIONS} currency="PKR" memberId="u1" mayConcede={false} onChange={onChange} />)
+    const box = await screen.findByTestId('charge-breakdown')
+    expect(quote).toHaveBeenCalledWith({ memberId: 'u1', planId: 'p1', branchId: 'b1', pricingOptionId: 'o1', membershipType: 'INDIVIDUAL' })
+    expect(box).toHaveTextContent('-Rs 2,350')
+    expect(box).toHaveTextContent('Rs 9,650')
+    expect(screen.queryByRole('button', { name: /concession/i })).not.toBeInTheDocument()
+    await waitFor(() => expect(onChange).toHaveBeenLastCalledWith({ pricingOptionId: 'o1', membershipType: 'INDIVIDUAL', quoteId: 'q-1' }))
+  })
+
+  it('a new member is quoted with their name and recorded gender', async () => {
+    const quote = vi.spyOn(staffQuoteApi, 'firstPayment').mockResolvedValue(ok(QUOTE) as never)
+    wrap(<StaffQuotePanel planId="p1" branchId="b1" options={OPTIONS} newMember={{ fullName: ' Sara ', gymGender: 'FEMALE' }} mayConcede={false} onChange={vi.fn()} />)
+    await screen.findByTestId('charge-breakdown')
+    expect(quote.mock.calls[0][0]).toMatchObject({ newMember: { fullName: 'Sara', gymGender: 'FEMALE' } })
+    expect(quote.mock.calls[0][0]).not.toHaveProperty('memberId')
+  })
+
+  it('waits for a name before quoting a new member', () => {
+    const quote = vi.spyOn(staffQuoteApi, 'firstPayment').mockResolvedValue(ok(QUOTE) as never)
+    wrap(<StaffQuotePanel planId="p1" branchId="b1" options={OPTIONS} newMember={{ fullName: '' }} mayConcede onChange={vi.fn()} />)
+    expect(screen.getByText(/enter the member's name/i)).toBeInTheDocument()
+    expect(quote).not.toHaveBeenCalled()
+  })
+
+  it('the concession needs a reason, then is sent with the quote request', async () => {
+    const quote = vi.spyOn(staffQuoteApi, 'firstPayment').mockResolvedValue(ok(QUOTE) as never)
+    wrap(<StaffQuotePanel planId="p1" branchId="b1" options={OPTIONS} currency="PKR" memberId="u1" mayConcede onChange={vi.fn()} />)
+    await screen.findByTestId('charge-breakdown')
+    fireEvent.click(screen.getByRole('button', { name: 'Give a concession' }))
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.change(within(dialog).getByLabelText(/percent off/i), { target: { value: '10' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Apply to quote' }))
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(/reason is required/i)
+    expect(quote).toHaveBeenCalledTimes(1)
+    fireEvent.change(within(dialog).getByLabelText(/reason/i), { target: { value: 'Referral from a current member' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Apply to quote' }))
+    await waitFor(() => expect(quote).toHaveBeenCalledTimes(2))
+    expect(quote.mock.calls[1][0]).toMatchObject({ concession: { type: 'PERCENT', value: 10, reason: 'Referral from a current member' } })
+  })
+
+  it('shows a refused quote in plain words', async () => {
+    vi.spyOn(staffQuoteApi, 'firstPayment').mockRejectedValue(apiError(409, 'plan_audience_mismatch'))
+    wrap(<StaffQuotePanel planId="p1" branchId="b1" options={OPTIONS} memberId="u1" mayConcede={false} onChange={vi.fn()} />)
+    expect(await screen.findByTestId('quote-error')).toHaveTextContent(/doesn't match who the plan is for/)
+  })
+})
+
+describe('NEW-432: lifecycle quotes (read-only)', () => {
+  it('asks the renew-quote route and shows the server lines, changing nothing', async () => {
+    const renew = vi.spyOn(staffQuoteApi, 'renew').mockResolvedValue(ok({ ...QUOTE, lines: [{ type: 'MEMBERSHIP', description: '1 month', amount: '4000.00' }], total: '4000.00' }) as never)
+    wrap(<LifecycleQuoteDialog open onOpenChange={() => {}} kind="renew" subscriptionId="s1" currency="PKR" />)
+    fireEvent.click(screen.getByRole('button', { name: 'Get price' }))
+    const box = await screen.findByTestId('lifecycle-quote')
+    expect(renew).toHaveBeenCalledWith('s1', {})
+    expect(box).toHaveTextContent('Rs 4,000')
+  })
+
+  it('an out-of-scope subscription (404) is a normal not-found message', async () => {
+    vi.spyOn(staffQuoteApi, 'upgrade').mockRejectedValue(apiError(404, 'not_found'))
+    wrap(<LifecycleQuoteDialog open onOpenChange={() => {}} kind="upgrade" subscriptionId="s1" />)
+    fireEvent.click(screen.getByRole('button', { name: 'Get price' }))
+    expect(await screen.findByTestId('lifecycle-error')).toHaveTextContent(/not found/i)
+  })
+})
+
+describe('NEW-432: membership revenue report', () => {
+  it('groups by option by default, sends only the chosen filters and shows the server rows', async () => {
+    const rev = vi.spyOn(revenueApi, 'membershipRevenue').mockResolvedValue(ok({ rows: [
+      { groupKey: 'o3', optionId: 'o3', durationUnit: 'MONTH', durationValue: 3, durationLabel: '3 months', membershipType: 'INDIVIDUAL', audience: 'WOMEN', amount: '30600.00', currency: 'PKR', paymentCount: 3 },
+      { groupKey: 'legacy', optionId: null, durationUnit: 'LEGACY', durationValue: null, membershipType: null, audience: 'EVERYONE', amount: '8000.00', currency: 'PKR', paymentCount: 2 },
+    ] }) as never)
+    wrap(<MembershipRevenueSection branchId="b1" enabled />)
+    const row = await screen.findByTestId('revenue-row-o3')
+    expect(row).toHaveTextContent('3 months · Individual')
+    expect(row).toHaveTextContent('Rs 30,600')
+    expect(screen.getByTestId('revenue-row-legacy')).toHaveTextContent('Before pricing options')
+    expect(rev).toHaveBeenCalledWith({ groupBy: 'option', branchId: 'b1' })
+    fireEvent.click(screen.getByRole('combobox', { name: 'Audience' }))
+    fireEvent.click(await screen.findByRole('option', { name: 'Women only' }))
+    await waitFor(() => expect(rev).toHaveBeenLastCalledWith({ groupBy: 'option', branchId: 'b1', audience: 'WOMEN' }))
+  })
+
+  it('does not ask for a malformed duration length', async () => {
+    const rev = vi.spyOn(revenueApi, 'membershipRevenue').mockResolvedValue(ok({ rows: [] }) as never)
+    wrap(<MembershipRevenueSection enabled />)
+    await waitFor(() => expect(rev).toHaveBeenCalledTimes(1))
+    fireEvent.change(screen.getByLabelText('Duration length'), { target: { value: '1.5' } })
+    expect(await screen.findByRole('alert')).toHaveTextContent(/whole number/i)
+    expect(rev).toHaveBeenCalledTimes(1)
+  })
+})

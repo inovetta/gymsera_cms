@@ -32,12 +32,17 @@ import { addsWithoutVerify, enrollCollectionFields } from '@/lib/members/enroll-
 import { RequestCollectedDialog } from '@/components/features/payments/request-collected-dialog'
 import { COLLECTION_METHODS } from '@/components/features/payments/record-collection-dialog'
 import { ChargeBreakdown } from '@/components/features/payments/charge-breakdown'
+import { StaffQuotePanel, type QuoteSelection } from '@/components/features/pricing/staff-quote-panel'
+import { DISCOUNT_APPLY_PERMISSION } from '@/components/features/pricing/concession-dialog'
+import { activeOptions } from '@/lib/pricing/options'
+import { isRequoteError, knownPricingError } from '@/lib/pricing/errors'
 import { WAIVE_JOINING_FEE_PERMISSION } from '@/lib/payments/charge'
 import { GenderSummaryCards, GymGenderSelect } from '@/components/features/members/gym-gender'
 import {
   GENDER_FILTER_OPTIONS,
   genderFilterOptionsForScope,
   genderScopeFrom,
+  isGymGender,
   genderAccessFrom,
   genderErrorMessage,
   genderForCreate,
@@ -91,6 +96,8 @@ export default function MembersPage() {
   // NEW-426: the gym's own record of the member's gender (optional, empty by default).
   const [genderFilter, setGenderFilter] = useState<GenderFilter>('all')
   const [enrollGender, setEnrollGender] = useState<GymGenderChoice>('')
+  // NEW-432: the option and server quote chosen in the quote panel (null until the server has priced it).
+  const [quoteSel, setQuoteSel] = useState<QuoteSelection | null>(null)
 
   // The list sends contact details only for a named branch (to anyone but the owner). Someone who
   // works at one branch sees the same people either way, so that branch is named.
@@ -155,7 +162,9 @@ export default function MembersPage() {
       branchId: values.branchId,
       startDate: values.startDate || undefined,
       ...genderForCreate(enrollGender, mayManageGenderAt(values.branchId)),
-      ...(waiveFor === chargeKey(values.planId, values.branchId) ? { waiveJoiningFee: true } : {}),
+      // On the quote path the server's quote is the price: the joining-fee waiver is not part of it.
+      ...(quoteSel ? { pricingOptionId: quoteSel.pricingOptionId, membershipType: quoteSel.membershipType, quoteId: quoteSel.quoteId }
+        : waiveFor === chargeKey(values.planId, values.branchId) ? { waiveJoiningFee: true } : {}),
       // Without these the server records an added member's money as Verified.
       ...enrollCollectionFields(organization, values.branchId, receivedBy),
     }),
@@ -171,9 +180,11 @@ export default function MembersPage() {
     },
     onError: (err: any, values) => {
       const sentGender = !!genderForCreate(enrollGender, mayManageGenderAt(values.branchId)).gymGender
+      // A stale, used or mismatched quote: ask the server for a new one and let staff confirm the new amount.
+      if (isRequoteError(err)) queryClient.invalidateQueries({ queryKey: ['staff-quote'] })
       toast({
         title: 'Enrollment failed',
-        description: scopeErrorMessage(err) ?? (sentGender ? genderErrorMessage(err) : null) ?? err?.response?.data?.message ?? 'An error occurred',
+        description: scopeErrorMessage(err) ?? knownPricingError(err) ?? (sentGender ? genderErrorMessage(err) : null) ?? err?.response?.data?.message ?? 'An error occurred',
         variant: 'destructive',
       })
     },
@@ -186,6 +197,7 @@ export default function MembersPage() {
     setWaiveFor(null)
     setReceivedBy('CASH')
     setEnrollGender('')
+    setQuoteSel(null)
     setLookupEmail('')
     setFoundUser(undefined)
     setNoContact(false)
@@ -213,6 +225,10 @@ export default function MembersPage() {
         const hits = duplicatesFrom(await organizationsApi.checkDuplicateMember(values.branchId, { fullName: values.fullName!.trim(), dateOfBirth: values.dateOfBirth || undefined }))
         if (hits.length) { setDupes(hits); return }
       } catch { /* a failed check never blocks adding the member */ }
+    }
+    if (quoteOptions.length > 1 && !quoteSel) {
+      toast({ title: 'Price not ready', description: 'Wait for the price to show, then add the member.', variant: 'destructive' })
+      return
     }
     setDupes(null)
     enrollMutation.mutate(values)
@@ -242,6 +258,11 @@ export default function MembersPage() {
   const activePlans = (plansData?.data?.plans ?? []).filter((p) => p.status === 'ACTIVE')
   const branches = branchesData?.data?.branches ?? []
   const planId = form.watch('planId')
+  // NEW-432: with a real choice of durations staff pick one and the server quotes it. A plan with one
+  // option keeps the NEW-407 breakdown (and its joining-fee waiver), exactly as before.
+  // The quote is asked for once the name settles, not on every keystroke.
+  const quoteName = useDebounce(form.watch('fullName'), 600)
+  const quoteOptions = activeOptions(activePlans.find((p) => p.id === planId) ?? { pricingOptions: [] }).filter((o) => o.membershipType === 'INDIVIDUAL')
   const branchId = form.watch('branchId')
 
   // NEW-426: Add Member asks the server for this person's gender flags at the chosen branch.
@@ -611,7 +632,21 @@ export default function MembersPage() {
                   <GymGenderSelect id="enroll-gym-gender" value={enrollGender} scope={enrollScope} onChange={setEnrollGender} />
                 )}
 
-                {planId && branchId && (
+                {planId && branchId && quoteOptions.length > 1 && (
+                  <StaffQuotePanel
+                    key={`${planId}|${branchId}|${foundUser?.id ?? 'new'}`}
+                    planId={planId}
+                    branchId={branchId}
+                    options={quoteOptions}
+                    currency={activePlans.find((p) => p.id === planId)?.currency}
+                    memberId={foundUser?.id}
+                    newMember={foundUser ? undefined : { fullName: quoteName ?? '', gymGender: isGymGender(enrollGender) && mayManageGenderAt(branchId) ? enrollGender : null }}
+                    mayConcede={holdsAtBranch(organization, branchId, DISCOUNT_APPLY_PERMISSION)}
+                    onChange={setQuoteSel}
+                  />
+                )}
+
+                {planId && branchId && quoteOptions.length <= 1 && (
                   <ChargeBreakdown
                     planId={planId}
                     branchId={branchId}

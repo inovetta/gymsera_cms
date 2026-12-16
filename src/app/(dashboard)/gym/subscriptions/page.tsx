@@ -25,6 +25,8 @@ import { Textarea } from '@/components/ui/textarea'
 import { isOpenPayment, paymentActions, paymentState } from '@/lib/payments/status'
 import { CollectionMode, RecordCollectionDialog } from '@/components/features/payments/record-collection-dialog'
 import { ActivateWithoutPaymentDialog } from '@/components/features/payments/activate-without-payment-dialog'
+import { AUDIENCE_LABEL } from '@/lib/pricing/options'
+import { LifecycleQuoteDialog, type LifecycleKind } from '@/components/features/pricing/lifecycle-quote-dialog'
 import { ACTION_LABELS, actionErrorMessage, isAllowed, readAllowedActions } from '@/lib/subscriptions/allowed-actions'
 import { subscriptionsApi, staffActionToast } from '@/lib/api/subscriptions'
 import { paymentsApi } from '@/lib/api/payments'
@@ -74,6 +76,9 @@ export default function SubscriptionsPage() {
 
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState<string>('all')
+  // NEW-432: what was bought. Sent only when chosen, so an older server sees no new parameter.
+  const [audienceFilter, setAudienceFilter] = useState<string>('all')
+  const [typeFilter, setTypeFilter] = useState<string>('all')
   // NEW-420: members' own first-time requests are their own list; the server splits them.
   const [view, setView] = useState<'regular' | 'new_member_requests' | 'freeze_requests'>('regular')
   const freezeView = view === 'freeze_requests'
@@ -110,12 +115,14 @@ export default function SubscriptionsPage() {
   const [genderChoice, setGenderChoice] = useState<{ id: string; value: GymGenderChoice } | null>(null)
 
   const { data, isLoading, error: listError, refetch } = useQuery({
-    queryKey: ['staff-subscriptions', requestsView ? 'new_member_requests' : 'regular', statusFilter, page, scopedSubscriptionBranchId ?? 'all'],
+    queryKey: ['staff-subscriptions', requestsView ? 'new_member_requests' : 'regular', statusFilter, audienceFilter, typeFilter, page, scopedSubscriptionBranchId ?? 'all'],
     queryFn: () => subscriptionsApi.getStaffSubscriptions({
       view: requestsView ? 'new_member_requests' : 'regular',
       // The requests tab always shows every status.
       status: !requestsView && statusFilter !== 'all' ? statusFilter : undefined,
       ...(scopedSubscriptionBranchId ? { branchId: scopedSubscriptionBranchId } : {}),
+      ...(!requestsView && audienceFilter !== 'all' ? { audience: audienceFilter as 'EVERYONE' | 'WOMEN' | 'MEN' } : {}),
+      ...(!requestsView && typeFilter !== 'all' ? { membershipType: typeFilter as 'INDIVIDUAL' | 'FAMILY' } : {}),
       page,
       limit: 20,
     }),
@@ -219,6 +226,7 @@ export default function SubscriptionsPage() {
   const mayActivate = allowed
     ? isAllowed(allowed, 'activateWithoutPayment')
     : detail?.subscription.status === 'PENDING' && holds(ACTIVATE_WITHOUT_PAYMENT_PERMISSION)
+  const [quoteKind, setQuoteKind] = useState<LifecycleKind | null>(null)
   const mayCancel = allowed
     ? isAllowed(allowed, 'cancel')
     : !!detail && ['PENDING', 'ACTIVE', 'FROZEN'].includes(detail.subscription.status)
@@ -385,6 +393,21 @@ export default function SubscriptionsPage() {
               <SelectItem value="FROZEN">Frozen</SelectItem>
               <SelectItem value="EXPIRED">Expired</SelectItem>
               <SelectItem value="CANCELLED">Cancelled</SelectItem>
+            </SelectContent>
+          </Select>
+          <Select value={audienceFilter} onValueChange={(v) => { setAudienceFilter(v); setPage(1) }}>
+            <SelectTrigger className="w-44" aria-label="Filter by audience"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All audiences</SelectItem>
+              {['EVERYONE', 'WOMEN', 'MEN'].map((a) => <SelectItem key={a} value={a}>{AUDIENCE_LABEL[a as 'EVERYONE' | 'WOMEN' | 'MEN']}</SelectItem>)}
+            </SelectContent>
+          </Select>
+          <Select value={typeFilter} onValueChange={(v) => { setTypeFilter(v); setPage(1) }}>
+            <SelectTrigger className="w-44" aria-label="Filter by membership type"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All types</SelectItem>
+              <SelectItem value="INDIVIDUAL">Individual</SelectItem>
+              <SelectItem value="FAMILY">Family</SelectItem>
             </SelectContent>
           </Select>
         </div>
@@ -605,6 +628,25 @@ export default function SubscriptionsPage() {
 
               {maySetStart && (
                 <StartDateField timeZone={timeZone} value={startDate} onChange={(date) => setStartChoice({ id: detail.subscription.id, date })} />
+              )}
+
+              {/* NEW-432: read-only price quotes, shown only where the server allows them. */}
+              {(['renew', 'changePlan', 'upgrade'] as const).some((k) => allowed && isAllowed(allowed, k)) && (
+                <div className="flex flex-wrap gap-2" data-testid="lifecycle-quotes">
+                  {allowed && isAllowed(allowed, 'renew') && <Button size="sm" variant="outline" onClick={() => setQuoteKind('renew')}>Renewal price</Button>}
+                  {allowed && isAllowed(allowed, 'changePlan') && <Button size="sm" variant="outline" onClick={() => setQuoteKind('changePlan')}>Change-plan price</Button>}
+                  {allowed && isAllowed(allowed, 'upgrade') && <Button size="sm" variant="outline" onClick={() => setQuoteKind('upgrade')}>Upgrade price</Button>}
+                </div>
+              )}
+              {quoteKind && (
+                <LifecycleQuoteDialog
+                  open
+                  onOpenChange={(o) => !o && setQuoteKind(null)}
+                  kind={quoteKind}
+                  subscriptionId={detail.subscription.id}
+                  currentPlanId={detail.subscription.membershipPlanId}
+                  currency={latestPayment?.currency}
+                />
               )}
 
               {/* Actions */}

@@ -1,5 +1,5 @@
 import type { MembershipPlan } from '@/types'
-import type { PlanSavings, PriceLine, PricingAction, PricingOption, PricingOptionActions } from './types'
+import type { PlanAudience, PlanSavings, PriceLine, PricingAction, PricingOption, PricingOptionActions } from './types'
 
 /**
  * NEW-432: reading a plan's pricing options without ever failing on an API that does not send
@@ -56,16 +56,32 @@ export type OptionActionKey = keyof PricingOptionActions
  * decides; with none (older API, or no `plans.pricing.manage`) nothing is offered. An option's own
  * entry wins over the plan's.
  */
-export function mayDo(plan: Pick<MembershipPlan, 'allowedActions'>, action: OptionActionKey, option?: Pick<PricingOption, 'allowedActions'>): boolean {
-  const own: PricingAction | undefined = option?.allowedActions?.[action]
+export function mayDo(plan: Pick<MembershipPlan, 'allowedActions'>, action: OptionActionKey, option?: Pick<PricingOption, 'id' | 'allowedActions'>): boolean {
+  const own: PricingAction | undefined = option?.allowedActions?.[action] ?? (option ? plan.allowedActions?.pricingOptionsById?.[option.id]?.[action] : undefined)
   if (own) return own.allowed
   return plan.allowedActions?.pricingOptions?.[action]?.allowed === true
 }
 
 /** Why not, when the server gave a reason code. */
-export function whyNot(plan: Pick<MembershipPlan, 'allowedActions'>, action: OptionActionKey, option?: Pick<PricingOption, 'allowedActions'>): string | null {
-  return option?.allowedActions?.[action]?.reasonCode ?? plan.allowedActions?.pricingOptions?.[action]?.reasonCode ?? null
+export function whyNot(plan: Pick<MembershipPlan, 'allowedActions'>, action: OptionActionKey, option?: Pick<PricingOption, 'id' | 'allowedActions'>): string | null {
+  return option?.allowedActions?.[action]?.reasonCode ?? (option ? plan.allowedActions?.pricingOptionsById?.[option.id]?.[action]?.reasonCode : undefined) ?? plan.allowedActions?.pricingOptions?.[action]?.reasonCode ?? null
 }
 
 /** Lines of a quote or invoice in the order the server sent them; a line is a tax line by `type` alone. */
 export const isDiscountLine = (l: Pick<PriceLine, 'type'>) => l.type === 'DISCOUNT'
+
+/** The option's name: the server's `durationLabel`, plus the type for a family option. */
+export const optionTitle = (o: Pick<PricingOption, 'durationLabel' | 'durationUnit' | 'durationValue' | 'membershipType'>): string =>
+  `${optionDuration(o)}${o.membershipType === 'FAMILY' ? ' · Family' : ''}`
+
+/** "15% off" / "Rs 500 off" from the option's own discount fields (the server computes every amount). */
+export function optionDiscountText(o: Pick<PricingOption, 'discountType' | 'discountValue'>, money: (n: number | string) => string): string | null {
+  if (!o.discountType || o.discountValue === null || o.discountValue === undefined || Number(o.discountValue) <= 0) return null
+  return o.discountType === 'PERCENT' ? `${Number(o.discountValue)}% off` : `${money(o.discountValue)} off`
+}
+
+export const AUDIENCE_LABEL: Record<PlanAudience, string> = { EVERYONE: 'Everyone', WOMEN: 'Women only', MEN: 'Men only' }
+export const AUDIENCES: PlanAudience[] = ['EVERYONE', 'WOMEN', 'MEN']
+
+/** A plan from an older API has no audience: it is for everyone. */
+export const planAudience = (plan: { audience?: PlanAudience | null }): PlanAudience => plan.audience ?? 'EVERYONE'
