@@ -40,7 +40,7 @@ import { useGymAccess } from '@/hooks/use-gym-access'
 import { activateErrorMessage, ACTIVATE_WITHOUT_PAYMENT_PERMISSION } from '@/lib/subscriptions/activate'
 import { ChargeBreakdown } from '@/components/features/payments/charge-breakdown'
 import { VerifyPaymentDialog, hasMembershipBreakdown } from '@/components/features/payments/verify-payment-dialog'
-import { readCharge } from '@/lib/payments/charge'
+import { quotedFrom, readCharge } from '@/lib/payments/charge'
 import { EditGymGenderDialog } from '@/components/features/members/gym-gender'
 import { organizationsApi } from '@/lib/api/organizations'
 import { AddContactDialog, ClaimState, NoContactBadge } from '@/components/features/members/no-contact'
@@ -168,11 +168,13 @@ export default function MemberDetailPage() {
   const recordPaymentMutation = useMutation({
     mutationFn: async (values: RecordPaymentForm) => {
       // NEW-407: the amount is the server's (a returning member pays no joining fee), not a sum made here.
-      const charge = readCharge(
+      // NEW-432: an option-priced pending payment is recorded at its frozen quoted total.
+      const frozen = quotedFrom(actionSub)
+      const charge = frozen ? null : readCharge(
         (await subscriptionsApi.previewSubscription({ planId: actionSub!.membershipPlanId, branchId: actionSub!.branchId, userId })).data
       )
-      if (!charge) throw new Error('The amount could not be worked out')
-      const totalAmount = charge.total
+      if (!frozen && !charge) throw new Error('The amount could not be worked out')
+      const totalAmount = frozen ? Number(frozen.total) : charge!.total
       return paymentsApi.recordPayment({
         userId,
         paymentFor: 'MEMBERSHIP',
@@ -608,6 +610,7 @@ export default function MemberDetailPage() {
                     branchId={actionSub.branchId}
                     userId={userId}
                     currency={(actionSub as any).plan?.currency}
+                    quoted={quotedFrom(actionSub)}
                   />
                 )}
                 <FormField

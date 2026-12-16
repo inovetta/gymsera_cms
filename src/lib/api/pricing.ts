@@ -15,9 +15,10 @@ export interface PricingOptionPayload {
   currency?: string
   effectiveFrom?: string
   effectiveTo?: string
-  discountType?: DiscountType
-  discountValue?: number
-  maxDiscountAmount?: number
+  /** null (or a value of 0) clears the option's discount. */
+  discountType?: DiscountType | null
+  discountValue?: number | null
+  maxDiscountAmount?: number | null
 }
 
 /** PATCH takes the same fields, each optional; `reason` when the price of an option in use changes. */
@@ -75,6 +76,9 @@ export interface StaffFirstQuoteBody {
   pricingOptionId: string
   membershipType: MembershipType
   concession?: Concession
+  /** Needs payments.waive_joining_fee and a reason; the quote then carries a waived JOINING_FEE line. */
+  waiveJoiningFee?: boolean
+  reason?: string
 }
 
 /** Lifecycle quotes (§10): every field optional; no client price is authoritative. */
@@ -84,10 +88,27 @@ export interface StaffLifecycleQuoteBody {
   membershipType?: MembershipType
 }
 
+/** Apply body (contract §11): the three quote fields are required; a client price is never sent. */
+export interface StaffLifecycleApplyBody {
+  planId?: string
+  pricingOptionId: string
+  membershipType: MembershipType
+  quoteId: string
+  startDate?: string
+  reason?: string
+}
+
 export const staffQuoteApi = {
   /** POST /host/subscriptions/quote: the price of a first membership, with an optional manual concession. */
   firstPayment: async (body: StaffFirstQuoteBody): Promise<ApiResponse<StaffQuote>> => {
     const { data } = await apiClient.post('/host/subscriptions/quote', body)
+    return data
+  },
+
+  /** POST /host/subscriptions/:id/{renew,change-plan,upgrade}: applies a quote. Creates a pending payment of exactly the quoted total. */
+  apply: async (kind: 'renew' | 'changePlan' | 'upgrade', subscriptionId: string, body: StaffLifecycleApplyBody): Promise<ApiResponse<unknown>> => {
+    const path = kind === 'renew' ? 'renew' : kind === 'changePlan' ? 'change-plan' : 'upgrade'
+    const { data } = await apiClient.post(`/host/subscriptions/${subscriptionId}/${path}`, body)
     return data
   },
 

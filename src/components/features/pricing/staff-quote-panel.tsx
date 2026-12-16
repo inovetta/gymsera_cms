@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { WaiverDialog } from '@/components/features/pricing/waiver-dialog'
 import { ConcessionDialog } from '@/components/features/pricing/concession-dialog'
 import { PriceLines } from '@/components/features/pricing/price-lines'
 import { staffQuoteApi } from '@/lib/api/pricing'
@@ -17,6 +18,8 @@ export interface QuoteSelection {
   pricingOptionId: string
   membershipType: MembershipType
   quoteId: string
+  /** Set when the joining fee was waived on this quote: enrol sends waiveJoiningFee and this reason. */
+  waiverReason?: string
 }
 
 /**
@@ -24,7 +27,7 @@ export interface QuoteSelection {
  * The CMS prices nothing: it sends who, which plan and option, and an optional concession, and shows the
  * lines the server returns. The quote id goes back on the enrol call, which uses it (10 minutes, once).
  */
-export function StaffQuotePanel({ planId, branchId, options, currency, memberId, newMember, mayConcede, onChange }: {
+export function StaffQuotePanel({ planId, branchId, options, currency, memberId, newMember, mayConcede, mayWaive, onChange }: {
   planId: string
   branchId: string
   options: PricingOption[]
@@ -33,9 +36,14 @@ export function StaffQuotePanel({ planId, branchId, options, currency, memberId,
   memberId?: string
   newMember?: { fullName: string; gymGender?: 'MALE' | 'FEMALE' | null }
   mayConcede: boolean
+  /** Holds payments.waive_joining_fee at the branch. */
+  mayWaive?: boolean
   onChange: (selection: QuoteSelection | null) => void
 }) {
-  const [optionId, setOptionId] = useState(options[0]?.id ?? '')
+  // A plan's backfilled Default option is preselected; with one option the picker simply shows it.
+  const [optionId, setOptionId] = useState((options.find((o) => o.displayName === 'Default') ?? options[0])?.id ?? '')
+  const [waiver, setWaiver] = useState<string | null>(null)
+  const [waiverOpen, setWaiverOpen] = useState(false)
   const [concession, setConcession] = useState<Concession | null>(null)
   const [dialogOpen, setDialogOpen] = useState(false)
   const option = options.find((o) => o.id === optionId) ?? options[0]
@@ -43,9 +51,10 @@ export function StaffQuotePanel({ planId, branchId, options, currency, memberId,
   const money = (n: number | string) => formatCurrency(Number(n), currency || undefined)
 
   const query = useQuery({
-    queryKey: ['staff-quote', planId, branchId, option?.id, option?.membershipType, memberId ?? null, who && 'newMember' in who ? who.newMember : null, concession],
+    queryKey: ['staff-quote', planId, branchId, option?.id, option?.membershipType, memberId ?? null, who && 'newMember' in who ? who.newMember : null, concession, waiver],
     queryFn: () => staffQuoteApi.firstPayment({
       ...who!, planId, branchId, pricingOptionId: option!.id, membershipType: option!.membershipType, ...(concession ? { concession } : {}),
+      ...(waiver ? { waiveJoiningFee: true, reason: waiver } : {}),
     }),
     enabled: !!who && !!option,
     retry: false,
@@ -56,9 +65,9 @@ export function StaffQuotePanel({ planId, branchId, options, currency, memberId,
   const failure = query.error ? pricingErrorMessage(query.error, 'The price could not be worked out.') : null
 
   useEffect(() => {
-    onChange(quote?.quoteId && option ? { pricingOptionId: option.id, membershipType: option.membershipType, quoteId: quote.quoteId } : null)
+    onChange(quote?.quoteId && option ? { pricingOptionId: option.id, membershipType: option.membershipType, quoteId: quote.quoteId, ...(waiver && quote.joiningFeeWaived ? { waiverReason: waiver } : {}) } : null)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [quote?.quoteId, option?.id])
+  }, [quote?.quoteId, option?.id, waiver])
 
   return (
     <div className="space-y-3" data-testid="staff-quote-panel">
@@ -89,6 +98,14 @@ export function StaffQuotePanel({ planId, branchId, options, currency, memberId,
         </div>
       )}
 
+      {mayWaive && who && (waiver || quote?.joiningFeeIncluded !== false) && (
+        <div className="flex items-center gap-2">
+          <Button type="button" variant="outline" size="sm" onClick={() => setWaiverOpen(true)} data-testid="waive-button">
+            {waiver ? 'Edit fee waiver' : 'Waive joining fee'}
+          </Button>
+          {waiver && <span className="text-xs text-muted-foreground" data-testid="waiver-summary">Joining fee waived</span>}
+        </div>
+      )}
       {mayConcede && who && (
         <div className="flex items-center gap-2">
           <Button type="button" variant="outline" size="sm" onClick={() => setDialogOpen(true)}>
@@ -101,6 +118,14 @@ export function StaffQuotePanel({ planId, branchId, options, currency, memberId,
           )}
         </div>
       )}
+      <WaiverDialog
+        open={waiverOpen}
+        onOpenChange={setWaiverOpen}
+        current={waiver}
+        error={waiver && failure ? failure : null}
+        onApply={(r) => { setWaiver(r); setWaiverOpen(false) }}
+        onRemove={() => { setWaiver(null); setWaiverOpen(false) }}
+      />
       <ConcessionDialog
         open={dialogOpen}
         onOpenChange={setDialogOpen}

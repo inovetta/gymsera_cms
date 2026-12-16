@@ -28,7 +28,7 @@ export interface UpdatePlanPayload extends Partial<Omit<CreatePlanPayload, 'bran
 
 export const plansApi = {
   /** With `branchId`: that branch's plans plus the gym-wide ones (what the mobile listing editor shows). */
-  getHostPlans: async (branchId?: string, audience?: PlanAudience): Promise<ApiResponse<{ plans: MembershipPlan[] }>> => {
+  getHostPlans: async (branchId?: string, audience?: PlanAudience): Promise<ApiResponse<{ plans: MembershipPlan[] }> & { meta?: { genderScope?: 'WOMEN' | 'MEN' | null } }> => {
     const params = { ...(branchId ? { branchId } : {}), ...(audience ? { audience } : {}) }
     const { data } = await apiClient.get('/membership-plans/host', { params: Object.keys(params).length ? params : undefined })
     return data

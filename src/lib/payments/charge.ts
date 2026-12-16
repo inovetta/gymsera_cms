@@ -39,3 +39,15 @@ export function readCharge(data: any): ChargePreview | null {
     ...(typeof data.durationLabel === 'string' ? { durationLabel: data.durationLabel } : {}),
   }
 }
+
+/** The frozen quote of an option-priced pending payment (`quotedTotal` and `quotedLines`), or null for any other. */
+export interface QuotedCharge { total: number | string; lines: PriceLine[] }
+export function quotedFrom(...sources: unknown[]): QuotedCharge | null {
+  for (const source of sources) {
+    const s = source as { quotedTotal?: unknown; quotedLines?: unknown } | null | undefined
+    if (s && toMinor(s.quotedTotal as number | string) !== null && Array.isArray(s.quotedLines) && s.quotedLines.length > 0) {
+      return { total: s.quotedTotal as number | string, lines: s.quotedLines as PriceLine[] }
+    }
+  }
+  return null
+}

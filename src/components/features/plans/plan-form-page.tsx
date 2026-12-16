@@ -21,8 +21,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { plansApi } from '@/lib/api/plans'
 import { organizationsApi } from '@/lib/api/organizations'
 import { ERROR_COPY_FALLBACK } from '@/lib/api/error-copy'
-import { genderScopeFrom } from '@/lib/members/gym-gender'
-import { AUDIENCE_CHANGE_WARNING, audienceChoices } from '@/lib/pricing/audience'
+import { AUDIENCE_CHANGE_WARNING, audienceChoices, scopeFromPlanList } from '@/lib/pricing/audience'
 import { NOT_FOUND_COPY, isNotFound, pricingErrorMessage } from '@/lib/pricing/errors'
 import { isLastVisiblePlan } from '@/lib/plans/plan-display'
 import { EMPTY_PLAN_FORM, PlanForm, createPayload, planSchema, updatePayload } from '@/lib/plans/plan-form'
@@ -113,19 +112,14 @@ export function PlanFormPage({ planId }: { planId?: string }) {
   const chosenBranchId = form.watch('branchId')
   const chosenAudience = form.watch('audience')
 
-  // NEW-427: a restricted staff member may write only their own audience. The server tells us through the member list's scope.
-  const scopeBranch = chosenBranchId && chosenBranchId !== 'gym-wide' ? chosenBranchId : undefined
-  const scopeQuery = useQuery({
-    queryKey: ['gym-member-gender-caps', scopeBranch ?? 'all'],
-    queryFn: () => organizationsApi.getMembers({ ...(scopeBranch ? { branchId: scopeBranch } : {}), limit: 1 }),
-  })
-  const scope = genderScopeFrom(scopeQuery.data)
+  // NEW-427: a restricted staff member may write only their own audience; the plan list says which (meta.genderScope).
+  const scope = scopeFromPlanList(plansQuery.data)
   const choices = audienceChoices(scope)
   useEffect(() => {
     // Create only: a restricted staff member's default is their own audience (EVERYONE is not allowed).
-    if (!editing && scopeQuery.isSuccess && !choices.includes(chosenAudience)) form.setValue('audience', choices[0])
+    if (!editing && plansQuery.isSuccess && !choices.includes(chosenAudience)) form.setValue('audience', choices[0])
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editing, scopeQuery.isSuccess, scope])
+  }, [editing, plansQuery.isSuccess, scope])
   const audienceChanged = editing && !!plan && chosenAudience !== planAudience(plan)
   const showAudienceWarning = audienceChanged && (plan?.activeSubscriptionCount ?? 1) > 0
   const formCurrency =
@@ -328,7 +322,7 @@ export function PlanFormPage({ planId }: { planId?: string }) {
                       <FormField control={form.control} name="audience" render={({ field }) => (
                         <FormItem>
                           <FormLabel>Audience</FormLabel>
-                          <Select onValueChange={field.onChange} value={field.value} disabled={!scopeQuery.isSuccess && !scopeQuery.isError}>
+                          <Select onValueChange={field.onChange} value={field.value} disabled={!plansQuery.isSuccess}>
                             <FormControl><SelectTrigger aria-label="Audience"><SelectValue /></SelectTrigger></FormControl>
                             <SelectContent>
                               {(field.value && !choices.includes(field.value) ? [field.value, ...choices] : choices).map((a) => (

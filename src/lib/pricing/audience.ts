@@ -21,3 +21,12 @@ export function audienceFilterChoices(scope: GenderScope): PlanAudience[] {
   if (scope === 'MALE_ONLY') return ['EVERYONE', 'MEN']
   return ['EVERYONE', 'WOMEN', 'MEN']
 }
+
+/**
+ * The staff member's single restricted gender scope, from `meta.genderScope` of GET /membership-plans/host
+ * (WOMEN, MEN, or null for no restriction). It needs no members permission.
+ */
+export function scopeFromPlanList(response: unknown): GenderScope {
+  const scope = (response as { meta?: { genderScope?: unknown } } | null | undefined)?.meta?.genderScope
+  return scope === 'WOMEN' ? 'FEMALE_ONLY' : scope === 'MEN' ? 'MALE_ONLY' : 'BOTH'
+}

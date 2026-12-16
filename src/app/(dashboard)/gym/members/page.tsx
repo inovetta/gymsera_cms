@@ -162,8 +162,11 @@ export default function MembersPage() {
       branchId: values.branchId,
       startDate: values.startDate || undefined,
       ...genderForCreate(enrollGender, mayManageGenderAt(values.branchId)),
-      // On the quote path the server's quote is the price: the joining-fee waiver is not part of it.
-      ...(quoteSel ? { pricingOptionId: quoteSel.pricingOptionId, membershipType: quoteSel.membershipType, quoteId: quoteSel.quoteId }
+      // On the quote path the server's quote is the price; a waiver was part of that quote and needs its reason.
+      ...(quoteSel ? {
+        pricingOptionId: quoteSel.pricingOptionId, membershipType: quoteSel.membershipType, quoteId: quoteSel.quoteId,
+        ...(quoteSel.waiverReason ? { waiveJoiningFee: true, reason: quoteSel.waiverReason } : {}),
+      }
         : waiveFor === chargeKey(values.planId, values.branchId) ? { waiveJoiningFee: true } : {}),
       // Without these the server records an added member's money as Verified.
       ...enrollCollectionFields(organization, values.branchId, receivedBy),
@@ -226,7 +229,7 @@ export default function MembersPage() {
         if (hits.length) { setDupes(hits); return }
       } catch { /* a failed check never blocks adding the member */ }
     }
-    if (quoteOptions.length > 1 && !quoteSel) {
+    if (quoteOptions.length > 0 && !quoteSel) {
       toast({ title: 'Price not ready', description: 'Wait for the price to show, then add the member.', variant: 'destructive' })
       return
     }
@@ -258,8 +261,8 @@ export default function MembersPage() {
   const activePlans = (plansData?.data?.plans ?? []).filter((p) => p.status === 'ACTIVE')
   const branches = branchesData?.data?.branches ?? []
   const planId = form.watch('planId')
-  // NEW-432: with a real choice of durations staff pick one and the server quotes it. A plan with one
-  // option keeps the NEW-407 breakdown (and its joining-fee waiver), exactly as before.
+  // NEW-432: every plan with an ACTIVE individual option is sold through the server's quote (one option
+  // is preselected). Only a server or plan without options keeps the NEW-407 breakdown.
   // The quote is asked for once the name settles, not on every keystroke.
   const quoteName = useDebounce(form.watch('fullName'), 600)
   const quoteOptions = activeOptions(activePlans.find((p) => p.id === planId) ?? { pricingOptions: [] }).filter((o) => o.membershipType === 'INDIVIDUAL')
@@ -632,7 +635,7 @@ export default function MembersPage() {
                   <GymGenderSelect id="enroll-gym-gender" value={enrollGender} scope={enrollScope} onChange={setEnrollGender} />
                 )}
 
-                {planId && branchId && quoteOptions.length > 1 && (
+                {planId && branchId && quoteOptions.length > 0 && (
                   <StaffQuotePanel
                     key={`${planId}|${branchId}|${foundUser?.id ?? 'new'}`}
                     planId={planId}
@@ -642,11 +645,12 @@ export default function MembersPage() {
                     memberId={foundUser?.id}
                     newMember={foundUser ? undefined : { fullName: quoteName ?? '', gymGender: isGymGender(enrollGender) && mayManageGenderAt(branchId) ? enrollGender : null }}
                     mayConcede={holdsAtBranch(organization, branchId, DISCOUNT_APPLY_PERMISSION)}
+                    mayWaive={holdsAtBranch(organization, branchId, WAIVE_JOINING_FEE_PERMISSION)}
                     onChange={setQuoteSel}
                   />
                 )}
 
-                {planId && branchId && quoteOptions.length <= 1 && (
+                {planId && branchId && quoteOptions.length === 0 && (
                   <ChargeBreakdown
                     planId={planId}
                     branchId={branchId}

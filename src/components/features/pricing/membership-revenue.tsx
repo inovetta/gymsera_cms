@@ -11,10 +11,8 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { revenueApi, type MembershipRevenueParams } from '@/lib/api/pricing'
 import { plansApi } from '@/lib/api/plans'
-import { organizationsApi } from '@/lib/api/organizations'
 import { describeRequestError } from '@/lib/api/request-errors'
-import { genderScopeFrom } from '@/lib/members/gym-gender'
-import { audienceFilterChoices } from '@/lib/pricing/audience'
+import { audienceFilterChoices, scopeFromPlanList } from '@/lib/pricing/audience'
 import { AUDIENCE_LABEL, MEMBERSHIP_TYPE_LABEL, optionTitle, optionsOf } from '@/lib/pricing/options'
 import type { DurationUnit, MembershipType, MembershipRevenueRow, PlanAudience, RevenueGroupBy } from '@/lib/pricing/types'
 import { UNIT_LABEL } from '@/lib/pricing/duration-presets'
@@ -52,8 +50,7 @@ export function MembershipRevenueSection({ branchId, enabled }: { branchId?: str
   const [to, setTo] = useState('')
 
   const plansQuery = useQuery({ queryKey: ['plans'], queryFn: () => plansApi.getHostPlans(), enabled })
-  const scopeQuery = useQuery({ queryKey: ['gym-member-gender-caps', 'all'], queryFn: () => organizationsApi.getMembers({ limit: 1 }), enabled })
-  const audiences = audienceFilterChoices(genderScopeFrom(scopeQuery.data))
+  const audiences = audienceFilterChoices(scopeFromPlanList(plansQuery.data))
   const optionChoices = (plansQuery.data?.data?.plans ?? [])
     .filter((p) => !branchId || !p.branchId || p.branchId === branchId)
     .flatMap((p) => optionsOf(p).map((o) => ({ id: o.id, label: `${p.name} · ${optionTitle(o)}` })))

@@ -28,8 +28,7 @@ interface State {
 }
 
 const initial = (o?: PricingOption | null): State => ({
-  // The server never returns a label; on edit a blank one leaves it as it is.
-  label: '',
+  label: o?.displayName ?? '',
   membershipType: o?.membershipType ?? 'INDIVIDUAL',
   preset: o ? presetFor(o.durationUnit, o.durationValue) : 'monthly',
   unit: o?.durationUnit ?? 'MONTH',
@@ -69,10 +68,11 @@ export function OptionFormDialog({ open, onOpenChange, option, currency, pending
   const valueNum = Number(s.value)
   const priceMinor = toMinor(s.price)
   const discountNum = s.discountValue === '' ? null : Number(s.discountValue)
+  const hadDiscount = editing && !!option?.discountType && Number(option?.discountValue ?? 0) > 0
   const maxMinor = s.maxDiscountAmount === '' ? null : toMinor(s.maxDiscountAmount)
   const priceChanged = editing && option!.status !== 'DRAFT' && priceMinor !== toMinor(option!.price)
   const problems: string[] = []
-  if (!editing && !s.label.trim()) problems.push('Enter a name for this option.')
+  if (!s.label.trim() && !(editing && !option?.displayName)) problems.push('Enter a name for this option.')
   if (discountNum !== null && (!Number.isFinite(discountNum) || discountNum < 0 || (s.discountType === 'PERCENT' && discountNum > 100))) problems.push(s.discountType === 'PERCENT' ? 'The discount must be between 0 and 100 percent.' : 'The discount must be a number, at least 0.')
   if (!Number.isInteger(valueNum) || valueNum < 1) problems.push('The duration must be a whole number, at least 1.')
   if (priceMinor === null || priceMinor < 0) problems.push('Enter the price, with at most two decimals.')
@@ -91,7 +91,10 @@ export function OptionFormDialog({ open, onOpenChange, option, currency, pending
       price: Number(s.price),
       ...(s.effectiveFrom ? { effectiveFrom: s.effectiveFrom } : {}),
       ...(s.effectiveTo ? { effectiveTo: s.effectiveTo } : {}),
-      ...(discountNum !== null ? { discountType: s.discountType, discountValue: discountNum } : {}),
+      ...(discountNum !== null && discountNum > 0
+        ? { discountType: s.discountType, discountValue: discountNum }
+        // An emptied (or zero) discount on an option that had one clears it.
+        : hadDiscount ? { discountType: null, discountValue: null } : {}),
       ...(s.maxDiscountAmount !== '' ? { maxDiscountAmount: Number(s.maxDiscountAmount) } : {}),
       ...(priceChanged ? { reason: s.reason.trim() } : {}),
     }
@@ -110,7 +113,7 @@ export function OptionFormDialog({ open, onOpenChange, option, currency, pending
       </ScrollDialogHeader>
       <ScrollDialogBody className="space-y-4">
         <div className="space-y-1.5">
-          <Label htmlFor="opt-label">{editing ? 'Name' : 'Name *'}</Label>
+          <Label htmlFor="opt-label">{editing && !option?.displayName ? 'Name' : 'Name *'}</Label>
           <Input id="opt-label" value={s.label} maxLength={80} placeholder={editing ? 'Leave blank to keep the name' : '3 months'} onChange={(e) => set('label', e.target.value)} />
         </div>
 

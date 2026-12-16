@@ -25,8 +25,7 @@ import { organizationsApi } from '@/lib/api/organizations'
 import { MembershipPlan } from '@/types'
 import { formatCurrency } from '@/lib/utils'
 import { ERROR_COPY_FALLBACK } from '@/lib/api/error-copy'
-import { genderScopeFrom } from '@/lib/members/gym-gender'
-import { audienceFilterChoices } from '@/lib/pricing/audience'
+import { audienceFilterChoices, scopeFromPlanList } from '@/lib/pricing/audience'
 import { NOT_FOUND_COPY, isNotFound, pricingErrorMessage } from '@/lib/pricing/errors'
 import type { PlanAudience } from '@/lib/pricing/types'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -193,12 +192,8 @@ export default function PlansPage() {
     queryKey: ['plans'],
     queryFn: () => plansApi.getHostPlans(),
   })
-  // NEW-427: a restricted staff member sees only their audience and Everyone; the filter offers only those.
-  const { data: scopeData } = useQuery({
-    queryKey: ['gym-member-gender-caps', 'all'],
-    queryFn: () => organizationsApi.getMembers({ limit: 1 }),
-  })
-  const filterChoices = audienceFilterChoices(genderScopeFrom(scopeData))
+  // NEW-427: a restricted staff member sees only their audience and Everyone; the server says which (meta.genderScope).
+  const filterChoices = audienceFilterChoices(scopeFromPlanList(data))
 
   const { data: branchesData } = useQuery({
     queryKey: ['branches'],

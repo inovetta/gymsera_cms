@@ -85,3 +85,7 @@ export const AUDIENCES: PlanAudience[] = ['EVERYONE', 'WOMEN', 'MEN']
 
 /** A plan from an older API has no audience: it is for everyone. */
 export const planAudience = (plan: { audience?: PlanAudience | null }): PlanAudience => plan.audience ?? 'EVERYONE'
+
+/** The option's stored name when the server sends it ("Default", "Summer"), else its duration. */
+export const optionName = (o: Pick<PricingOption, 'displayName' | 'durationLabel' | 'durationUnit' | 'durationValue' | 'membershipType'>): string =>
+  o.displayName?.trim() || optionTitle(o)

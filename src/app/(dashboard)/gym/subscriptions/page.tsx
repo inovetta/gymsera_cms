@@ -38,7 +38,7 @@ import { useGymAccess } from '@/hooks/use-gym-access'
 import { activateErrorMessage, ACTIVATE_WITHOUT_PAYMENT_PERMISSION } from '@/lib/subscriptions/activate'
 import { holdsAtBranch } from '@/lib/access/menu'
 import { ChargeBreakdown } from '@/components/features/payments/charge-breakdown'
-import { readCharge, WAIVE_JOINING_FEE_PERMISSION } from '@/lib/payments/charge'
+import { quotedFrom, readCharge, WAIVE_JOINING_FEE_PERMISSION } from '@/lib/payments/charge'
 import { StartDateField, useBranchTimezone } from '@/components/features/payments/start-date-field'
 import { SET_START_DATE_PERMISSION, startDateError } from '@/lib/subscriptions/start-date'
 import { useToast } from '@/hooks/use-toast'
@@ -181,11 +181,13 @@ export default function SubscriptionsPage() {
     mutationFn: async (values: RecordPaymentForm) => {
       const sub = detailData?.data?.subscription ?? selectedSub!
       // NEW-407: the amount is the server's (a returning member pays no joining fee), not a sum made here.
-      const charge = readCharge(
+      // NEW-432: an option-priced pending payment is recorded at its frozen quoted total.
+      const frozen = quotedFrom(sub, detailData?.data?.payments?.[0])
+      const charge = frozen ? null : readCharge(
         (await subscriptionsApi.previewSubscription({ planId: sub.membershipPlanId, branchId: sub.branchId, userId: sub.userId })).data
       )
-      if (!charge) throw new Error('The amount could not be worked out')
-      const totalAmount = charge.total
+      if (!frozen && !charge) throw new Error('The amount could not be worked out')
+      const totalAmount = frozen ? Number(frozen.total) : charge!.total
       return paymentsApi.recordPayment({
         userId: sub.userId,
         paymentFor: 'MEMBERSHIP',
@@ -611,6 +613,7 @@ export default function SubscriptionsPage() {
                   userId={detail.subscription.userId}
                   currency={openPayment.currency}
                   recordedAmount={openPayment.amount}
+                  quoted={quotedFrom(detail.subscription, openPayment)}
                   mayWaive={mayWaiveOnVerify}
                   waive={waiveForPayment === openPayment.id}
                   onWaiveChange={(on) => setWaiveForPayment(on ? openPayment.id : null)}
@@ -630,12 +633,12 @@ export default function SubscriptionsPage() {
                 <StartDateField timeZone={timeZone} value={startDate} onChange={(date) => setStartChoice({ id: detail.subscription.id, date })} />
               )}
 
-              {/* NEW-432: read-only price quotes, shown only where the server allows them. */}
+              {/* NEW-432: quote, confirm and apply, shown only where the server allows them. */}
               {(['renew', 'changePlan', 'upgrade'] as const).some((k) => allowed && isAllowed(allowed, k)) && (
                 <div className="flex flex-wrap gap-2" data-testid="lifecycle-quotes">
-                  {allowed && isAllowed(allowed, 'renew') && <Button size="sm" variant="outline" onClick={() => setQuoteKind('renew')}>Renewal price</Button>}
-                  {allowed && isAllowed(allowed, 'changePlan') && <Button size="sm" variant="outline" onClick={() => setQuoteKind('changePlan')}>Change-plan price</Button>}
-                  {allowed && isAllowed(allowed, 'upgrade') && <Button size="sm" variant="outline" onClick={() => setQuoteKind('upgrade')}>Upgrade price</Button>}
+                  {allowed && isAllowed(allowed, 'renew') && <Button size="sm" variant="outline" onClick={() => setQuoteKind('renew')}>Renew</Button>}
+                  {allowed && isAllowed(allowed, 'changePlan') && <Button size="sm" variant="outline" onClick={() => setQuoteKind('changePlan')}>Change plan</Button>}
+                  {allowed && isAllowed(allowed, 'upgrade') && <Button size="sm" variant="outline" onClick={() => setQuoteKind('upgrade')}>Upgrade</Button>}
                 </div>
               )}
               {quoteKind && (
@@ -787,6 +790,7 @@ export default function SubscriptionsPage() {
                   branchId={detail.subscription.branchId}
                   userId={detail.subscription.userId}
                   currency={(detail.subscription as any).plan?.currency}
+                  quoted={quotedFrom(detail.subscription, detail.payments?.[0])}
                 />
               )}
               <FormField

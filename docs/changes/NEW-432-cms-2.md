@@ -46,3 +46,18 @@ New: `tests/components/new-432-cms-2.test.tsx` (20). Updated: `new-432-plans-pri
 ## Not verified
 
 - No real-server run. The concession and quote dialogs are covered by vitest; only the option dialog, plan form and plan list are checked in a 720px-high browser window.
+
+## Round 3: Agent A's fixes (`gymsera_be` `feat/new-432-pricing-options` @ `2c86592`, contract §11)
+
+| Change | Where | Behaviour |
+|---|---|---|
+| Apply routes | `lib/api/pricing.ts` (`staffQuoteApi.apply`), `lifecycle-quote-dialog.tsx` | Renew, Change plan and Upgrade are now actionable: get the price, check it, apply. Apply sends `{planId?, pricingOptionId, membershipType, quoteId, reason?}` (the three quote fields come from the quote reply), to `POST /host/subscriptions/:id/renew | change-plan | upgrade`. The result is a pending payment for exactly the quoted total, so the dialog says the change happens when it is collected/verified. `409 stale_quote` re-quotes and says to check the new amount. A quote without an option or quote id cannot be applied. Buttons still follow `allowedActions.renew/changePlan/upgrade`. |
+| Quote path for every plan | `gym/members/page.tsx`, `staff-quote-panel.tsx` | Any plan with an ACTIVE individual option is sold through the quote, even with one option (the picker shows it; the option named "Default" is preselected, else the first). Only a plan or server with no options keeps the old breakdown. |
+| Waiver on quoted purchases | `waiver-dialog.tsx`, `staff-quote-panel.tsx` | Shown to holders of `payments.waive_joining_fee`. Reason required (at least 10 characters: the enrol validator's minimum). The quote is re-requested with `waiveJoiningFee: true` and `reason`; enrol then sends `waiveJoiningFee: true` and the same `reason` with the quote id. |
+| Collection | `charge-breakdown.tsx`, `collection-choices.tsx`, `lib/payments/charge.ts` (`quotedFrom`), subscription detail, member page, verify dialog | When `quotedTotal`/`quotedLines` are present (detail, payment row, collection preview) the quoted lines and total are shown, no new amount is asked for, no waiver switch is offered (the quote already carries it), and Record Cash Payment uses `quotedTotal`. |
+| Option name | `option-form-dialog.tsx`, `pricing/page.tsx`, `lib/pricing/options.ts` (`optionName`) | Edit shows `displayName`; rows show it with the duration beneath. An emptied (or 0) discount on an option that had one sends `discountType: null, discountValue: null`. |
+| Gender scope | `lib/pricing/audience.ts` (`scopeFromPlanList`), plan list, plan form, revenue report | Audience selector and filters read `meta.genderScope` (WOMEN, MEN, null) of `GET /membership-plans/host`; the member-list lookup is gone. |
+
+Plan create and edit were already on `POST /membership-plans` and `PATCH /membership-plans/:id`. Findings 1, 2, 3, 4 and 5 above are closed; finding 6 now applies to nothing; finding 7 (mixed-family quote) is unchanged and not built.
+
+Not covered: the real server was not run. The quoted-lines display on the verify dialog and the Record Cash Payment amount are covered only by the shared component test and by type checking, not by a screen-level test.

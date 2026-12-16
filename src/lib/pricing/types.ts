@@ -9,6 +9,12 @@ export type MembershipType = 'INDIVIDUAL' | 'FAMILY'
 export type OptionStatus = 'DRAFT' | 'ACTIVE' | 'INACTIVE' | 'ARCHIVED'
 /** Who may buy a plan. Set on the plan; every option repeats its plan's value. */
 export type PlanAudience = 'EVERYONE' | 'WOMEN' | 'MEN'
+/** The itemised, frozen price of an option-priced pending payment. */
+export interface QuotedFields {
+  quotedTotal?: number | string | null
+  quotedLines?: PriceLine[] | null
+}
+
 export type DiscountType = 'PERCENT' | 'FIXED_AMOUNT'
 
 /** `{allowed, reasonCode}` as every `allowedActions` entry of the contract. */
@@ -39,6 +45,8 @@ export interface PricingOption {
   durationValue: number
   /** Server text: "3 months", "1 week". */
   durationLabel?: string | null
+  /** The option's name (its stored label). */
+  displayName?: string | null
   membershipType: MembershipType
   audience?: PlanAudience
   price: number | string
@@ -62,6 +70,8 @@ export interface PriceLine {
   unitAmount?: number | string
   amount: number | string
   currency?: string | null
+  /** A JOINING_FEE line whose fee was waived (amount 0). */
+  waived?: boolean
   metadata?: Record<string, unknown> | null
 }
 
@@ -90,6 +100,13 @@ export interface StaffQuote extends PricingPreview {
   branchId?: string
   pricingOptionId?: string
   membershipType?: MembershipType
+  /** True when the joining fee was waived on this quote. */
+  joiningFeeWaived?: boolean
+  /** Lifecycle quotes name their total `amount`. */
+  amount?: number | string
+  subscriptionId?: string
+  operation?: string
+  plan?: { id: string; name?: string } | null
 }
 
 /** A manual concession: needs `subscriptions.discount.apply`, an Owner / Org Admin / Branch Manager role, and a reason. */
@@ -116,7 +133,7 @@ export interface MembershipRevenueRow {
 export type RevenueGroupBy = 'option' | 'duration' | 'audience'
 
 /** Present on a subscription or payment row when the server matched a pricing option. */
-export interface PricingRowFields {
+export interface PricingRowFields extends QuotedFields {
   optionId?: string | null
   durationLabel?: string | null
   membershipType?: MembershipType | null

@@ -45,6 +45,9 @@ export interface CollectionPreview {
   startDate: string | null
   endDate: string | null
   currency: string
+  /** NEW-432: set for an option-priced pending payment: the frozen total and its lines. Use these, not the old rows. */
+  quotedTotal?: number | string
+  quotedLines?: import('@/lib/pricing/types').PriceLine[]
 }
 
 export interface CollectionPreviewPayload {

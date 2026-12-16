@@ -9,6 +9,8 @@ import { subscriptionsApi } from '@/lib/api/subscriptions'
 import { describeRequestError } from '@/lib/api/request-errors'
 import { useDebounce } from '@/hooks/use-debounce'
 import { formatMoney } from '@/lib/money'
+import { PriceLines } from '@/components/features/pricing/price-lines'
+import { quotedFrom } from '@/lib/payments/charge'
 import { formatDate } from '@/lib/utils'
 import {
   ACTION_LABELS,
@@ -105,6 +107,8 @@ export function CollectionChoices({ actions, choice, onChange, preview, showAmou
   const id = useId()
   const read = readChoice(actions, choice)
   const p = preview.preview
+  // NEW-432: an option-priced payment is collected at its frozen quote; its waiver (if any) is already in it.
+  const quoted = quotedFrom(p)
   const currency = p?.currency || 'PKR'
   const money = (value: number) => formatMoney(value, currency)
   const set = (patch: Partial<CollectionChoice>) => onChange({ ...choice, ...patch })
@@ -113,7 +117,9 @@ export function CollectionChoices({ actions, choice, onChange, preview, showAmou
     <div className="space-y-3">
       {showAmounts && (
         <div className="rounded-md border p-3 text-sm space-y-1" data-testid="collection-breakdown" aria-busy={preview.loading}>
-          {p ? (
+          {p && quoted ? (
+            <PriceLines lines={quoted.lines} total={quoted.total} currency={currency} testIdPrefix="collection-line" />
+          ) : p ? (
             <>
               <Row label="Plan" value={money(p.planAmount)} />
               <Row label="Joining fee" value={money(p.joiningFee)} />
@@ -130,7 +136,7 @@ export function CollectionChoices({ actions, choice, onChange, preview, showAmou
         </div>
       )}
 
-      {read.mayWaive && (!p || p.joiningFee > 0) && (
+      {read.mayWaive && !quoted && (!p || p.joiningFee > 0) && (
         <label className="flex items-center justify-between gap-3 text-sm" htmlFor={`${id}-waive`}>
           <span>{ACTION_LABELS.waiveJoiningFee}</span>
           <Switch id={`${id}-waive`} checked={choice.waive} onCheckedChange={(on) => set({ waive: on })} />

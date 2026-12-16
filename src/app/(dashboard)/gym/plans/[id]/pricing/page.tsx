@@ -26,7 +26,7 @@ import { organizationsApi } from '@/lib/api/organizations'
 import { describeRequestError } from '@/lib/api/request-errors'
 import { formatCurrency } from '@/lib/utils'
 import { planDisplayName } from '@/lib/plans/plan-display'
-import { MEMBERSHIP_TYPE_LABEL, hasPricingContract, mayDo, optionDiscountText, optionTitle, optionsOf, whyNot } from '@/lib/pricing/options'
+import { MEMBERSHIP_TYPE_LABEL, hasPricingContract, mayDo, optionDiscountText, optionName, optionTitle, optionsOf, whyNot } from '@/lib/pricing/options'
 import type { PricingOption } from '@/lib/pricing/types'
 import { useToast } from '@/hooks/use-toast'
 
@@ -131,9 +131,9 @@ export default function ManagePricingPage() {
                     <Card key={o.id} data-testid={`option-${o.id}`} className={archived ? 'opacity-60' : undefined}>
                       <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4">
                         <div className="min-w-0">
-                          <p className="font-medium">{optionTitle(o)}</p>
+                          <p className="font-medium">{optionName(o)}</p>
                           <p className="text-sm text-muted-foreground">
-                            {MEMBERSHIP_TYPE_LABEL[o.membershipType] ?? o.membershipType}{optionDiscountText(o, (n) => money(n)) ? ` · ${optionDiscountText(o, (n) => money(n))}` : ''}
+                            {o.displayName ? `${optionTitle(o)} · ` : ''}{MEMBERSHIP_TYPE_LABEL[o.membershipType] ?? o.membershipType}{optionDiscountText(o, (n) => money(n)) ? ` · ${optionDiscountText(o, (n) => money(n))}` : ''}
                           </p>
                         </div>
                         <div className="text-right">

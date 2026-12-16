@@ -11,12 +11,15 @@ import PlansPage from '@/app/(dashboard)/gym/plans/page'
 import { PlanFormPage } from '@/components/features/plans/plan-form-page'
 import { OptionFormDialog } from '@/components/features/pricing/option-form-dialog'
 import { StaffQuotePanel } from '@/components/features/pricing/staff-quote-panel'
+import { ChargeBreakdown } from '@/components/features/payments/charge-breakdown'
+import { quotedFrom } from '@/lib/payments/charge'
 import { LifecycleQuoteDialog } from '@/components/features/pricing/lifecycle-quote-dialog'
 import { MembershipRevenueSection } from '@/components/features/pricing/membership-revenue'
 import { plansApi } from '@/lib/api/plans'
+import { subscriptionsApi } from '@/lib/api/subscriptions'
 import { organizationsApi } from '@/lib/api/organizations'
 import { revenueApi, staffQuoteApi } from '@/lib/api/pricing'
-import { audienceChoices, audienceFilterChoices, AUDIENCE_CHANGE_WARNING } from '@/lib/pricing/audience'
+import { audienceChoices, audienceFilterChoices, scopeFromPlanList, AUDIENCE_CHANGE_WARNING } from '@/lib/pricing/audience'
 import { pricingErrorMessage, isNotFound, isRequoteError } from '@/lib/pricing/errors'
 import { updatePayload, EMPTY_PLAN_FORM } from '@/lib/plans/plan-form'
 import { ok } from '../fixtures/team'
@@ -48,7 +51,6 @@ const plan = (over: Record<string, unknown> = {}) => ({
   joiningFee: '0.00', securityFee: '0.00', freezeLimitDays: 0, isTrial: false, status: 'ACTIVE', isPublic: true, currency: 'PKR',
   audience: 'EVERYONE', ...over,
 })
-const members = (scope?: string) => ok({ members: [], ...(scope ? { callerCapabilities: { genderScope: scope } } : {}) })
 const branches = [{ id: 'b1', branchName: 'Uptown', status: 'ACTIVE', currency: 'PKR' }]
 
 let plans: unknown[]
@@ -57,9 +59,8 @@ beforeEach(() => {
   toast.mockClear(); push.mockClear()
   plans = [plan()]
   scope = undefined
-  vi.spyOn(plansApi, 'getHostPlans').mockImplementation(async () => ok({ plans }) as never)
+  vi.spyOn(plansApi, 'getHostPlans').mockImplementation(async () => ({ ...ok({ plans }), meta: { genderScope: scope ?? null } }) as never)
   vi.spyOn(organizationsApi, 'getBranches').mockResolvedValue(ok({ branches }) as never)
-  vi.spyOn(organizationsApi, 'getMembers').mockImplementation(async () => members(scope) as never)
 })
 afterEach(() => vi.restoreAllMocks())
 
@@ -69,6 +70,13 @@ describe('NEW-432: audience helpers and error copy', () => {
     expect(audienceChoices('FEMALE_ONLY')).toEqual(['WOMEN'])
     expect(audienceChoices('MALE_ONLY')).toEqual(['MEN'])
     expect(audienceFilterChoices('FEMALE_ONLY')).toEqual(['EVERYONE', 'WOMEN'])
+  })
+
+  it('reads the restricted scope from the plan list meta, not the member list', () => {
+    expect(scopeFromPlanList({ meta: { genderScope: 'WOMEN' } })).toBe('FEMALE_ONLY')
+    expect(scopeFromPlanList({ meta: { genderScope: 'MEN' } })).toBe('MALE_ONLY')
+    expect(scopeFromPlanList({ meta: { genderScope: null } })).toBe('BOTH')
+    expect(scopeFromPlanList({})).toBe('BOTH')
   })
 
   it('has clear text for the audience and quote codes, and treats a 404 as not found', () => {
@@ -112,7 +120,7 @@ describe('NEW-432: plan audience on the screens', () => {
   })
 
   it('a restricted staff member is offered only their own audience when creating', async () => {
-    scope = 'FEMALE_ONLY'
+    scope = 'WOMEN'
     wrap(<PlanFormPage />)
     await screen.findByLabelText(/plan name/i)
     const select = await screen.findByRole('combobox', { name: 'Audience' })
@@ -157,6 +165,16 @@ describe('NEW-432: plan audience on the screens', () => {
 })
 
 describe('NEW-432: the option form sends its own discount', () => {
+  it('edit shows the stored name and clears a discount with nulls', () => {
+    const onSubmit = vi.fn()
+    const option = { id: 'o1', status: 'ACTIVE', displayName: 'Summer', durationUnit: 'MONTH', durationValue: 3, durationLabel: '3 months', membershipType: 'INDIVIDUAL', price: '10200.00', discountType: 'PERCENT', discountValue: 15 } as never
+    render(<OptionFormDialog open onOpenChange={() => {}} onSubmit={onSubmit} option={option} />)
+    expect(screen.getByLabelText(/name/i)).toHaveValue('Summer')
+    fireEvent.change(screen.getByLabelText('Discount (%)'), { target: { value: '' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save option' }))
+    expect(onSubmit.mock.calls[0][0]).toMatchObject({ label: 'Summer', discountType: null, discountValue: null })
+  })
+
   it('create sends label, duration, price and the discount fields exactly', async () => {
     const onSubmit = vi.fn()
     render(<OptionFormDialog open onOpenChange={() => {}} onSubmit={onSubmit} currency="PKR" />)
@@ -247,14 +265,40 @@ describe('NEW-432: staff quote and manual concession in Add Member', () => {
   })
 })
 
-describe('NEW-432: lifecycle quotes (read-only)', () => {
-  it('asks the renew-quote route and shows the server lines, changing nothing', async () => {
-    const renew = vi.spyOn(staffQuoteApi, 'renew').mockResolvedValue(ok({ ...QUOTE, lines: [{ type: 'MEMBERSHIP', description: '1 month', amount: '4000.00' }], total: '4000.00' }) as never)
+describe('NEW-432: lifecycle quotes: quote, confirm, apply', () => {
+  const LQ = { ...QUOTE, subscriptionId: 's1', operation: 'RENEW', pricingOptionId: 'o1', membershipType: 'INDIVIDUAL', lines: [{ type: 'MEMBERSHIP', description: '1 month', amount: '4000.00' }], total: undefined, amount: 4000 }
+
+  it('quotes through the quote route, then applies with the three quote fields and nothing else', async () => {
+    const renew = vi.spyOn(staffQuoteApi, 'renew').mockResolvedValue(ok(LQ) as never)
+    const apply = vi.spyOn(staffQuoteApi, 'apply').mockResolvedValue(ok({}) as never)
     wrap(<LifecycleQuoteDialog open onOpenChange={() => {}} kind="renew" subscriptionId="s1" currency="PKR" />)
+    expect(screen.queryByRole('button', { name: 'Apply renewal' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Get price' }))
     const box = await screen.findByTestId('lifecycle-quote')
     expect(renew).toHaveBeenCalledWith('s1', {})
     expect(box).toHaveTextContent('Rs 4,000')
+    fireEvent.click(screen.getByRole('button', { name: 'Apply renewal' }))
+    await waitFor(() => expect(apply).toHaveBeenCalled())
+    expect(apply).toHaveBeenCalledWith('renew', 's1', { pricingOptionId: 'o1', membershipType: 'INDIVIDUAL', quoteId: 'q-1' })
+  })
+
+  it('a stale quote is priced again and staff are told to check the new amount', async () => {
+    const renew = vi.spyOn(staffQuoteApi, 'renew').mockResolvedValue(ok(LQ) as never)
+    vi.spyOn(staffQuoteApi, 'apply').mockRejectedValue(apiError(409, 'stale_quote'))
+    wrap(<LifecycleQuoteDialog open onOpenChange={() => {}} kind="renew" subscriptionId="s1" />)
+    fireEvent.click(screen.getByRole('button', { name: 'Get price' }))
+    await screen.findByTestId('lifecycle-quote')
+    fireEvent.click(screen.getByRole('button', { name: 'Apply renewal' }))
+    expect(await screen.findByTestId('lifecycle-apply-error')).toHaveTextContent(/calculated again/i)
+    await waitFor(() => expect(renew).toHaveBeenCalledTimes(2))
+  })
+
+  it('a quote without an option cannot be applied', async () => {
+    vi.spyOn(staffQuoteApi, 'upgrade').mockResolvedValue(ok({ ...LQ, quoteId: undefined, pricingOptionId: undefined }) as never)
+    wrap(<LifecycleQuoteDialog open onOpenChange={() => {}} kind="upgrade" subscriptionId="s1" />)
+    fireEvent.click(screen.getByRole('button', { name: 'Get price' }))
+    await screen.findByTestId('lifecycle-quote')
+    expect(screen.queryByRole('button', { name: 'Apply upgrade' })).not.toBeInTheDocument()
   })
 
   it('an out-of-scope subscription (404) is a normal not-found message', async () => {
@@ -262,6 +306,61 @@ describe('NEW-432: lifecycle quotes (read-only)', () => {
     wrap(<LifecycleQuoteDialog open onOpenChange={() => {}} kind="upgrade" subscriptionId="s1" />)
     fireEvent.click(screen.getByRole('button', { name: 'Get price' }))
     expect(await screen.findByTestId('lifecycle-error')).toHaveTextContent(/not found/i)
+  })
+})
+
+describe('NEW-432: joining-fee waiver on a quoted purchase', () => {
+  it('is offered only to a holder, needs a reason of 10 characters, and is sent with the quote', async () => {
+    const quote = vi.spyOn(staffQuoteApi, 'firstPayment').mockResolvedValue(ok(QUOTE) as never)
+    const onChange = vi.fn()
+    wrap(<StaffQuotePanel planId="p1" branchId="b1" options={OPTIONS} memberId="u1" mayConcede={false} mayWaive onChange={onChange} />)
+    await screen.findByTestId('charge-breakdown')
+    fireEvent.click(screen.getByTestId('waive-button'))
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.change(within(dialog).getByLabelText(/reason/i), { target: { value: 'too short' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Waive the fee' }))
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(/at least 10/)
+    expect(quote).toHaveBeenCalledTimes(1)
+    quote.mockResolvedValue(ok({ ...QUOTE, quoteId: 'q-2', joiningFeeWaived: true }) as never)
+    fireEvent.change(within(dialog).getByLabelText(/reason/i), { target: { value: 'Returning member, fee waived' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Waive the fee' }))
+    await waitFor(() => expect(quote).toHaveBeenCalledTimes(2))
+    expect(quote.mock.calls[1][0]).toMatchObject({ waiveJoiningFee: true, reason: 'Returning member, fee waived' })
+    await waitFor(() => expect(onChange).toHaveBeenLastCalledWith({ pricingOptionId: 'o1', membershipType: 'INDIVIDUAL', quoteId: 'q-2', waiverReason: 'Returning member, fee waived' }))
+  })
+
+  it('is not offered without the permission', async () => {
+    vi.spyOn(staffQuoteApi, 'firstPayment').mockResolvedValue(ok(QUOTE) as never)
+    wrap(<StaffQuotePanel planId="p1" branchId="b1" options={OPTIONS} memberId="u1" mayConcede={false} onChange={vi.fn()} />)
+    await screen.findByTestId('charge-breakdown')
+    expect(screen.queryByTestId('waive-button')).not.toBeInTheDocument()
+  })
+
+  it('a plan with a single option still shows the picker with it preselected', async () => {
+    const quote = vi.spyOn(staffQuoteApi, 'firstPayment').mockResolvedValue(ok(QUOTE) as never)
+    wrap(<StaffQuotePanel planId="p1" branchId="b1" options={[OPTIONS[0]]} memberId="u1" mayConcede={false} onChange={vi.fn()} />)
+    expect(screen.getByRole('combobox', { name: 'Duration and price' })).toHaveTextContent('1 month')
+    await waitFor(() => expect(quote).toHaveBeenCalled())
+    expect(quote.mock.calls[0][0]).toMatchObject({ pricingOptionId: 'o1' })
+  })
+})
+
+describe('NEW-432: collection shows the frozen quote', () => {
+  it('reads quotedTotal and quotedLines, and nothing else', () => {
+    expect(quotedFrom({ quotedTotal: '9650.00', quotedLines: [{ type: 'MEMBERSHIP', description: 'x', amount: '9650.00' }] })).toMatchObject({ total: '9650.00' })
+    expect(quotedFrom({ amount: '9650.00' })).toBeNull()
+    expect(quotedFrom(null, { quotedTotal: '1.00', quotedLines: [] })).toBeNull()
+  })
+
+  it('the breakdown shows the quoted lines and total, asks the server for no new amount and offers no waiver', () => {
+    const preview = vi.spyOn(subscriptionsApi, 'previewSubscription')
+    wrap(<ChargeBreakdown planId="p1" branchId="b1" userId="u1" currency="PKR" mayWaive onWaiveChange={vi.fn()}
+      quoted={{ total: '9650.00', lines: [{ type: 'MEMBERSHIP', description: '3 months', amount: '12000.00' }, { type: 'DISCOUNT', description: 'Concession', amount: '-2350.00' }] }} />)
+    const box = screen.getByTestId('charge-breakdown')
+    expect(box).toHaveTextContent('-Rs 2,350')
+    expect(box).toHaveTextContent('Rs 9,650')
+    expect(preview).not.toHaveBeenCalled()
+    expect(screen.queryByText(/waive joining fee/i)).not.toBeInTheDocument()
   })
 })
 
