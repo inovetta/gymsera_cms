@@ -10,6 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { ScrollDialog, ScrollDialogBody, ScrollDialogFooter, ScrollDialogHeader, ScrollDialogTitle, ScrollDialogDescription } from '@/components/ui/scroll-dialog'
 import { PriceLines } from '@/components/features/pricing/price-lines'
 import { staffQuoteApi } from '@/lib/api/pricing'
+import { REQUEST_TYPE, actionsApi, refusedForPermission, routeFor } from '@/lib/pricing/approval-tier'
 import { plansApi } from '@/lib/api/plans'
 import { isRequoteError, pricingErrorMessage } from '@/lib/pricing/errors'
 import { activeOptions, optionTitle } from '@/lib/pricing/options'
@@ -30,11 +31,14 @@ const KEEP = 'keep'
  * routes are the contract's (`/host/subscriptions/:id/renew-quote | change-plan-quote | upgrade-quote`);
  * the CMS sends only a target plan or option, never a price.
  */
-export function LifecycleQuoteDialog({ open, onOpenChange, kind, subscriptionId, currentPlanId, currency }: {
+export function LifecycleQuoteDialog({ open, onOpenChange, kind, subscriptionId, branchId, memberUserId, currentPlanId, currency }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   kind: LifecycleKind
   subscriptionId: string
+  /** The subscription's branch: its tier is looked up here, and an approval request is filed here. */
+  branchId?: string
+  memberUserId?: string
   currentPlanId?: string
   currency?: string | null
 }) {
@@ -63,19 +67,43 @@ export function LifecycleQuoteDialog({ open, onOpenChange, kind, subscriptionId,
   // Applying needs all three of these from the quote; a quote without them cannot be applied.
   const applicable = !!result?.quoteId && !!result?.pricingOptionId && !!result?.membershipType
 
-  const apply = useMutation({
-    mutationFn: () => staffQuoteApi.apply(kind, subscriptionId, {
-      ...(planId !== KEEP ? { planId } : {}),
-      pricingOptionId: result!.pricingOptionId!,
-      membershipType: result!.membershipType!,
-      quoteId: result!.quoteId,
+  // Direct staff apply; REQUEST-tier staff (and anyone whose tier cannot be read) send an approval request instead.
+  const tiers = useQuery({ queryKey: ['actions-available', branchId], queryFn: () => actionsApi.available(branchId!), enabled: open && !!branchId, retry: false, staleTime: 60_000 })
+  const tiersSettled = !branchId || tiers.isSuccess || tiers.isError
+  const route = routeFor(kind, tiers.isSuccess ? tiers.data?.data : null)
+  const body = () => ({
+    ...(planId !== KEEP ? { planId } : {}),
+    pricingOptionId: result!.pricingOptionId!,
+    membershipType: result!.membershipType!,
+    quoteId: result!.quoteId,
+    ...(reason.trim().length >= 3 ? { reason: reason.trim() } : {}),
+  })
+  const sendForApproval = () => {
+    const target = planId !== KEEP ? planId : result?.plan?.id ?? currentPlanId
+    return actionsApi.submitRequest(branchId!, REQUEST_TYPE[kind], {
+      branchId, subscriptionId, memberUserId,
+      ...(kind === 'renew' ? (planId !== KEEP ? { planId } : {}) : { newPlanId: target }),
+      pricingOptionId: result!.pricingOptionId!, membershipType: result!.membershipType!, quoteId: result!.quoteId,
       ...(reason.trim().length >= 3 ? { reason: reason.trim() } : {}),
-    }),
-    onSuccess: () => {
+    }).then(() => 'approval' as const)
+  }
+  const apply = useMutation({
+    mutationFn: async (): Promise<'direct' | 'approval'> => {
+      if (route === 'direct') {
+        try { await staffQuoteApi.apply(kind, subscriptionId, body()); return 'direct' } catch (err) {
+          // Refused for permission: nothing was applied, so ask for approval instead.
+          if (!refusedForPermission(err) || !branchId) throw err
+        }
+      }
+      return sendForApproval()
+    },
+    onSuccess: (how) => {
       queryClient.invalidateQueries({ queryKey: ['subscription-detail', subscriptionId] })
       queryClient.invalidateQueries({ queryKey: ['staff-subscriptions'] })
       queryClient.invalidateQueries({ queryKey: ['payments'] })
-      toast({ title: COPY[kind].done })
+      toast(how === 'approval'
+        ? { title: 'Sent for approval', description: 'It is not applied yet. Someone with approval rights will review it.' }
+        : { title: COPY[kind].done })
       onOpenChange(false)
     },
     onError: (err) => {
@@ -127,6 +155,10 @@ export function LifecycleQuoteDialog({ open, onOpenChange, kind, subscriptionId,
         )}
         {result && !applicable && <p className="text-xs text-muted-foreground">This plan has no pricing option, so it cannot be applied from here.</p>}
         {applyNote && <p role="alert" className="text-sm text-destructive" data-testid="lifecycle-apply-error">{applyNote}</p>}
+        {result && applicable && route === 'approval' && tiersSettled && (
+          <p className="text-xs text-muted-foreground" data-testid="lifecycle-approval-note">This needs approval. Sending it files a request with this price; nothing is applied until it is approved.</p>
+        )}
+        {result && applicable && route === 'off' && <p className="text-xs text-muted-foreground">You can see this price, but you are not allowed to apply it.</p>}
         {result && applicable && (
           <div className="space-y-1.5">
             <Label htmlFor="lq-reason">Reason (optional)</Label>
@@ -136,7 +168,11 @@ export function LifecycleQuoteDialog({ open, onOpenChange, kind, subscriptionId,
       </ScrollDialogBody>
       <ScrollDialogFooter>
         <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
-        {result && applicable && <Button type="button" loading={apply.isPending} disabled={quote.isPending} onClick={() => apply.mutate()}>{COPY[kind].confirm}</Button>}
+        {result && applicable && route !== 'off' && (
+          <Button type="button" loading={apply.isPending} disabled={quote.isPending || !tiersSettled || !branchId} onClick={() => apply.mutate()}>
+            {route === 'direct' ? COPY[kind].confirm : 'Send for approval'}
+          </Button>
+        )}
       </ScrollDialogFooter>
     </ScrollDialog>
   )

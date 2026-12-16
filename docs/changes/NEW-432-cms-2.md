@@ -61,3 +61,19 @@ New: `tests/components/new-432-cms-2.test.tsx` (20). Updated: `new-432-plans-pri
 Plan create and edit were already on `POST /membership-plans` and `PATCH /membership-plans/:id`. Findings 1, 2, 3, 4 and 5 above are closed; finding 6 now applies to nothing; finding 7 (mixed-family quote) is unchanged and not built.
 
 Not covered: the real server was not run. The quoted-lines display on the verify dialog and the Record Cash Payment amount are covered only by the shared component test and by type checking, not by a screen-level test.
+
+## Round 4: direct or approval tier (`gymsera_be` @ `64340a1`)
+
+The three host apply routes now need the `.direct` twin of their permission. The lifecycle dialogs therefore ask the server which tier the person has before offering an action.
+
+| Rule | Where |
+|---|---|
+| `GET /actions/available?branchId=<the subscription's branch>` gives a tier per action key. Renew reads `subscriptions.create`; Change plan and Upgrade read `subscriptions.plan.change` (the app's mapping). | `lib/pricing/approval-tier.ts` |
+| `DIRECT` → `POST /host/subscriptions/:id/renew | change-plan | upgrade`. | `lifecycle-quote-dialog.tsx` |
+| `REQUEST` → `POST /staff/branches/:branchId/action-requests` with `actionType` `renew`, `change_plan` or `upgrade` and a payload of `{branchId, subscriptionId, memberUserId, planId (renew) or newPlanId, pricingOptionId, membershipType, quoteId, reason?}`. The user is told it was sent for approval and nothing is applied. | same |
+| The lookup is loading, failed, has no such key or an unknown tier → approval, never direct. While it loads, the button is off. `OFF` → the price is shown and nothing can be applied. | `routeFor` |
+| A direct apply that comes back 403 (nothing was applied) is sent for approval instead. | same |
+
+**Add Member** needed no change: `POST /organizations/me/members/enroll` already decides the tier on the server (DIRECT enrols at once; REQUEST files an approval request, answered as PENDING with an `approvalRequestId`, which the CMS already reads), and it carries the quote fields and the waiver in that request.
+
+**Open question for Agent A.** The tier keys above (`subscriptions.create`, `subscriptions.plan.change`) are what Agent B uses, but the renew apply route checks `subscriptions.extend.direct`. Someone with `subscriptions.create.direct` but not `subscriptions.extend.direct` gets a 403 on the direct route; the CMS then falls back to an approval request. If the two should agree, one of them needs to change.

@@ -11,6 +11,7 @@ import PlansPage from '@/app/(dashboard)/gym/plans/page'
 import { PlanFormPage } from '@/components/features/plans/plan-form-page'
 import { OptionFormDialog } from '@/components/features/pricing/option-form-dialog'
 import { StaffQuotePanel } from '@/components/features/pricing/staff-quote-panel'
+import { actionsApi, routeFor } from '@/lib/pricing/approval-tier'
 import { ChargeBreakdown } from '@/components/features/payments/charge-breakdown'
 import { quotedFrom } from '@/lib/payments/charge'
 import { LifecycleQuoteDialog } from '@/components/features/pricing/lifecycle-quote-dialog'
@@ -265,45 +266,130 @@ describe('NEW-432: staff quote and manual concession in Add Member', () => {
   })
 })
 
-describe('NEW-432: lifecycle quotes: quote, confirm, apply', () => {
-  const LQ = { ...QUOTE, subscriptionId: 's1', operation: 'RENEW', pricingOptionId: 'o1', membershipType: 'INDIVIDUAL', lines: [{ type: 'MEMBERSHIP', description: '1 month', amount: '4000.00' }], total: undefined, amount: 4000 }
+describe('NEW-432: lifecycle quotes: quote, confirm, then apply or send for approval', () => {
+  const LQ = { ...QUOTE, subscriptionId: 's1', operation: 'RENEW', pricingOptionId: 'o1', membershipType: 'INDIVIDUAL', plan: { id: 'p9' }, lines: [{ type: 'MEMBERSHIP', description: '1 month', amount: '4000.00' }], total: undefined, amount: 4000 }
+  const tiers = (create: string, change: string) => ok({ branchId: 'b1', actions: [{ actionKey: 'subscriptions.create', tier: create }, { actionKey: 'subscriptions.plan.change', tier: change }] }) as never
+  const dialog = (kind: 'renew' | 'changePlan' | 'upgrade' = 'renew') =>
+    wrap(<LifecycleQuoteDialog open onOpenChange={() => {}} kind={kind} subscriptionId="s1" branchId="b1" memberUserId="u1" currentPlanId="p1" currency="PKR" />)
+  const priced = async () => { fireEvent.click(screen.getByRole('button', { name: 'Get price' })); await screen.findByTestId('lifecycle-quote') }
 
-  it('quotes through the quote route, then applies with the three quote fields and nothing else', async () => {
+  it('maps tiers to routes: only an explicit DIRECT is direct', () => {
+    const at = (tier?: string) => ({ actions: [{ actionKey: 'subscriptions.create', tier }] })
+    expect(routeFor('renew', at('DIRECT'))).toBe('direct')
+    expect(routeFor('renew', at('REQUEST'))).toBe('approval')
+    expect(routeFor('renew', at('OFF'))).toBe('off')
+    expect(routeFor('renew', at('SOMETHING_NEW'))).toBe('approval')
+    expect(routeFor('renew', { actions: [] })).toBe('approval')
+    expect(routeFor('renew', null)).toBe('approval')
+    expect(routeFor('upgrade', { actions: [{ actionKey: 'subscriptions.create', tier: 'DIRECT' }] })).toBe('approval')
+  })
+
+  it('direct tier: quotes, then applies with the three quote fields and files no request', async () => {
+    vi.spyOn(actionsApi, 'available').mockResolvedValue(tiers('DIRECT', 'DIRECT'))
     const renew = vi.spyOn(staffQuoteApi, 'renew').mockResolvedValue(ok(LQ) as never)
     const apply = vi.spyOn(staffQuoteApi, 'apply').mockResolvedValue(ok({}) as never)
-    wrap(<LifecycleQuoteDialog open onOpenChange={() => {}} kind="renew" subscriptionId="s1" currency="PKR" />)
-    expect(screen.queryByRole('button', { name: 'Apply renewal' })).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Get price' }))
-    const box = await screen.findByTestId('lifecycle-quote')
+    const request = vi.spyOn(actionsApi, 'submitRequest').mockResolvedValue(ok({}) as never)
+    dialog()
+    await priced()
     expect(renew).toHaveBeenCalledWith('s1', {})
-    expect(box).toHaveTextContent('Rs 4,000')
-    fireEvent.click(screen.getByRole('button', { name: 'Apply renewal' }))
+    expect(screen.getByTestId('lifecycle-quote')).toHaveTextContent('Rs 4,000')
+    fireEvent.click(await screen.findByRole('button', { name: 'Apply renewal' }))
     await waitFor(() => expect(apply).toHaveBeenCalled())
     expect(apply).toHaveBeenCalledWith('renew', 's1', { pricingOptionId: 'o1', membershipType: 'INDIVIDUAL', quoteId: 'q-1' })
+    expect(request).not.toHaveBeenCalled()
+  })
+
+  it('approval tier: files the request with the quote fields in the payload, never calls the apply route, and says so', async () => {
+    vi.spyOn(actionsApi, 'available').mockResolvedValue(tiers('REQUEST', 'REQUEST'))
+    vi.spyOn(staffQuoteApi, 'renew').mockResolvedValue(ok(LQ) as never)
+    const apply = vi.spyOn(staffQuoteApi, 'apply').mockResolvedValue(ok({}) as never)
+    const request = vi.spyOn(actionsApi, 'submitRequest').mockResolvedValue(ok({}) as never)
+    dialog()
+    await priced()
+    expect(await screen.findByTestId('lifecycle-approval-note')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Apply renewal' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Send for approval' }))
+    await waitFor(() => expect(request).toHaveBeenCalled())
+    expect(request).toHaveBeenCalledWith('b1', 'renew', { branchId: 'b1', subscriptionId: 's1', memberUserId: 'u1', pricingOptionId: 'o1', membershipType: 'INDIVIDUAL', quoteId: 'q-1' })
+    expect(apply).not.toHaveBeenCalled()
+    await waitFor(() => expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: 'Sent for approval' })))
+  })
+
+  it('change plan and upgrade file newPlanId from the quote and use the plan-change tier', async () => {
+    vi.spyOn(actionsApi, 'available').mockResolvedValue(tiers('DIRECT', 'REQUEST'))
+    vi.spyOn(staffQuoteApi, 'upgrade').mockResolvedValue(ok({ ...LQ, operation: 'UPGRADE' }) as never)
+    const request = vi.spyOn(actionsApi, 'submitRequest').mockResolvedValue(ok({}) as never)
+    dialog('upgrade')
+    await priced()
+    fireEvent.click(await screen.findByRole('button', { name: 'Send for approval' }))
+    await waitFor(() => expect(request).toHaveBeenCalled())
+    expect(request).toHaveBeenCalledWith('b1', 'upgrade', expect.objectContaining({ newPlanId: 'p9', subscriptionId: 's1', memberUserId: 'u1', pricingOptionId: 'o1', quoteId: 'q-1', membershipType: 'INDIVIDUAL' }))
+  })
+
+  it('a failed tier lookup falls back to approval, never to direct', async () => {
+    vi.spyOn(actionsApi, 'available').mockRejectedValue(apiError(500, 'server_error'))
+    vi.spyOn(staffQuoteApi, 'renew').mockResolvedValue(ok(LQ) as never)
+    const apply = vi.spyOn(staffQuoteApi, 'apply').mockResolvedValue(ok({}) as never)
+    const request = vi.spyOn(actionsApi, 'submitRequest').mockResolvedValue(ok({}) as never)
+    dialog()
+    await priced()
+    fireEvent.click(await screen.findByRole('button', { name: 'Send for approval' }))
+    await waitFor(() => expect(request).toHaveBeenCalled())
+    expect(apply).not.toHaveBeenCalled()
+  })
+
+  it('waits for the lookup: no button is live while the tier is unknown', async () => {
+    vi.spyOn(actionsApi, 'available').mockReturnValue(new Promise(() => {}) as never)
+    vi.spyOn(staffQuoteApi, 'renew').mockResolvedValue(ok(LQ) as never)
+    dialog()
+    await priced()
+    expect(screen.getByRole('button', { name: 'Send for approval' })).toBeDisabled()
+    expect(screen.queryByRole('button', { name: 'Apply renewal' })).not.toBeInTheDocument()
+  })
+
+  it('a direct apply refused for permission is sent for approval instead', async () => {
+    vi.spyOn(actionsApi, 'available').mockResolvedValue(tiers('DIRECT', 'DIRECT'))
+    vi.spyOn(staffQuoteApi, 'renew').mockResolvedValue(ok(LQ) as never)
+    vi.spyOn(staffQuoteApi, 'apply').mockRejectedValue(apiError(403, 'permission_denied'))
+    const request = vi.spyOn(actionsApi, 'submitRequest').mockResolvedValue(ok({}) as never)
+    dialog()
+    await priced()
+    fireEvent.click(await screen.findByRole('button', { name: 'Apply renewal' }))
+    await waitFor(() => expect(request).toHaveBeenCalled())
+  })
+
+  it('tier OFF shows the price but offers nothing to apply', async () => {
+    vi.spyOn(actionsApi, 'available').mockResolvedValue(tiers('OFF', 'OFF'))
+    vi.spyOn(staffQuoteApi, 'renew').mockResolvedValue(ok(LQ) as never)
+    dialog()
+    await priced()
+    await waitFor(() => expect(screen.getByText(/not allowed to apply/i)).toBeInTheDocument())
+    expect(screen.queryByRole('button', { name: /apply|send for approval/i })).not.toBeInTheDocument()
   })
 
   it('a stale quote is priced again and staff are told to check the new amount', async () => {
+    vi.spyOn(actionsApi, 'available').mockResolvedValue(tiers('DIRECT', 'DIRECT'))
     const renew = vi.spyOn(staffQuoteApi, 'renew').mockResolvedValue(ok(LQ) as never)
     vi.spyOn(staffQuoteApi, 'apply').mockRejectedValue(apiError(409, 'stale_quote'))
-    wrap(<LifecycleQuoteDialog open onOpenChange={() => {}} kind="renew" subscriptionId="s1" />)
-    fireEvent.click(screen.getByRole('button', { name: 'Get price' }))
-    await screen.findByTestId('lifecycle-quote')
-    fireEvent.click(screen.getByRole('button', { name: 'Apply renewal' }))
+    dialog()
+    await priced()
+    fireEvent.click(await screen.findByRole('button', { name: 'Apply renewal' }))
     expect(await screen.findByTestId('lifecycle-apply-error')).toHaveTextContent(/calculated again/i)
     await waitFor(() => expect(renew).toHaveBeenCalledTimes(2))
   })
 
-  it('a quote without an option cannot be applied', async () => {
+  it('a quote without an option cannot be applied or sent', async () => {
+    vi.spyOn(actionsApi, 'available').mockResolvedValue(tiers('DIRECT', 'DIRECT'))
     vi.spyOn(staffQuoteApi, 'upgrade').mockResolvedValue(ok({ ...LQ, quoteId: undefined, pricingOptionId: undefined }) as never)
-    wrap(<LifecycleQuoteDialog open onOpenChange={() => {}} kind="upgrade" subscriptionId="s1" />)
-    fireEvent.click(screen.getByRole('button', { name: 'Get price' }))
-    await screen.findByTestId('lifecycle-quote')
-    expect(screen.queryByRole('button', { name: 'Apply upgrade' })).not.toBeInTheDocument()
+    dialog('upgrade')
+    await priced()
+    expect(screen.queryByRole('button', { name: /apply|send for approval/i })).not.toBeInTheDocument()
   })
 
   it('an out-of-scope subscription (404) is a normal not-found message', async () => {
+    vi.spyOn(actionsApi, 'available').mockResolvedValue(tiers('DIRECT', 'DIRECT'))
     vi.spyOn(staffQuoteApi, 'upgrade').mockRejectedValue(apiError(404, 'not_found'))
-    wrap(<LifecycleQuoteDialog open onOpenChange={() => {}} kind="upgrade" subscriptionId="s1" />)
+    dialog('upgrade')
     fireEvent.click(screen.getByRole('button', { name: 'Get price' }))
     expect(await screen.findByTestId('lifecycle-error')).toHaveTextContent(/not found/i)
   })

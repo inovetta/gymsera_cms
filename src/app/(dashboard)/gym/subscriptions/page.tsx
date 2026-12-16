@@ -647,6 +647,8 @@ export default function SubscriptionsPage() {
                   onOpenChange={(o) => !o && setQuoteKind(null)}
                   kind={quoteKind}
                   subscriptionId={detail.subscription.id}
+                  branchId={detail.subscription.branchId}
+                  memberUserId={detail.subscription.userId}
                   currentPlanId={detail.subscription.membershipPlanId}
                   currency={latestPayment?.currency}
                 />
