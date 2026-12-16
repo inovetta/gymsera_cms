@@ -8,6 +8,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { WaiverDialog } from '@/components/features/pricing/waiver-dialog'
 import { ConcessionDialog } from '@/components/features/pricing/concession-dialog'
 import { PriceLines } from '@/components/features/pricing/price-lines'
+import { DeskReferralFields, deskReferralBody } from '@/components/features/referrals/desk-referral'
+import { knownReferralError } from '@/lib/referrals/errors'
 import { staffQuoteApi } from '@/lib/api/pricing'
 import { pricingErrorMessage } from '@/lib/pricing/errors'
 import { optionDiscountText, optionTitle } from '@/lib/pricing/options'
@@ -27,7 +29,7 @@ export interface QuoteSelection {
  * The CMS prices nothing: it sends who, which plan and option, and an optional concession, and shows the
  * lines the server returns. The quote id goes back on the enrol call, which uses it (10 minutes, once).
  */
-export function StaffQuotePanel({ planId, branchId, options, currency, memberId, newMember, mayConcede, mayWaive, onChange }: {
+export function StaffQuotePanel({ planId, branchId, options, currency, memberId, newMember, mayConcede, mayWaive, mayAttachReferral, organizationId, onChange }: {
   planId: string
   branchId: string
   options: PricingOption[]
@@ -38,6 +40,10 @@ export function StaffQuotePanel({ planId, branchId, options, currency, memberId,
   mayConcede: boolean
   /** Holds payments.waive_joining_fee at the branch. */
   mayWaive?: boolean
+  /** NEW-435: holds referrals.attach at the branch. Shows the Referral partner picker and its required reason. */
+  mayAttachReferral?: boolean
+  /** Keys the partner list to the organization the person is acting in. */
+  organizationId?: string | null
   onChange: (selection: QuoteSelection | null) => void
 }) {
   // A plan's backfilled Default option is preselected; with one option the picker simply shows it.
@@ -46,28 +52,36 @@ export function StaffQuotePanel({ planId, branchId, options, currency, memberId,
   const [waiverOpen, setWaiverOpen] = useState(false)
   const [concession, setConcession] = useState<Concession | null>(null)
   const [dialogOpen, setDialogOpen] = useState(false)
+  const [desk, setDesk] = useState({ partnerId: '', reason: '' })
   const option = options.find((o) => o.id === optionId) ?? options[0]
   const who = memberId ? { memberId } : newMember?.fullName.trim() ? { newMember: { fullName: newMember.fullName.trim(), ...(newMember.gymGender ? { gymGender: newMember.gymGender } : {}) } } : null
   const money = (n: number | string) => formatCurrency(Number(n), currency || undefined)
+  // Both desk fields travel together or not at all. A partner without a valid reason holds the quote back
+  // (no price to confirm) rather than quietly pricing the member without the referral.
+  const referral = mayAttachReferral ? deskReferralBody(desk) : null
+  const referralIncomplete = !!mayAttachReferral && !!desk.partnerId && !referral
 
   const query = useQuery({
-    queryKey: ['staff-quote', planId, branchId, option?.id, option?.membershipType, memberId ?? null, who && 'newMember' in who ? who.newMember : null, concession, waiver],
+    queryKey: ['staff-quote', planId, branchId, option?.id, option?.membershipType, memberId ?? null, who && 'newMember' in who ? who.newMember : null, concession, waiver, referral],
     queryFn: () => staffQuoteApi.firstPayment({
       ...who!, planId, branchId, pricingOptionId: option!.id, membershipType: option!.membershipType, ...(concession ? { concession } : {}),
       ...(waiver ? { waiveJoiningFee: true, reason: waiver } : {}),
+      ...(referral ?? {}),
     }),
-    enabled: !!who && !!option,
+    enabled: !!who && !!option && !referralIncomplete,
     retry: false,
     staleTime: Infinity,
     refetchOnWindowFocus: false,
   })
-  const quote = query.data?.data
-  const failure = query.error ? pricingErrorMessage(query.error, 'The price could not be worked out.') : null
+  const quote = referralIncomplete ? undefined : query.data?.data
+  // A referral refusal is shown with the referral fields it is about; everything else under the price.
+  const referralFailure = referral && query.error ? knownReferralError(query.error) : null
+  const failure = query.error && !referralFailure ? pricingErrorMessage(query.error, 'The price could not be worked out.') : null
 
   useEffect(() => {
     onChange(quote?.quoteId && option ? { pricingOptionId: option.id, membershipType: option.membershipType, quoteId: quote.quoteId, ...(waiver && quote.joiningFeeWaived ? { waiverReason: waiver } : {}) } : null)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [quote?.quoteId, option?.id, waiver])
+  }, [quote?.quoteId, option?.id, waiver, referralIncomplete])
 
   return (
     <div className="space-y-3" data-testid="staff-quote-panel">
@@ -85,6 +99,7 @@ export function StaffQuotePanel({ planId, branchId, options, currency, memberId,
       </div>
 
       {!who && <p className="text-xs text-muted-foreground">Enter the member&apos;s name to see the price.</p>}
+      {referralIncomplete && <p className="text-xs text-muted-foreground" data-testid="referral-pending">Add the reason for the referral to see the price with it.</p>}
       {who && query.isLoading && <p className="text-xs text-muted-foreground">Working out the amount…</p>}
       {failure && <p role="alert" className="text-sm text-destructive" data-testid="quote-error">{failure}</p>}
 
@@ -96,6 +111,10 @@ export function StaffQuotePanel({ planId, branchId, options, currency, memberId,
           )}
           {quote.joiningFeeIncluded === false && <p className="text-xs text-muted-foreground">No joining fee: it is charged on a first membership only.</p>}
         </div>
+      )}
+
+      {mayAttachReferral && who && (
+        <DeskReferralFields branchId={branchId} organizationId={organizationId ?? null} value={desk} onChange={setDesk} error={referralFailure} />
       )}
 
       {mayWaive && who && (waiver || quote?.joiningFeeIncluded !== false) && (
