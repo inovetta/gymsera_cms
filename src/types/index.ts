@@ -386,6 +386,24 @@ export interface Payment extends PricingRowFields {
   createdAt: string
   user?: User
   branch?: Branch
+  /** NEW-433: on a SERVICE payment, the purchase and invoice it paid, when the server sends them. */
+  servicePurchase?: {
+    id: string
+    serviceName?: string | null
+    optionName?: string | null
+    status?: string
+    remainingSessions?: number | null
+    periodStart?: string | null
+    periodEnd?: string | null
+  } | null
+  invoice?: {
+    id: string
+    invoiceNo?: string
+    status?: string
+    totalAmount?: number | string
+    currency?: string | null
+    lines?: PriceLine[] | null
+  } | null
 }
 
 export interface Invoice {

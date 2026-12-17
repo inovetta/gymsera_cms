@@ -1,0 +1,161 @@
+'use client'
+
+import { useRef, useState } from 'react'
+import Link from 'next/link'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Textarea } from '@/components/ui/textarea'
+import { ScrollDialog, ScrollDialogBody, ScrollDialogDescription, ScrollDialogFooter, ScrollDialogHeader, ScrollDialogTitle } from '@/components/ui/scroll-dialog'
+import { ReasonDialog } from '@/components/features/pricing/reason-dialog'
+import { SELECT_CLASS } from '@/components/features/services/select-class'
+import { newIdempotencyKey } from '@/lib/api/idempotency'
+import { servicesApi, type SaleMethod, type ServicePurchase } from '@/lib/api/services'
+import { serviceErrorMessage, isServiceRequote } from '@/lib/services/errors'
+import { SALE_METHODS } from '@/lib/services/view'
+import { REQUEST_TIER_NOTE, useServiceAccess, useServiceTier } from '@/hooks/use-service-access'
+import { useToast } from '@/hooks/use-toast'
+import { formatCurrency } from '@/lib/utils'
+import { holdsAtBranch } from '@/lib/access/menu'
+
+/** The server may say `{allowed:false}` for an action; only that explicit answer hides it. */
+const explicitlyOff = (p: ServicePurchase, key: string) => p.allowedActions?.[key]?.allowed === false
+
+function SessionDialog({ open, onOpenChange, mode, pending, error, onConfirm }: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  mode: 'use' | 'restore'
+  pending?: boolean
+  error?: string | null
+  onConfirm: (quantity: number, reason: string) => void
+}) {
+  const [quantity, setQuantity] = useState('1')
+  const [reason, setReason] = useState('')
+  const ok = /^\d+$/.test(quantity.trim()) && Number(quantity) >= 1 && reason.length <= 500
+  return (
+    <ScrollDialog open={open} onOpenChange={onOpenChange} size="sm">
+      <ScrollDialogHeader>
+        <ScrollDialogTitle>{mode === 'use' ? 'Use sessions' : 'Restore sessions'}</ScrollDialogTitle>
+        <ScrollDialogDescription>{mode === 'use' ? 'Takes sessions off the balance. Every change is kept in the purchase history.' : 'Gives back sessions that were used by mistake. You cannot restore more than were used.'}</ScrollDialogDescription>
+      </ScrollDialogHeader>
+      <ScrollDialogBody className="space-y-3">
+        <div className="space-y-1.5"><Label htmlFor="session-qty">Number of sessions *</Label><Input id="session-qty" inputMode="numeric" value={quantity} onChange={(e) => setQuantity(e.target.value)} /></div>
+        <div className="space-y-1.5"><Label htmlFor="session-reason">Reason</Label><Textarea id="session-reason" rows={2} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} /></div>
+        {error && <p role="alert" className="text-sm text-destructive" data-testid="session-error">{error}</p>}
+      </ScrollDialogBody>
+      <ScrollDialogFooter>
+        <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
+        <Button type="button" loading={pending} disabled={!ok} onClick={() => onConfirm(Number(quantity), reason.trim())}>{mode === 'use' ? 'Use sessions' : 'Restore sessions'}</Button>
+      </ScrollDialogFooter>
+    </ScrollDialog>
+  )
+}
+
+function RecordPaymentDialog({ purchase, open, onOpenChange, onDone }: { purchase: ServicePurchase; open: boolean; onOpenChange: (o: boolean) => void; onDone: () => void }) {
+  const { toast } = useToast()
+  const queryClient = useQueryClient()
+  const [method, setMethod] = useState<SaleMethod>('CASH')
+  const key = useRef<{ fingerprint: string; key: string } | null>(null)
+  const quoteId = purchase.quoteId
+  const pay = useMutation({
+    mutationFn: () => {
+      const fingerprint = `${purchase.id}|${quoteId}|${method}`
+      if (!key.current || key.current.fingerprint !== fingerprint) key.current = { fingerprint, key: newIdempotencyKey() }
+      return servicesApi.recordPayment({ ...purchase, quoteId: quoteId as string }, method, key.current.key)
+    },
+    onSuccess: () => {
+      key.current = null
+      queryClient.invalidateQueries({ queryKey: ['service-purchase'] })
+      queryClient.invalidateQueries({ queryKey: ['service-purchases'] })
+      queryClient.invalidateQueries({ queryKey: ['payments'] })
+      toast({ title: 'Payment recorded' })
+      onOpenChange(false)
+      onDone()
+    },
+    onError: (err) => { if (isServiceRequote(err)) queryClient.invalidateQueries({ queryKey: ['service-purchase'] }) },
+  })
+  return (
+    <ScrollDialog open={open} onOpenChange={onOpenChange} size="sm">
+      <ScrollDialogHeader>
+        <ScrollDialogTitle>Record payment</ScrollDialogTitle>
+        <ScrollDialogDescription>The amount is the price that was quoted for this purchase. It cannot be changed.</ScrollDialogDescription>
+      </ScrollDialogHeader>
+      <ScrollDialogBody className="space-y-3">
+        <p className="text-sm">Amount: <span className="font-semibold" data-testid="payment-amount">{formatCurrency(Number(purchase.amount), purchase.currency)}</span></p>
+        <div className="space-y-1.5">
+          <Label htmlFor="pay-method">Payment method *</Label>
+          <select id="pay-method" className={SELECT_CLASS} value={method} onChange={(e) => setMethod(e.target.value as SaleMethod)}>
+            {SALE_METHODS.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
+          </select>
+        </div>
+        {!quoteId && <p className="text-sm text-muted-foreground" data-testid="no-quote-note">The server did not send the quote for this purchase, so a payment cannot be recorded from here yet.</p>}
+        {pay.error && <p role="alert" className="text-sm text-destructive" data-testid="payment-error">{serviceErrorMessage(pay.error, 'The payment could not be recorded.')}</p>}
+      </ScrollDialogBody>
+      <ScrollDialogFooter>
+        <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
+        <Button type="button" loading={pay.isPending} disabled={!quoteId} onClick={() => pay.mutate()}>Record payment</Button>
+      </ScrollDialogFooter>
+    </ScrollDialog>
+  )
+}
+
+/**
+ * NEW-433: what staff can do with one purchase. Shown by permission at the purchase's branch and by the
+ * staff action tier: a REQUEST tier replaces the button with an explanation and is never sent as a direct call.
+ * Refunds go through the existing Payments refund screen.
+ */
+export function PurchaseActions({ purchase, onChanged }: { purchase: ServicePurchase; onChanged: () => void }) {
+  const { toast } = useToast()
+  const queryClient = useQueryClient()
+  const access = useServiceAccess()
+  const sessionsTier = useServiceTier(purchase.branchId, 'services.sessions.manage').tier
+  const cancelTier = useServiceTier(purchase.branchId, 'services.cancel').tier
+  const [dialog, setDialog] = useState<null | 'use' | 'restore' | 'cancel' | 'pay'>(null)
+  const done = () => { queryClient.invalidateQueries({ queryKey: ['service-purchase'] }); queryClient.invalidateQueries({ queryKey: ['service-purchases'] }); onChanged() }
+
+  const session = useMutation({
+    mutationFn: (v: { mode: 'use' | 'restore'; quantity: number; reason: string }) =>
+      (v.mode === 'use' ? servicesApi.useSessions : servicesApi.restoreSessions)(purchase.id, { quantity: v.quantity, ...(v.reason ? { reason: v.reason } : {}) }),
+    onSuccess: (res, v) => { setDialog(null); toast({ title: v.mode === 'use' ? 'Sessions used' : 'Sessions restored', description: res.data ? `${res.data.remainingSessions ?? 0} left.` : undefined }); done() },
+  })
+  const cancel = useMutation({
+    mutationFn: (reason: string) => servicesApi.cancelPurchase(purchase.id, reason),
+    onSuccess: () => { setDialog(null); toast({ title: 'Purchase cancelled' }); done() },
+  })
+
+  const sessionsCounted = purchase.remainingSessions !== null && purchase.remainingSessions !== undefined
+  const maySessions = purchase.status === 'ACTIVE' && sessionsCounted && access.sessionsAt(purchase.branchId) && !explicitlyOff(purchase, 'sessions')
+  const mayCancel = (purchase.status === 'PENDING' || purchase.status === 'ACTIVE') && access.cancelAt(purchase.branchId) && !explicitlyOff(purchase, 'cancel')
+  const mayRecord = purchase.status === 'PENDING' && !purchase.paymentId && holdsAtBranch(access.organization, purchase.branchId, 'payments.record')
+  const mayRefund = (purchase.status === 'ACTIVE' || purchase.status === 'CANCELLED') && holdsAtBranch(access.organization, purchase.branchId, 'payments.view')
+
+  return (
+    <div className="space-y-2" data-testid="purchase-actions">
+      <div className="flex flex-wrap gap-2">
+        {mayRecord && <Button size="sm" onClick={() => setDialog('pay')}>Record payment</Button>}
+        {maySessions && sessionsTier === 'direct' && (
+          <>
+            <Button size="sm" variant="outline" onClick={() => { session.reset(); setDialog('use') }}>Use sessions</Button>
+            <Button size="sm" variant="outline" onClick={() => { session.reset(); setDialog('restore') }}>Restore sessions</Button>
+          </>
+        )}
+        {mayCancel && cancelTier === 'direct' && <Button size="sm" variant="outline" onClick={() => { cancel.reset(); setDialog('cancel') }}>Cancel purchase</Button>}
+        {mayRefund && <Button asChild size="sm" variant="ghost"><Link href="/gym/payments">Refund from Payments</Link></Button>}
+      </div>
+      {((maySessions && sessionsTier === 'request') || (mayCancel && cancelTier === 'request')) && <p className="text-xs text-muted-foreground" data-testid="tier-note">{REQUEST_TIER_NOTE}</p>}
+
+      {dialog === 'pay' && <RecordPaymentDialog purchase={purchase} open onOpenChange={(o) => !o && setDialog(null)} onDone={onChanged} />}
+      {(dialog === 'use' || dialog === 'restore') && (
+        <SessionDialog open mode={dialog} onOpenChange={(o) => !o && setDialog(null)} pending={session.isPending}
+          error={session.error ? serviceErrorMessage(session.error, 'The sessions could not be changed.') : null}
+          onConfirm={(quantity, reason) => session.mutate({ mode: dialog, quantity, reason })} />
+      )}
+      <ReasonDialog open={dialog === 'cancel'} onOpenChange={(o) => !o && setDialog(null)} title="Cancel this purchase?"
+        description="The purchase stops. Money already taken is not removed: refund it from Payments if it should be given back."
+        confirmLabel="Cancel purchase" pending={cancel.isPending}
+        error={cancel.error ? serviceErrorMessage(cancel.error, 'The purchase could not be cancelled.') : null}
+        onConfirm={(reason) => cancel.mutate(reason)} />
+    </div>
+  )
+}
