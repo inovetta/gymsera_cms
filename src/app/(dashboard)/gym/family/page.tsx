@@ -18,6 +18,7 @@ import { familyApi } from '@/lib/api/family'
 import { familyErrorMessage } from '@/lib/family/errors'
 import { FAMILY_STATUS_LABEL } from '@/lib/family/view'
 import { useFamilyAccess } from '@/hooks/use-family-access'
+import { formatDate } from '@/lib/utils'
 
 const LIMIT = 20
 
@@ -56,14 +57,14 @@ export default function FamiliesPage() {
         families.length === 0 ? <EmptyState title="No families yet" description="Families you sell will appear here." /> : (
           <>
             <Table data-testid="families-table">
-              <TableHeader><TableRow><TableHead>Payer</TableHead><TableHead>Plan</TableHead><TableHead>People</TableHead><TableHead>Status</TableHead></TableRow></TableHeader>
+              <TableHeader><TableRow><TableHead>Plan</TableHead><TableHead>People</TableHead><TableHead>Status</TableHead><TableHead>Started</TableHead></TableRow></TableHeader>
               <TableBody>
                 {families.map((f) => (
                   <TableRow key={f.id} data-testid={`family-row-${f.id}`}>
-                    <TableCell><Link className="font-medium underline-offset-4 hover:underline" href={`/gym/family/${f.id}`}>{f.primaryName ?? 'Family'}</Link></TableCell>
-                    <TableCell>{f.planName ?? '—'}</TableCell>
+                    <TableCell><Link className="font-medium underline-offset-4 hover:underline" href={`/gym/family/${f.id}`}>{f.planName ?? 'Family'}</Link></TableCell>
                     <TableCell>{f.memberCount ?? '—'}</TableCell>
-                    <TableCell><Badge variant="outline">{FAMILY_STATUS_LABEL[f.status] ?? f.status}</Badge></TableCell>
+                    <TableCell><Badge variant="outline">{FAMILY_STATUS_LABEL[f.state] ?? f.state}</Badge></TableCell>
+                    <TableCell>{f.createdAt ? formatDate(f.createdAt) : '—'}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>

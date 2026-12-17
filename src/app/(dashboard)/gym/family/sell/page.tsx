@@ -8,7 +8,7 @@ import { useFamilyAccess } from '@/hooks/use-family-access'
 export default function FamilySellPage() {
   const access = useFamilyAccess()
   return (
-    <FamilyShell title="New family" description="Sell one family membership: one payer, one payment, a membership for each person.">
+    <FamilyShell title="New family" allowSell description="Sell one family membership: one payer, one payment, a membership for each person.">
       {access.createBranches.length === 0 ? <NoAccess what="Selling family memberships" needs="Add members" /> : <FamilySalePanel />}
     </FamilyShell>
   )

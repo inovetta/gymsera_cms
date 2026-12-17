@@ -17,10 +17,13 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { readApprovalOutcome } from '@/lib/api/approvals'
 import { newIdempotencyKey } from '@/lib/api/idempotency'
-import { familyApi, readNotReadySlots, type CheckoutResult, type FamilyQuote, type FamilySlot, type Identity, type StaffQuoteMember } from '@/lib/api/family'
+import { familyApi, readNotReadyFamilyId, readNotReadySlots, type CheckoutResult, type FamilyQuote, type FamilySlot, type Identity, type Relationship, type StaffQuoteMember } from '@/lib/api/family'
+import { ConcessionDialog } from '@/components/features/pricing/concession-dialog'
+import { WaiverDialog } from '@/components/features/pricing/waiver-dialog'
+import type { Concession } from '@/lib/pricing/types'
 import { actionsApi } from '@/lib/pricing/approval-tier'
 import { familyErrorMessage, isFamilyRequote } from '@/lib/family/errors'
-import { RELATIONSHIP_SUGGESTIONS, SLOT_STATE_LABEL, quoteAllows } from '@/lib/family/view'
+import { RELATIONSHIPS, SLOT_STATE_LABEL, quoteAllows } from '@/lib/family/view'
 import { useFamilyAccess } from '@/hooks/use-family-access'
 import { useToast } from '@/hooks/use-toast'
 
@@ -35,12 +38,12 @@ interface Row {
   gender: '' | 'MALE' | 'FEMALE'
   consent: boolean
   note: string
-  relationship: string
+  relationship: '' | Relationship
 }
 const newRow = (key: number): Row => ({ key, identity: 'EXISTING_USER', email: '', fullName: '', dateOfBirth: '', gender: '', consent: false, note: '', relationship: '' })
 
 const rowValid = (r: Row) =>
-  !!r.relationship.trim() && (r.identity === 'EXISTING_USER'
+  !!r.relationship && (r.identity === 'EXISTING_USER'
     ? /^\S+@\S+\.\S+$/.test(r.email.trim())
     : r.fullName.trim().length >= 2 && r.consent && r.note.trim().length >= NOTE_MIN)
 
@@ -48,7 +51,7 @@ const rowValid = (r: Row) =>
 const toMember = (r: Row, index: number): StaffQuoteMember => ({
   slotNumber: index + 2,
   identityType: r.identity,
-  relationship: r.relationship.trim(),
+  relationship: r.relationship as Relationship,
   ...(r.identity === 'EXISTING_USER'
     ? { email: r.email.trim() }
     : {
@@ -67,7 +70,7 @@ export function FamilySalePanel() {
   const { toast } = useToast()
   const queryClient = useQueryClient()
   const access = useFamilyAccess()
-  const branches = access.createBranches.filter((b) => access.viewBranches.some((v) => v.id === b.id))
+  const branches = access.createBranches
   const [branchId, setBranchId] = useState(branches[0]?.id ?? '')
   const [planId, setPlanId] = useState('')
   const [primary, setPrimary] = useState({ id: '', name: '' })
@@ -76,11 +79,17 @@ export function FamilySalePanel() {
   const [quote, setQuote] = useState<FamilyQuote | null>(null)
   const [notReady, setNotReady] = useState<FamilySlot[]>([])
   const [collected, setCollected] = useState(false)
-  const [collectionMethod, setCollectionMethod] = useState('CASH')
+  const [collectionMethod, setCollectionMethod] = useState<'CASH' | 'CARD' | 'BANK_TRANSFER' | 'ONLINE' | 'POS'>('CASH')
+  /** The draft a first quote created: sent on every re-quote so the server reuses it (no second invitation). */
+  const [draftId, setDraftId] = useState<string | undefined>()
+  const [concession, setConcession] = useState<Concession | null>(null)
+  const [waiver, setWaiver] = useState<string | null>(null)
+  const [concessionOpen, setConcessionOpen] = useState(false)
+  const [waiverOpen, setWaiverOpen] = useState(false)
   const [result, setResult] = useState<{ done?: CheckoutResult; pending?: { summary: string | null } } | null>(null)
   const attempt = useRef<{ fingerprint: string; key: string } | null>(null)
 
-  const plans = useQuery({ queryKey: ['family-sale-plans', branchId], queryFn: () => familyApi.listPlans({ branchId, status: 'ACTIVE' }), enabled: !!branchId, retry: false })
+  const plans = useQuery({ queryKey: ['family-sale-plans', branchId], queryFn: () => familyApi.listPlans({ branchId, status: 'ACTIVE', forSale: true }), enabled: !!branchId, retry: false })
   const planList = plans.data && plans.data.available ? plans.data.data.data?.plans ?? [] : []
   const plan = planList.find((p) => p.id === planId)
   const tiers = useQuery({ queryKey: ['family-tier', branchId], queryFn: () => actionsApi.available(branchId), enabled: !!branchId, staleTime: 60_000, retry: false })
@@ -88,14 +97,22 @@ export function FamilySalePanel() {
   const maxAdditional = plan ? plan.capacity - 1 : 0
   const formValid = !!branchId && !!plan && !!primary.id && rows.every(rowValid)
 
-  const edit = (key: number, patch: Partial<Row>) => { setQuote(null); setNotReady([]); setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...patch } : r))) }
+  const edit = (key: number, patch: Partial<Row>) => { setQuote(null); setNotReady([]); setDraftId(undefined); setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...patch } : r))) }
 
   const quoteIt = useMutation({
     mutationFn: () => familyApi.staffQuote({
+      ...(draftId ? { familyId: draftId } : {}),
       familyPlanId: planId, pricingOptionId: plan!.pricingOptionId, branchId, primaryMemberId: primary.id, members: rows.map(toMember),
+      ...(concession ? { concession } : {}),
+      ...(waiver ? { waiveJoiningFee: true, reason: waiver } : {}),
     }),
-    onSuccess: (res) => { setNotReady([]); setQuote(res.data ?? null) },
-    onError: (err) => { setQuote(null); setNotReady(readNotReadySlots(err)) },
+    onSuccess: (res) => { setNotReady([]); setQuote(res.data ?? null); if (res.data?.familyId) setDraftId(res.data.familyId) },
+    onError: (err) => {
+      setQuote(null)
+      setNotReady(readNotReadySlots(err))
+      const id = readNotReadyFamilyId(err)
+      if (id) setDraftId(id)
+    },
   })
 
   /** The quote's own answer decides apply vs request; with none, the member-create tier does (anything but an explicit DIRECT asks for approval). */
@@ -128,6 +145,7 @@ export function FamilySalePanel() {
       setResult(r)
       setQuote(null)
       setRows([])
+      setDraftId(undefined); setConcession(null); setWaiver(null)
       queryClient.invalidateQueries({ queryKey: ['families'] })
       toast({ title: r.pending ? 'Sent for approval' : 'Family created' })
     },
@@ -149,14 +167,14 @@ export function FamilySalePanel() {
               {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
             </select></div>
           <div className="space-y-1.5"><Label htmlFor="fs-plan">Family plan *</Label>
-            <select id="fs-plan" className={SELECT_CLASS} value={planId} onChange={(e) => { setPlanId(e.target.value); setQuote(null); setRows((rs) => rs.slice(0, Math.max(0, (planList.find((p) => p.id === e.target.value)?.capacity ?? 1) - 1))) }}>
+            <select id="fs-plan" className={SELECT_CLASS} value={planId} onChange={(e) => { setPlanId(e.target.value); setQuote(null); setDraftId(undefined); setRows((rs) => rs.slice(0, Math.max(0, (planList.find((p) => p.id === e.target.value)?.capacity ?? 1) - 1))) }}>
               <option value="">Choose a plan</option>
               {planList.map((p) => <option key={p.id} value={p.id}>{p.name} (up to {p.capacity})</option>)}
             </select>
             {plans.data && !plans.data.available && <p className="text-xs text-muted-foreground">Family plans are not available on this server yet.</p>}
           </div>
           <div className="md:col-span-2">
-            <MemberPicker id="fs-primary" value={primary.id} onChange={(id, name) => { setPrimary({ id, name }); setQuote(null) }} />
+            <MemberPicker id="fs-primary" value={primary.id} onChange={(id, name) => { setPrimary({ id, name }); setQuote(null); setDraftId(undefined) }} />
             <p className="mt-1 text-xs text-muted-foreground">The payer takes place 1 and pays for the whole family.{primary.id ? ` Payer: ${primary.name}` : ''}</p>
           </div>
         </CardContent>
@@ -177,7 +195,10 @@ export function FamilySalePanel() {
                     <option value="CONTACTLESS">No phone or email (at the desk)</option>
                   </select></div>
                 <div className="space-y-1.5"><Label htmlFor={`fs-rel-${r.key}`}>Relationship *</Label>
-                  <Input id={`fs-rel-${r.key}`} list="fs-rel-list" value={r.relationship} maxLength={40} onChange={(e) => edit(r.key, { relationship: e.target.value })} /></div>
+                  <select id={`fs-rel-${r.key}`} className={SELECT_CLASS} value={r.relationship} onChange={(e) => edit(r.key, { relationship: e.target.value as Row['relationship'] })}>
+                    <option value="">Choose</option>
+                    {RELATIONSHIPS.map((rel) => <option key={rel.value} value={rel.value}>{rel.label}</option>)}
+                  </select></div>
                 {r.identity === 'EXISTING_USER' ? (
                   <div className="space-y-1.5 md:col-span-2"><Label htmlFor={`fs-email-${r.key}`}>Verified email *</Label>
                     <Input id={`fs-email-${r.key}`} type="email" autoComplete="off" value={r.email} onChange={(e) => edit(r.key, { email: e.target.value })} />
@@ -201,11 +222,39 @@ export function FamilySalePanel() {
               </div>
             </div>
           ))}
-          <datalist id="fs-rel-list">{RELATIONSHIP_SUGGESTIONS.map((s) => <option key={s} value={s} />)}</datalist>
           <Button type="button" variant="outline" size="sm" disabled={!plan || rows.length >= maxAdditional} onClick={() => { setQuote(null); setRows((rs) => [...rs, newRow(nextKey.current++)]) }}><Plus className="mr-1 h-4 w-4" />Add a member</Button>
           {plan && rows.length >= maxAdditional && <p className="text-xs text-muted-foreground">This plan holds {plan.capacity} people.</p>}
         </CardContent>
       </Card>
+
+      {(access.discountAt(branchId) || access.waiveAt(branchId)) && (
+        <Card>
+          <CardHeader><CardTitle>Discount and joining fee</CardTitle></CardHeader>
+          <CardContent className="flex flex-wrap items-center gap-3">
+            {access.discountAt(branchId) && (
+              <div className="flex items-center gap-2">
+                <Button type="button" variant="outline" size="sm" onClick={() => setConcessionOpen(true)}>{concession ? 'Edit concession' : 'Give a concession'}</Button>
+                {concession && <span className="text-xs text-muted-foreground" data-testid="concession-summary">{concession.type === 'PERCENT' ? `${concession.value}% off` : `${concession.value} off`} requested</span>}
+              </div>
+            )}
+            {access.waiveAt(branchId) && (
+              <div className="flex items-center gap-2">
+                <Button type="button" variant="outline" size="sm" data-testid="waive-button" onClick={() => setWaiverOpen(true)}>{waiver ? 'Edit fee waiver' : 'Waive joining fee'}</Button>
+                {waiver && <span className="text-xs text-muted-foreground" data-testid="waiver-summary">Joining fee waived</span>}
+              </div>
+            )}
+            <p className="w-full text-xs text-muted-foreground">The server decides whether the concession applies and prices it. The total shown is its own.</p>
+          </CardContent>
+        </Card>
+      )}
+      <ConcessionDialog open={concessionOpen} onOpenChange={setConcessionOpen} current={concession}
+        error={concession && quoteIt.error ? familyErrorMessage(quoteIt.error, 'The concession was not accepted.') : null}
+        onApply={(c) => { setConcession(c); setConcessionOpen(false); setQuote(null) }}
+        onRemove={() => { setConcession(null); setConcessionOpen(false); setQuote(null) }} />
+      <WaiverDialog open={waiverOpen} onOpenChange={setWaiverOpen} current={waiver}
+        error={waiver && quoteIt.error ? familyErrorMessage(quoteIt.error, 'The waiver was not accepted.') : null}
+        onApply={(r) => { setWaiver(r); setWaiverOpen(false); setQuote(null) }}
+        onRemove={() => { setWaiver(null); setWaiverOpen(false); setQuote(null) }} />
 
       {notReady.length > 0 && (
         <Alert role="alert" data-testid="not-ready">
@@ -224,8 +273,8 @@ export function FamilySalePanel() {
             {route === 'direct' && (
               <div className="space-y-2">
                 <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={collected} onChange={(e) => setCollected(e.target.checked)} />I have collected the payment</label>
-                {collected && <select aria-label="Collection method" className={SELECT_CLASS} value={collectionMethod} onChange={(e) => setCollectionMethod(e.target.value)}>
-                  <option value="CASH">Cash</option><option value="CARD">Card</option><option value="BANK_TRANSFER">Bank transfer</option><option value="POS">POS</option>
+                {collected && <select aria-label="Collection method" className={SELECT_CLASS} value={collectionMethod} onChange={(e) => setCollectionMethod(e.target.value as typeof collectionMethod)}>
+                  <option value="CASH">Cash</option><option value="CARD">Card</option><option value="BANK_TRANSFER">Bank transfer</option><option value="ONLINE">Online</option><option value="POS">POS</option>
                 </select>}
               </div>
             )}

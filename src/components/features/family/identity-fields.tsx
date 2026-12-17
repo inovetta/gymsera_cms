@@ -5,8 +5,8 @@ import { SELECT_CLASS } from '@/components/features/family/select-class'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import type { ContactlessMember, DeskConsent, Identity } from '@/lib/api/family'
-import { RELATIONSHIP_SUGGESTIONS } from '@/lib/family/view'
+import type { ContactlessMember, DeskConsent, Identity, Relationship } from '@/lib/api/family'
+import { RELATIONSHIPS } from '@/lib/family/view'
 
 export const NOTE_MIN = 10
 
@@ -19,12 +19,12 @@ export interface IdentityState {
   gender: '' | 'MALE' | 'FEMALE'
   consent: boolean
   note: string
-  relationship: string
+  relationship: '' | Relationship
 }
 export const emptyIdentity = (): IdentityState => ({ identity: 'EXISTING_USER', userId: '', userName: '', fullName: '', dateOfBirth: '', gender: '', consent: false, note: '', relationship: '' })
 
 export const identityValid = (s: IdentityState): boolean =>
-  !!s.relationship.trim() && (s.identity === 'EXISTING_USER' ? !!s.userId : s.fullName.trim().length >= 2 && s.consent && s.note.trim().length >= NOTE_MIN)
+  !!s.relationship && (s.identity === 'EXISTING_USER' ? !!s.userId : s.fullName.trim().length >= 2 && s.consent && s.note.trim().length >= NOTE_MIN)
 
 /** The contract's identity body: an existing account by id, or a contactless person with NO phone or email and desk consent. */
 export function identityBody(s: IdentityState): { identityType: Identity; userId?: string; contactlessMember?: ContactlessMember; deskConsent?: DeskConsent } {
@@ -64,8 +64,10 @@ export function IdentityFields({ idPrefix, value, onChange }: { idPrefix: string
         </div>
       )}
       <div className="space-y-1.5"><Label htmlFor={`${idPrefix}-rel`}>Relationship *</Label>
-        <Input id={`${idPrefix}-rel`} list={`${idPrefix}-rel-list`} maxLength={40} value={value.relationship} onChange={(e) => set({ relationship: e.target.value })} />
-        <datalist id={`${idPrefix}-rel-list`}>{RELATIONSHIP_SUGGESTIONS.map((s) => <option key={s} value={s} />)}</datalist></div>
+        <select id={`${idPrefix}-rel`} className={SELECT_CLASS} value={value.relationship} onChange={(e) => set({ relationship: e.target.value as IdentityState['relationship'] })}>
+          <option value="">Choose</option>
+          {RELATIONSHIPS.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
+        </select></div>
     </div>
   )
 }

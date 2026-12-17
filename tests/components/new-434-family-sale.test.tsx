@@ -18,6 +18,7 @@ import { plansApi } from '@/lib/api/plans'
 import { meApi, type MyContext } from '@/lib/api/me'
 import { FAMILY_ERROR_COPY } from '@/lib/family/errors'
 import { ok } from '../fixtures/team'
+import QRCode from 'qrcode'
 import { frontDeskContext, withPermissions } from '../fixtures/context'
 
 configure({ asyncUtilTimeout: 4000 })
@@ -25,6 +26,7 @@ const toast = vi.hoisted(() => vi.fn())
 vi.mock('next/navigation', () => ({ useParams: () => ({ id: 'f1' }), usePathname: () => '/gym/family', useRouter: () => ({ push: vi.fn() }) }))
 vi.mock('next/link', () => ({ default: ({ href, children, ...r }: any) => <a href={href} {...r}>{children}</a> }))
 vi.mock('@/components/layout/header', () => ({ Header: () => <div /> }))
+vi.mock('qrcode', () => ({ default: { toDataURL: vi.fn().mockResolvedValue('data:image/png;base64,QUJD') } }))
 vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast }) }))
 vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: { id: 'me', role: 'MEMBER' }, isPlatformAdmin: false, isGymHost: false }) }))
 
@@ -43,11 +45,11 @@ const QUOTE: FamilyQuote = {
   allowedActions: { apply: { allowed: true }, request: { allowed: false } },
 }
 const MEMBERS: FamilyMemberRow[] = [
-  { familyMemberId: 'm1', slotNumber: 1, displayName: 'Ali Raza', relationship: 'Payer', state: 'ACTIVE', status: 'ACTIVE', email: 'ali@example.test', phone: '+920000000', allowedActions: { freeze: { allowed: true }, remove: { allowed: false, reasonCode: 'permission_denied' }, replace: { allowed: true }, printCard: { allowed: true } } },
-  { familyMemberId: 'm2', slotNumber: 2, displayName: 'Sara Raza', relationship: 'Spouse', state: 'DESK_CONSENTED', status: 'ACTIVE', allowedActions: { freeze: { allowed: true }, remove: { allowed: true }, replace: { allowed: true }, printCard: { allowed: true } } },
+  { familyMemberId: 'm1', slotNumber: 1, displayName: 'Ali Raza', relationship: 'OTHER', state: 'ACTIVE', status: 'ACTIVE', memberSubscriptionId: 's1', branchId: 'branch-1', allowedActions: { freeze: { allowed: true }, remove: { allowed: false, reasonCode: 'permission_denied' }, replace: { allowed: true }, printCard: { allowed: true } } },
+  { familyMemberId: 'm2', slotNumber: 2, displayName: 'Sara Raza', relationship: 'SPOUSE', state: 'DESK_CONSENTED', status: 'ACTIVE', memberSubscriptionId: 's2', branchId: 'branch-1', allowedActions: { freeze: { allowed: true }, remove: { allowed: true }, replace: { allowed: true }, printCard: { allowed: true } } },
 ]
-const FAMILY = { id: 'f1', status: 'ACTIVE', branchId: 'branch-1', planName: 'Family of 4', primaryName: 'Ali Raza', primarySubscriptionId: 'sub1', pricingOptionId: 'po1' }
-const detail = (over: Record<string, unknown> = {}) => vi.spyOn(familyApi, 'getFamily').mockResolvedValue(av({ family: FAMILY, members: MEMBERS, allowedActions: { add: { allowed: true }, cancel: { allowed: true }, refund: { allowed: true }, activate: { allowed: true } }, ...over }) as never)
+const FAMILY = { id: 'f1', state: 'ACTIVE', branchId: 'branch-1', familyPlanId: 'fp1', planName: 'Family of 4', pricingOptionId: 'po1', primaryUserId: 'u1', primarySubscriptionId: 'sub1', paymentId: 'pay1', invoiceId: 'inv1', memberCount: 2, createdAt: '2027-01-02T00:00:00Z' }
+const detail = (over: Record<string, unknown> = {}) => vi.spyOn(familyApi, 'getFamily').mockResolvedValue(av({ family: FAMILY, members: MEMBERS, allowedActions: { add: { allowed: true }, cancel: { allowed: true }, refund: { allowed: true }, renew: { allowed: true } }, ...over }) as never)
 
 const SELLER = withPermissions(frontDeskContext, ['family.view', 'members.create'])
 const MANAGER = withPermissions(frontDeskContext, ['family.view', 'family.manage', 'members.pii.view', 'subscriptions.create'])
@@ -81,7 +83,7 @@ const addContactless = async (note = 'Here at the desk, agrees') => {
   fireEvent.click(screen.getByRole('button', { name: /Add a member/ }))
   fireEvent.change(screen.getByLabelText('How to add them'), { target: { value: 'CONTACTLESS' } })
   fireEvent.change(screen.getByLabelText('Full name *'), { target: { value: 'Sara Raza' } })
-  fireEvent.change(screen.getByLabelText('Relationship *'), { target: { value: 'Spouse' } })
+  fireEvent.change(screen.getByLabelText('Relationship *'), { target: { value: 'SPOUSE' } })
   fireEvent.click(screen.getByRole('checkbox'))
   fireEvent.change(screen.getByLabelText(/^Consent note/), { target: { value: note } })
 }
@@ -98,7 +100,7 @@ describe('NEW-434: reception family sale', () => {
     await waitFor(() => expect(quote).toHaveBeenCalledTimes(1))
     expect(quote.mock.calls[0][0]).toEqual({
       familyPlanId: 'fp1', pricingOptionId: 'po1', branchId: 'branch-1', primaryMemberId: 'u1',
-      members: [{ slotNumber: 2, identityType: 'CONTACTLESS', relationship: 'Spouse', contactlessMember: { fullName: 'Sara Raza', noContact: true }, deskConsent: { confirmed: true, note: 'Here at the desk, agrees' } }],
+      members: [{ slotNumber: 2, identityType: 'CONTACTLESS', relationship: 'SPOUSE', contactlessMember: { fullName: 'Sara Raza', noContact: true }, deskConsent: { confirmed: true, note: 'Here at the desk, agrees' } }],
     })
     const sent = JSON.stringify(quote.mock.calls[0][0])
     expect(sent).not.toMatch(/phone|email|mobile/i)
@@ -119,10 +121,10 @@ describe('NEW-434: reception family sale', () => {
     await startSale()
     fireEvent.click(screen.getByRole('button', { name: /Add a member/ }))
     fireEvent.change(screen.getByLabelText('Verified email *'), { target: { value: 'sara@example.test' } })
-    fireEvent.change(screen.getByLabelText('Relationship *'), { target: { value: 'Spouse' } })
+    fireEvent.change(screen.getByLabelText('Relationship *'), { target: { value: 'SPOUSE' } })
     fireEvent.click(screen.getByRole('button', { name: 'Get price' }))
     await waitFor(() => expect(quote).toHaveBeenCalled())
-    expect(quote.mock.calls[0][0].members).toEqual([{ slotNumber: 2, identityType: 'EXISTING_USER', relationship: 'Spouse', email: 'sara@example.test' }])
+    expect(quote.mock.calls[0][0].members).toEqual([{ slotNumber: 2, identityType: 'EXISTING_USER', relationship: 'SPOUSE', email: 'sara@example.test' }])
     expect(JSON.stringify(quote.mock.calls[0][0].members)).not.toMatch(/userId/)
   })
 
@@ -144,7 +146,7 @@ describe('NEW-434: reception family sale', () => {
 
   it('409 family_members_not_ready lists the slots, and Check again prices once they have accepted', async () => {
     const quote = vi.spyOn(familyApi, 'staffQuote')
-      .mockRejectedValueOnce(apiError(409, 'family_members_not_ready', { slots: [{ slotNumber: 2, state: 'INVITED' }, { slotNumber: 3, state: 'DECLINED' }] }))
+      .mockRejectedValueOnce({ response: { status: 409, data: { success: false, error: { code: 'family_members_not_ready', details: { familyId: 'draft-1', slots: [{ slotNumber: 2, state: 'INVITED' }, { slotNumber: 3, state: 'DECLINED' }] } } } } })
       .mockResolvedValueOnce(ok(QUOTE) as never)
     mount(<FamilySellPage />, SELLER)
     await startSale()
@@ -154,6 +156,9 @@ describe('NEW-434: reception family sale', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Check again' }))
     expect(await screen.findByTestId('family-quote')).toBeInTheDocument()
     expect(quote).toHaveBeenCalledTimes(2)
+    // The draft the 409 named is reused: no second invitation.
+    expect(quote.mock.calls[0][0]).not.toHaveProperty('familyId')
+    expect(quote.mock.calls[1][0]).toMatchObject({ familyId: 'draft-1' })
   })
 
   it.each([['member_subscription_exists'], ['family_capacity_reached'], ['family_slot_occupied'], ['verified_email_not_found']])('a refused quote (%s) is said in words', async (code) => {
@@ -236,7 +241,7 @@ describe('NEW-434: roster', () => {
   it('lists families and a route the server lacks is a calm empty state', async () => {
     vi.spyOn(familyApi, 'listFamilies').mockResolvedValue(av({ families: [FAMILY], pagination: { page: 1, limit: 20, total: 1 } }) as never)
     mount(<FamiliesPage />)
-    expect(await screen.findByTestId('family-row-f1')).toHaveTextContent('Ali Raza')
+    expect(await screen.findByTestId('family-row-f1')).toHaveTextContent('Family of 4')
     cleanup()
     vi.spyOn(familyApi, 'listFamilies').mockResolvedValue({ available: false })
     mount(<FamiliesPage />)
@@ -254,17 +259,18 @@ describe('NEW-434: roster', () => {
     expect(within(screen.getByTestId('member-m2')).getByRole('button', { name: 'Remove' })).toBeEnabled()
   })
 
-  it('hides contact details and the print card without members.pii.view', async () => {
+  it('shows no contact details at all, and hides the print card without members.pii.view', async () => {
     detail()
     mount(<FamilyDetailPage />, NO_PII)
     const row = await screen.findByTestId('member-m1')
-    expect(row).not.toHaveTextContent('ali@example.test')
-    expect(row).not.toHaveTextContent('+920000000')
+    expect(document.body.textContent).not.toMatch(/@example|\+92/)
     expect(within(row).queryByRole('button', { name: 'Print card' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('columnheader', { name: 'Contact' })).not.toBeInTheDocument()
     cleanup()
     detail()
     mount(<FamilyDetailPage />, MANAGER)
-    expect(await screen.findByTestId('member-m1')).toHaveTextContent('ali@example.test')
+    expect(within(await screen.findByTestId('member-m1')).getByRole('button', { name: 'Print card' })).toBeInTheDocument()
+    expect(screen.getByTestId('member-m2')).toHaveTextContent('Spouse')
   })
 
   it('a viewer without family.manage gets no write buttons', async () => {
@@ -277,19 +283,19 @@ describe('NEW-434: roster', () => {
   it('add: previews with the server delta, then confirms with the quote id and a key', async () => {
     detail()
     const addQuote = vi.spyOn(familyApi, 'addQuote').mockResolvedValue(ok({ quoteId: 'aq1', lines: [{ type: 'MEMBERSHIP', memberName: 'Tom', description: 'Prorated', amount: '3200.00' }], amountDelta: '3200.00', currency: 'PKR' }) as never)
-    const add = vi.spyOn(familyApi, 'add').mockResolvedValue(ok({}) as never)
+    const add = vi.spyOn(familyApi, 'add').mockResolvedValue(axiosRes(200, { data: {} }))
     mount(<FamilyDetailPage />)
     await screen.findByTestId('member-m1')
     fireEvent.click(screen.getByRole('button', { name: 'Add a member' }))
     const dialog = await screen.findByRole('dialog')
     fireEvent.change(within(dialog).getByLabelText('Who'), { target: { value: 'CONTACTLESS' } })
     fireEvent.change(within(dialog).getByLabelText('Full name *'), { target: { value: 'Tom Raza' } })
-    fireEvent.change(within(dialog).getByLabelText('Relationship *'), { target: { value: 'Child' } })
+    fireEvent.change(within(dialog).getByLabelText('Relationship *'), { target: { value: 'CHILD' } })
     fireEvent.click(within(dialog).getByRole('checkbox'))
     fireEvent.change(within(dialog).getByLabelText(/^Consent note/), { target: { value: 'At the desk, agreed' } })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Show price' }))
     expect(await within(dialog).findByTestId('amount-delta')).toHaveTextContent('3,200')
-    expect(addQuote.mock.calls[0][1]).toEqual({ identityType: 'CONTACTLESS', contactlessMember: { fullName: 'Tom Raza', noContact: true }, deskConsent: { confirmed: true, note: 'At the desk, agreed' }, relationship: 'Child' })
+    expect(addQuote.mock.calls[0][1]).toEqual({ identityType: 'CONTACTLESS', contactlessMember: { fullName: 'Tom Raza', noContact: true }, deskConsent: { confirmed: true, note: 'At the desk, agreed' }, relationship: 'CHILD' })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Add to family' }))
     await waitFor(() => expect(add).toHaveBeenCalledWith('f1', { quoteId: 'aq1', idempotencyKey: expect.any(String) }))
   })
@@ -303,7 +309,7 @@ describe('NEW-434: roster', () => {
     const dialog = await screen.findByRole('dialog')
     fireEvent.change(within(dialog).getByLabelText('Who'), { target: { value: 'CONTACTLESS' } })
     fireEvent.change(within(dialog).getByLabelText('Full name *'), { target: { value: 'Tom Raza' } })
-    fireEvent.change(within(dialog).getByLabelText('Relationship *'), { target: { value: 'Child' } })
+    fireEvent.change(within(dialog).getByLabelText('Relationship *'), { target: { value: 'CHILD' } })
     fireEvent.click(within(dialog).getByRole('checkbox'))
     fireEvent.change(within(dialog).getByLabelText(/^Consent note/), { target: { value: 'At the desk, agreed' } })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Show price' }))
@@ -313,7 +319,7 @@ describe('NEW-434: roster', () => {
   it('remove: shows the preview first and needs a reason', async () => {
     detail()
     const preview = vi.spyOn(familyApi, 'removePreview').mockResolvedValue(ok({ lines: [], amountDelta: '0.00', currency: 'PKR', refundPolicy: 'No refund is made here.' }) as never)
-    const remove = vi.spyOn(familyApi, 'remove').mockResolvedValue(ok({}) as never)
+    const remove = vi.spyOn(familyApi, 'remove').mockResolvedValue(axiosRes(200, { data: {} }))
     mount(<FamilyDetailPage />)
     fireEvent.click(within(await screen.findByTestId('member-m2')).getByRole('button', { name: 'Remove' }))
     const dialog = await screen.findByRole('dialog')
@@ -321,7 +327,9 @@ describe('NEW-434: roster', () => {
     expect(preview).toHaveBeenCalledWith('f1', 'm2')
     const confirm = within(dialog).getByRole('button', { name: 'Remove from family' })
     expect(confirm).toBeDisabled()
-    fireEvent.change(within(dialog).getByLabelText('Reason *'), { target: { value: 'Moved away' } })
+    fireEvent.change(within(dialog).getByLabelText(/^Reason \*/), { target: { value: 'too short' } })
+    expect(confirm).toBeDisabled()
+    fireEvent.change(within(dialog).getByLabelText(/^Reason \*/), { target: { value: 'Moved away' } })
     fireEvent.click(confirm)
     await waitFor(() => expect(remove).toHaveBeenCalledWith('f1', 'm2', { reason: 'Moved away', idempotencyKey: expect.any(String) }))
   })
@@ -329,19 +337,19 @@ describe('NEW-434: roster', () => {
   it('replace: previews the replacement, then sends the quote id with the reason', async () => {
     detail()
     const preview = vi.spyOn(familyApi, 'replacePreview').mockResolvedValue(ok({ quoteId: 'rq1', lines: [], amountDelta: '0.00', currency: 'PKR' }) as never)
-    const replace = vi.spyOn(familyApi, 'replace').mockResolvedValue(ok({}) as never)
+    const replace = vi.spyOn(familyApi, 'replace').mockResolvedValue(axiosRes(200, { data: {} }))
     mount(<FamilyDetailPage />)
     fireEvent.click(within(await screen.findByTestId('member-m2')).getByRole('button', { name: 'Replace' }))
     const dialog = await screen.findByRole('dialog')
     fireEvent.change(within(dialog).getByLabelText('Who'), { target: { value: 'CONTACTLESS' } })
     fireEvent.change(within(dialog).getByLabelText('Full name *'), { target: { value: 'Zed Raza' } })
-    fireEvent.change(within(dialog).getByLabelText('Relationship *'), { target: { value: 'Sibling' } })
+    fireEvent.change(within(dialog).getByLabelText('Relationship *'), { target: { value: 'SIBLING' } })
     fireEvent.click(within(dialog).getByRole('checkbox'))
     fireEvent.change(within(dialog).getByLabelText(/^Consent note/), { target: { value: 'At the desk, agreed' } })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Show price' }))
     await within(dialog).findByTestId('amount-delta')
-    expect(preview.mock.calls[0][2]).toMatchObject({ relationship: 'Sibling', replacement: { identityType: 'CONTACTLESS', contactlessMember: { fullName: 'Zed Raza', noContact: true } } })
-    fireEvent.change(within(dialog).getByLabelText('Reason *'), { target: { value: 'Left the gym' } })
+    expect(preview.mock.calls[0][2]).toMatchObject({ relationship: 'SIBLING', replacement: { identityType: 'CONTACTLESS', contactlessMember: { fullName: 'Zed Raza', noContact: true } } })
+    fireEvent.change(within(dialog).getByLabelText(/^Reason \*/), { target: { value: 'Left the gym' } })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Replace' }))
     await waitFor(() => expect(replace).toHaveBeenCalledWith('f1', 'm2', { quoteId: 'rq1', reason: 'Left the gym', idempotencyKey: expect.any(String) }))
   })
@@ -354,20 +362,23 @@ describe('NEW-434: roster', () => {
     const dialog = await screen.findByRole('dialog')
     fireEvent.change(within(dialog).getByLabelText('From *'), { target: { value: '2027-01-10' } })
     fireEvent.change(within(dialog).getByLabelText('To *'), { target: { value: '2027-01-20' } })
-    fireEvent.change(within(dialog).getByLabelText('Reason *'), { target: { value: 'Travelling' } })
+    fireEvent.change(within(dialog).getByLabelText(/^Reason \*/), { target: { value: 'Travelling' } })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Freeze' }))
     expect(await screen.findByText('Submitted for approval')).toBeInTheDocument()
     expect(freeze).toHaveBeenCalledWith('f1', 'm2', { freezeFrom: '2027-01-10', freezeTo: '2027-01-20', reason: 'Travelling' })
   })
 
-  it('print card shows the name, plan and dates, and never writes the QR token as text', async () => {
+  it('print card draws the QR locally from the token and never writes the token as text', async () => {
     detail()
     vi.spyOn(familyApi, 'printCard').mockResolvedValue(ok({ memberId: 'm2', memberName: 'Sara Raza', qrToken: 'SECRET-QR-TOKEN-123', planName: 'Family of 4', branchName: 'Uptown', validUntil: '2027-02-01' }) as never)
     const log = vi.spyOn(console, 'log').mockImplementation(() => {})
     mount(<FamilyDetailPage />)
     fireEvent.click(within(await screen.findByTestId('member-m2')).getByRole('button', { name: 'Print card' }))
     expect(await screen.findByTestId('card-name')).toHaveTextContent('Sara Raza')
-    expect(document.body.textContent).not.toContain('SECRET-QR-TOKEN-123')
+    const img = await screen.findByTestId('qr-image')
+    expect(img.getAttribute('src')).toBe('data:image/png;base64,QUJD')
+    expect(QRCode.toDataURL).toHaveBeenCalledWith('SECRET-QR-TOKEN-123', expect.any(Object))
+    expect(document.body.innerHTML).not.toContain('SECRET-QR-TOKEN-123')
     expect(log).not.toHaveBeenCalled()
   })
 
@@ -428,7 +439,7 @@ describe('NEW-434: roster', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cancel family' }))
     const dialog = await screen.findByRole('dialog')
     expect(within(dialog).getByRole('button', { name: 'Cancel family' })).toBeDisabled()
-    fireEvent.change(within(dialog).getByLabelText('Reason *'), { target: { value: 'Moved city' } })
+    fireEvent.change(within(dialog).getByLabelText(/^Reason \*/), { target: { value: 'Moved city' } })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel family' }))
     await waitFor(() => expect(cancel).toHaveBeenCalledWith('f1', { reason: 'Moved city' }))
   })
@@ -436,7 +447,7 @@ describe('NEW-434: roster', () => {
 
 describe('NEW-434: family report', () => {
   it('needs a branch and dates, and shows totals and rows as sent', async () => {
-    const report = vi.spyOn(familyApi, 'report').mockResolvedValue(av({ familySubscriptions: 3, memberCount: 11, paymentCount: 3, collectedAmount: '64800.00', pendingAmount: '0.00', rows: [{ plan: 'Family of 4', families: 3 }] }) as never)
+    const report = vi.spyOn(familyApi, 'report').mockResolvedValue(av({ familySubscriptions: 3, memberCount: 11, paymentCount: 3, collectedAmount: '64800.00', pendingAmount: '0.00', rows: [{ key: 'fp1', label: 'Family of 4', familySubscriptions: 3, memberCount: 11, paymentCount: 3, collectedAmount: '64800.00', pendingAmount: '0.00' }] }) as never)
     mount(<FamilyReportPage />, only(['family.view', 'family.reports.view']))
     expect(await screen.findByText('Choose the dates')).toBeInTheDocument()
     expect(report).not.toHaveBeenCalled()
@@ -444,7 +455,7 @@ describe('NEW-434: family report', () => {
     fireEvent.change(screen.getByLabelText('To *'), { target: { value: '2027-01-31' } })
     expect(await screen.findByTestId('total-families')).toHaveTextContent('3')
     expect(screen.getByTestId('total-people')).toHaveTextContent('11')
-    expect(screen.getByTestId('report-rows')).toHaveTextContent('Family of 4')
+    expect(screen.getByTestId('report-row-fp1')).toHaveTextContent('Family of 4')
     expect(report).toHaveBeenCalledWith({ branchId: 'branch-1', from: '2027-01-01', to: '2027-01-31', groupBy: 'plan' })
   })
   it('a backwards range is not requested, and a missing route is a calm empty state', async () => {
@@ -456,5 +467,112 @@ describe('NEW-434: family report', () => {
     expect(report).not.toHaveBeenCalled()
     fireEvent.change(screen.getByLabelText('To *'), { target: { value: '2027-02-10' } })
     expect(await screen.findByText('The family report is not available yet')).toBeInTheDocument()
+  })
+})
+
+describe('NEW-434: decisions of 37ab843', () => {
+  const DESK_SELLER = only(['members.create'])
+  const DISCOUNTER = only(['family.view', 'members.create', 'subscriptions.discount.apply', 'payments.waive_joining_fee'])
+
+  it('a desk user with members.create only can sell: the plan picker asks for forSale plans', async () => {
+    const list = vi.spyOn(familyApi, 'listPlans').mockResolvedValue(av({ plans: [PLAN] }) as never)
+    vi.spyOn(familyApi, 'staffQuote').mockResolvedValue(ok(QUOTE) as never)
+    mount(<FamilySellPage />, DESK_SELLER)
+    await startSale()
+    await waitFor(() => expect(list).toHaveBeenCalledWith({ branchId: 'branch-1', status: 'ACTIVE', forSale: true }))
+    fireEvent.click(screen.getByRole('button', { name: 'Get price' }))
+    expect(await screen.findByTestId('family-quote')).toBeInTheDocument()
+  })
+
+  it('relationship is the contract enum', async () => {
+    mount(<FamilySellPage />, DESK_SELLER)
+    await startSale()
+    fireEvent.click(screen.getByRole('button', { name: /Add a member/ }))
+    const options = within(screen.getByLabelText('Relationship *')).getAllByRole('option').map((o) => (o as HTMLOptionElement).value)
+    expect(options).toEqual(['', 'SPOUSE', 'CHILD', 'PARENT', 'SIBLING', 'OTHER'])
+  })
+
+  it('the concession and the joining-fee waiver go on the staff quote, each with its reason', async () => {
+    const quote = vi.spyOn(familyApi, 'staffQuote').mockResolvedValue(ok(QUOTE) as never)
+    mount(<FamilySellPage />, DISCOUNTER)
+    await startSale()
+    fireEvent.click(await screen.findByRole('button', { name: 'Give a concession' }))
+    let dialog = await screen.findByRole('dialog')
+    fireEvent.change(within(dialog).getByLabelText(/percent off/i), { target: { value: '10' } })
+    fireEvent.change(within(dialog).getByLabelText(/^Reason/), { target: { value: 'Referral from a current member' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Apply to quote' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    fireEvent.click(screen.getByTestId('waive-button'))
+    dialog = await screen.findByRole('dialog')
+    fireEvent.change(within(dialog).getByLabelText(/^Reason/), { target: { value: 'Opening month offer' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Waive the fee' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    fireEvent.click(screen.getByRole('button', { name: 'Get price' }))
+    await screen.findByTestId('family-quote')
+    expect(quote.mock.calls[0][0]).toMatchObject({ concession: { type: 'PERCENT', value: 10, reason: 'Referral from a current member' }, waiveJoiningFee: true, reason: 'Opening month offer' })
+  })
+
+  it('without the two permissions there are no concession or waiver buttons', async () => {
+    mount(<FamilySellPage />, DESK_SELLER)
+    await startSale()
+    expect(screen.queryByRole('button', { name: 'Give a concession' })).not.toBeInTheDocument()
+    expect(screen.queryByTestId('waive-button')).not.toBeInTheDocument()
+  })
+
+  it('collection method offers ONLINE and is sent only when payment is ticked as collected', async () => {
+    vi.spyOn(familyApi, 'staffQuote').mockResolvedValue(ok(QUOTE) as never)
+    const apply = vi.spyOn(familyApi, 'staffApply').mockResolvedValue(ok({ family: { id: 'f1' } }) as never)
+    mount(<FamilySellPage />, DESK_SELLER)
+    await startSale()
+    fireEvent.click(screen.getByRole('button', { name: 'Get price' }))
+    await screen.findByTestId('family-quote')
+    fireEvent.click(screen.getByLabelText('I have collected the payment'))
+    const method = screen.getByLabelText('Collection method')
+    expect(within(method).getAllByRole('option').map((o) => (o as HTMLOptionElement).value)).toEqual(['CASH', 'CARD', 'BANK_TRANSFER', 'ONLINE', 'POS'])
+    fireEvent.change(method, { target: { value: 'ONLINE' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Create family' }))
+    await waitFor(() => expect(apply).toHaveBeenCalled())
+    expect(apply.mock.calls[0][0]).toMatchObject({ quoteId: 'q1', paymentCollected: true, collectionMethod: 'ONLINE' })
+  })
+
+  it('a 202 from remove is "sent for approval", not done', async () => {
+    detail()
+    vi.spyOn(familyApi, 'removePreview').mockResolvedValue(ok({ lines: [], amountDelta: '0.00', currency: 'PKR' }) as never)
+    vi.spyOn(familyApi, 'remove').mockResolvedValue(axiosRes(202, { data: { status: 'PENDING', requestId: 'r9' } }))
+    mount(<FamilyDetailPage />)
+    fireEvent.click(within(await screen.findByTestId('member-m2')).getByRole('button', { name: 'Remove' }))
+    const dialog = await screen.findByRole('dialog')
+    await within(dialog).findByTestId('change-preview')
+    fireEvent.change(within(dialog).getByLabelText(/^Reason \*/), { target: { value: 'Moved to another city' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove from family' }))
+    expect(await screen.findByText('Submitted for approval')).toBeInTheDocument()
+    expect(toast).not.toHaveBeenCalledWith({ title: 'Member removed' })
+  })
+
+  it('reasons need at least 10 characters for freeze and cancel too', async () => {
+    detail()
+    mount(<FamilyDetailPage />)
+    fireEvent.click(within(await screen.findByTestId('member-m2')).getByRole('button', { name: 'Freeze' }))
+    let dialog = await screen.findByRole('dialog')
+    fireEvent.change(within(dialog).getByLabelText('From *'), { target: { value: '2027-01-10' } })
+    fireEvent.change(within(dialog).getByLabelText('To *'), { target: { value: '2027-01-20' } })
+    fireEvent.change(within(dialog).getByLabelText(/^Reason \*/), { target: { value: 'Short' } })
+    expect(within(dialog).getByRole('button', { name: 'Freeze' })).toBeDisabled()
+    fireEvent.click(within(dialog).getAllByRole('button', { name: 'Cancel' }).at(-1) as HTMLElement)
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel family' }))
+    dialog = await screen.findByRole('dialog')
+    fireEvent.change(within(dialog).getByLabelText(/^Reason \*/), { target: { value: 'Moved city' } })
+    expect(within(dialog).getByRole('button', { name: 'Cancel family' })).toBeEnabled()
+    fireEvent.change(within(dialog).getByLabelText(/^Reason \*/), { target: { value: 'Moved' } })
+    expect(within(dialog).getByRole('button', { name: 'Cancel family' })).toBeDisabled()
+  })
+
+  it('Renew follows the family renew action: refused means off, with the reason', async () => {
+    detail({ allowedActions: { add: { allowed: true }, renew: { allowed: false, reasonCode: 'permission_denied' } } })
+    mount(<FamilyDetailPage />)
+    const renew = await screen.findByRole('button', { name: 'Renew' })
+    expect(renew).toBeDisabled()
+    expect(renew).toHaveAttribute('title', 'You do not have the permission for this at this branch.')
   })
 })

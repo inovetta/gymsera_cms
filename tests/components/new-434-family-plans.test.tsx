@@ -80,6 +80,9 @@ describe('NEW-434: error copy', () => {
     expect(resolveNotificationPath('/traveler/family-invitations/i1', { qrToken: 'SECRET' })).toBeNull()
     expect(resolveNotificationPath('/traveler/families/f1')).toBeNull()
   })
+  it('opens the family for the staff notification link', () => {
+    expect(resolveNotificationPath('/host/families/f1', { qrToken: 'SECRET' })).toBe('/gym/family/f1')
+  })
 })
 
 describe('NEW-434: family plan list and detail', () => {

@@ -17,6 +17,10 @@ export function useFamilyAccess() {
     anyReports: gymPagesOpen && holdsPermission(organization, FAMILY_REPORTS, 'branch'),
     manageAt: at(FAMILY_MANAGE),
     createAt: at(MEMBERS_CREATE),
+    /** subscriptions.create decides a renewal (direct or request). */
+    renewAt: at('subscriptions.create'),
+    discountAt: at('subscriptions.discount.apply'),
+    waiveAt: at('payments.waive_joining_fee'),
     /** Contact and name fields: without this the server redacts them and the CMS shows none. */
     piiAt: at(MEMBERS_PII),
     viewBranches: branchesWith(FAMILY_VIEW),

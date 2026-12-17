@@ -18,8 +18,6 @@ import { familyErrorMessage } from '@/lib/family/errors'
 import { useFamilyAccess } from '@/hooks/use-family-access'
 import { formatCurrency } from '@/lib/utils'
 
-const cell = (v: unknown) => (v === null || v === undefined ? '—' : typeof v === 'object' ? '—' : String(v))
-
 export default function FamilyReportPage() {
   const access = useFamilyAccess()
   const [chosenBranch, setBranchId] = useState('')
@@ -30,7 +28,6 @@ export default function FamilyReportPage() {
   const ready = !!branchId && !!from && !!to && from <= to
   const query = useQuery({ queryKey: ['family-report', branchId, from, to, groupBy], queryFn: () => familyApi.report({ branchId, from, to, groupBy }), enabled: ready, retry: false })
   const report = query.data && query.data.available ? query.data.data.data : undefined
-  const columns = Array.from(new Set((report?.rows ?? []).flatMap((r) => Object.keys(r))))
   const money = (v: number | string | undefined) => (v === undefined ? '—' : formatCurrency(Number(v)))
   return (
     <FamilyShell title="Family report" description="One family counts as one subscription and one payment. People are counted separately and never repeat the revenue.">
@@ -59,9 +56,18 @@ export default function FamilyReportPage() {
                   <Card><CardContent className="p-4"><p className="text-xs text-muted-foreground">Collected</p><p className="text-xl font-semibold" data-testid="total-collected">{money(report.collectedAmount)}</p></CardContent></Card>
                   <Card><CardContent className="p-4"><p className="text-xs text-muted-foreground">Pending</p><p className="text-xl font-semibold" data-testid="total-pending">{money(report.pendingAmount)}</p></CardContent></Card>
                 </div>
-                {columns.length > 0 && (
-                  <Table data-testid="report-rows"><TableHeader><TableRow>{columns.map((c) => <TableHead key={c}>{c}</TableHead>)}</TableRow></TableHeader>
-                    <TableBody>{(report.rows ?? []).map((r, i) => <TableRow key={i}>{columns.map((c) => <TableCell key={c}>{cell(r[c])}</TableCell>)}</TableRow>)}</TableBody></Table>
+                {(report.rows ?? []).length > 0 && (
+                  <Table data-testid="report-rows">
+                    <TableHeader><TableRow><TableHead>{groupBy === 'plan' ? 'Plan' : 'Status'}</TableHead><TableHead>Families</TableHead><TableHead>People</TableHead><TableHead>Payments</TableHead><TableHead>Collected</TableHead><TableHead>Pending</TableHead></TableRow></TableHeader>
+                    <TableBody>
+                      {(report.rows ?? []).map((r) => (
+                        <TableRow key={r.key} data-testid={`report-row-${r.key}`}>
+                          <TableCell>{r.label}</TableCell><TableCell>{r.familySubscriptions}</TableCell><TableCell>{r.memberCount}</TableCell><TableCell>{r.paymentCount}</TableCell>
+                          <TableCell>{money(r.collectedAmount)}</TableCell><TableCell>{money(r.pendingAmount)}</TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
                 )}
               </div>
             )}

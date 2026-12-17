@@ -18,22 +18,25 @@ const TABS = [
 ]
 
 /** The frame of every family page: header, tabs and the permission gate (no `family.view`, no calls). */
-export function FamilyShell({ title, description, action, tabs = true, children }: {
+export function FamilyShell({ title, description, action, tabs = true, allowSell = false, children }: {
   title: string
   description?: string
   action?: ReactNode
   tabs?: boolean
+  /** The sale page opens for members.create too: the desk plan picker needs members.create or family.view. */
+  allowSell?: boolean
   children: ReactNode
 }) {
   const access = useFamilyAccess()
   const pathname = usePathname() ?? ''
+  const open = access.view || (allowSell && access.createBranches.length > 0)
   return (
     <>
       <Header title="Family" description="Family memberships: one payer, one payment, one membership for each person." />
       <div className="p-6 animate-fade-in">
-        {access.checking ? (
+        {access.checking && !open ? (
           <Skeleton className="h-40 rounded-lg" />
-        ) : !access.view ? (
+        ) : !open ? (
           <NoAccess what="Family memberships" needs="View family memberships" />
         ) : (
           <>

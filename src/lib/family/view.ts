@@ -1,4 +1,4 @@
-import type { FamilyAction, FamilyActions, FamilyActionKey, FamilyPricingMethod, QuoteAction } from '@/lib/api/family'
+import type { FamilyAction, FamilyActions, FamilyActionKey, FamilyPricingMethod, QuoteAction, Relationship } from '@/lib/api/family'
 
 export const METHOD_LABEL: Record<FamilyPricingMethod, string> = {
   PERCENT_BY_SIZE: 'Percentage by family size',
@@ -20,7 +20,14 @@ export const DURATION_UNITS = [
   { value: 'DAY', label: 'Days' }, { value: 'WEEK', label: 'Weeks' }, { value: 'MONTH', label: 'Months' }, { value: 'YEAR', label: 'Years' },
 ] as const
 
-export const RELATIONSHIP_SUGGESTIONS = ['Spouse', 'Child', 'Parent', 'Sibling', 'Other']
+export const RELATIONSHIPS: { value: Relationship; label: string }[] = [
+  { value: 'SPOUSE', label: 'Spouse' }, { value: 'CHILD', label: 'Child' }, { value: 'PARENT', label: 'Parent' },
+  { value: 'SIBLING', label: 'Sibling' }, { value: 'OTHER', label: 'Other' },
+]
+export const RELATIONSHIP_LABEL: Record<string, string> = Object.fromEntries(RELATIONSHIPS.map((r) => [r.value, r.label]))
+
+/** A reason for a roster change, a freeze or a cancellation: the contract needs at least this many characters. */
+export const REASON_MIN = 10
 
 export const REASON_COPY: Record<string, string> = {
   permission_denied: 'You do not have the permission for this at this branch.',
@@ -39,8 +46,7 @@ export function refusal(actions: FamilyActions | undefined, key: FamilyActionKey
 /** An action is offered unless the server said `allowed:false`. No answer means the permission decided; the server still enforces. */
 export const offered = (actions: FamilyActions | undefined, key: FamilyActionKey): boolean => actions?.[key]?.allowed !== false
 
-/** `allowedActions.apply|request` of a staff quote, as a boolean or an `{allowed}` object. `undefined` = not sent. */
+/** `allowedActions.apply|request` of a staff quote: `{allowed, reasonCode}`. `undefined` = not sent. */
 export function quoteAllows(action: QuoteAction | undefined): boolean | undefined {
-  if (action === undefined || action === null) return undefined
-  return typeof action === 'boolean' ? action : (action as FamilyAction).allowed
+  return action ? (action as FamilyAction).allowed : undefined
 }

@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import type { AxiosResponse } from 'axios'
 import { useMutation } from '@tanstack/react-query'
 import { PriceLines } from '@/components/features/pricing/price-lines'
 import { withMember } from '@/components/features/family/quote-view'
@@ -9,8 +10,10 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { ScrollDialog, ScrollDialogBody, ScrollDialogDescription, ScrollDialogFooter, ScrollDialogHeader, ScrollDialogTitle } from '@/components/ui/scroll-dialog'
 import { newIdempotencyKey } from '@/lib/api/idempotency'
+import { readApprovalOutcome } from '@/lib/api/approvals'
 import type { ChangePreview } from '@/lib/api/family'
 import { familyErrorMessage, isFamilyRequote } from '@/lib/family/errors'
+import { REASON_MIN } from '@/lib/family/view'
 import { formatCurrency } from '@/lib/utils'
 
 /** What the member change costs, exactly as the server worked it out: the lines and `amountDelta`. */
@@ -39,12 +42,13 @@ export function ChangeFlow({ title, description, children, inputsValid, autoPrev
   inputsValid: boolean
   autoPreview?: boolean
   fetchPreview: () => Promise<ChangePreview | undefined>
-  apply: (preview: ChangePreview, key: string, reason: string) => Promise<unknown>
+  apply: (preview: ChangePreview, key: string, reason: string) => Promise<AxiosResponse>
   needsReason?: boolean
   reasonLabel?: string
   confirmLabel: string
   onClose: () => void
-  onDone: () => void
+  /** `pending` is true when the server answered 202: it was sent for approval, not done. */
+  onDone: (outcome: { pending: boolean; summary?: string | null }) => void
 }) {
   const [preview, setPreview] = useState<ChangePreview | null>(null)
   const [reason, setReason] = useState('')
@@ -59,10 +63,10 @@ export function ChangeFlow({ title, description, children, inputsValid, autoPrev
       if (!attempt.current || attempt.current.quote !== id) attempt.current = { quote: id, key: newIdempotencyKey() }
       return apply(p, attempt.current.key, reason.trim())
     },
-    onSuccess: () => { attempt.current = null; onDone() },
+    onSuccess: (res) => { attempt.current = null; const o = readApprovalOutcome(res); onDone({ pending: o.pending, summary: o.summary }) },
     onError: (err) => { if (isFamilyRequote(err)) { attempt.current = null; price.mutate() } },
   })
-  const reasonOk = !needsReason || reason.trim().length > 0
+  const reasonOk = !needsReason || reason.trim().length >= REASON_MIN
 
   return (
     <ScrollDialog open onOpenChange={(o) => !o && onClose()} size="md">
@@ -71,7 +75,7 @@ export function ChangeFlow({ title, description, children, inputsValid, autoPrev
         {!autoPreview && !preview && children}
         {preview && <ChangePreviewView preview={preview} />}
         {preview && needsReason && (
-          <div className="space-y-1.5"><Label htmlFor="change-reason">{reasonLabel}</Label>
+          <div className="space-y-1.5"><Label htmlFor="change-reason">{reasonLabel} (at least {REASON_MIN} characters)</Label>
             <Textarea id="change-reason" rows={2} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} /></div>
         )}
         {price.error && <p role="alert" className="text-sm text-destructive" data-testid="preview-error">{familyErrorMessage(price.error, 'The price could not be worked out.')}</p>}

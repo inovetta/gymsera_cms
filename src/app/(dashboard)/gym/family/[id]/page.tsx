@@ -15,7 +15,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { familyApi, type FamilyActionKey, type FamilyMemberRow } from '@/lib/api/family'
 import { familyErrorMessage } from '@/lib/family/errors'
-import { FAMILY_STATUS_LABEL, SLOT_STATE_LABEL, refusal } from '@/lib/family/view'
+import { FAMILY_STATUS_LABEL, RELATIONSHIP_LABEL, SLOT_STATE_LABEL, refusal } from '@/lib/family/view'
 import { useFamilyAccess } from '@/hooks/use-family-access'
 import { useToast } from '@/hooks/use-toast'
 
@@ -37,6 +37,7 @@ export default function FamilyDetailPage() {
   const actions = { ...(family?.allowedActions ?? {}), ...(found?.allowedActions ?? {}) }
   const manage = !!family && access.manageAt(family.branchId)
   const pii = !!family && access.piiAt(family.branchId)
+  const payer = members.find((m) => m.slotNumber === 1)?.displayName
 
   const close = () => setDialog(null)
   const changed = (message?: string) => () => { close(); queryClient.invalidateQueries({ queryKey: ['family', id] }); queryClient.invalidateQueries({ queryKey: ['families'] }); if (message) toast({ title: message }) }
@@ -55,7 +56,7 @@ export default function FamilyDetailPage() {
   }
 
   return (
-    <FamilyShell title={family ? `${family.primaryName ?? 'Family'}` : 'Family'} tabs={false}>
+    <FamilyShell title={family ? (payer ?? 'Family') : 'Family'} tabs={false}>
       {pending !== undefined && <div className="mb-4"><SubmittedForApprovalNotice summary={pending} /></div>}
       {query.isLoading ? <Skeleton className="h-48 rounded-lg" /> :
         query.error ? <ErrorState error={query.error} what="this family" onRetry={() => query.refetch()} messageOverride={familyErrorMessage(query.error, 'The family could not be loaded.')} /> :
@@ -63,25 +64,24 @@ export default function FamilyDetailPage() {
         family && (
           <div className="space-y-4" data-testid="family-detail">
             <Card>
-              <CardHeader><CardTitle className="flex items-center gap-2">{family.planName ?? 'Family plan'}<Badge variant="outline" data-testid="family-status">{FAMILY_STATUS_LABEL[family.status] ?? family.status}</Badge></CardTitle></CardHeader>
+              <CardHeader><CardTitle className="flex items-center gap-2">{family.planName ?? 'Family plan'}<Badge variant="outline" data-testid="family-status">{FAMILY_STATUS_LABEL[family.state] ?? family.state}</Badge></CardTitle></CardHeader>
               <CardContent className="flex flex-wrap gap-2" data-testid="family-actions">
                 <Btn k="add" label="Add a member" onClick={() => setDialog({ kind: 'add' })} />
-                <Btn k="activate" label="Renew" needs={access.createAt(family.branchId) || manage} onClick={() => setDialog({ kind: 'renew' })} />
+                <Btn k="renew" label="Renew" needs={access.createAt(family.branchId) || access.renewAt(family.branchId) || manage} onClick={() => setDialog({ kind: 'renew' })} />
                 <Btn k="refund" label="Refund quote" onClick={() => setDialog({ kind: 'refund' })} />
                 <Btn k="cancel" label="Cancel family" onClick={() => setDialog({ kind: 'cancel' })} />
               </CardContent>
             </Card>
             <Table data-testid="members-table">
-              <TableHeader><TableRow><TableHead>Place</TableHead><TableHead>Member</TableHead><TableHead>Relationship</TableHead><TableHead>Place status</TableHead><TableHead>Membership</TableHead>{pii && members.some((m) => m.email || m.phone) && <TableHead>Contact</TableHead>}<TableHead /></TableRow></TableHeader>
+              <TableHeader><TableRow><TableHead>Place</TableHead><TableHead>Member</TableHead><TableHead>Relationship</TableHead><TableHead>Place status</TableHead><TableHead>Membership</TableHead><TableHead /></TableRow></TableHeader>
               <TableBody>
                 {members.map((m) => (
                   <TableRow key={m.familyMemberId} data-testid={`member-${m.familyMemberId}`}>
                     <TableCell>{m.slotNumber ?? '—'}</TableCell>
                     <TableCell>{m.displayName ?? '—'}</TableCell>
-                    <TableCell>{m.relationship ?? '—'}</TableCell>
+                    <TableCell>{(m.relationship && RELATIONSHIP_LABEL[m.relationship]) || m.relationship || '—'}</TableCell>
                     <TableCell>{SLOT_STATE_LABEL[m.state] ?? m.state}</TableCell>
                     <TableCell>{m.status ? FAMILY_STATUS_LABEL[m.status] ?? m.status : '—'}</TableCell>
-                    {pii && members.some((x) => x.email || x.phone) && <TableCell>{[m.email, m.phone].filter(Boolean).join(' · ') || '—'}</TableCell>}
                     <TableCell className="space-x-1 text-right">
                       <MemberBtn m={m} k="freeze" label="Freeze" onClick={() => setDialog({ kind: 'freeze', member: m })} />
                       <MemberBtn m={m} k="replace" label="Replace" onClick={() => setDialog({ kind: 'replace', member: m })} />
@@ -94,9 +94,9 @@ export default function FamilyDetailPage() {
             </Table>
           </div>
         )}
-      {family && dialog?.kind === 'add' && <AddMemberDialog family={family} onClose={close} onDone={changed('Member added')} />}
-      {family && dialog?.kind === 'remove' && <RemoveMemberDialog family={family} member={dialog.member} onClose={close} onDone={changed('Member removed')} />}
-      {family && dialog?.kind === 'replace' && <ReplaceMemberDialog family={family} member={dialog.member} onClose={close} onDone={changed('Member replaced')} />}
+      {family && dialog?.kind === 'add' && <AddMemberDialog family={family} onClose={close} onDone={outcome('Member added')} />}
+      {family && dialog?.kind === 'remove' && <RemoveMemberDialog family={family} member={dialog.member} onClose={close} onDone={outcome('Member removed')} />}
+      {family && dialog?.kind === 'replace' && <ReplaceMemberDialog family={family} member={dialog.member} onClose={close} onDone={outcome('Member replaced')} />}
       {family && dialog?.kind === 'freeze' && <FreezeDialog family={family} member={dialog.member} onClose={close} onDone={outcome('Freeze recorded')} />}
       {family && dialog?.kind === 'card' && <PrintCardDialog family={family} member={dialog.member} onClose={close} />}
       {family && dialog?.kind === 'renew' && <RenewDialog family={family} onClose={close} onDone={outcome('Family renewed')} />}

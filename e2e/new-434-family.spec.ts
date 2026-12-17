@@ -34,7 +34,7 @@ async function serve(page: Page, notReadyFirst = false): Promise<Calls> {
     if (path === '/host/families/staff/quote' && method === 'POST') {
       calls.quotes.push(route.request().postDataJSON());
       if (notReadyFirst && calls.quotes.length === 1) {
-        return route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ success: false, code: 'family_members_not_ready', message: 'x', slots: [{ slotNumber: 2, state: 'INVITED' }] }) });
+        return route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ success: false, error: { code: 'family_members_not_ready', details: { familyId: 'draft-1', slots: [{ slotNumber: 2, state: 'INVITED' }] } } }) });
       }
       return json(route, quote);
     }
@@ -65,7 +65,7 @@ test.describe('NEW-434: reception family sale', () => {
     await page.getByRole('button', { name: /Add a member/ }).click();
     await page.getByLabel('How to add them').selectOption('CONTACTLESS');
     await page.getByLabel('Full name *').fill('Sara Raza');
-    await page.getByLabel('Relationship *').fill('Spouse');
+    await page.getByLabel('Relationship *').selectOption('SPOUSE');
     await expect(page.getByRole('button', { name: 'Get price' })).toBeDisabled();
     await page.getByRole('checkbox').check();
     await page.getByLabel(/^Consent note/).fill('Here at the desk, agrees');
@@ -91,12 +91,13 @@ test.describe('NEW-434: reception family sale', () => {
     await pickPlanAndPayer(page);
     await page.getByRole('button', { name: /Add a member/ }).click();
     await page.getByLabel('Verified email *').fill('sara@example.test');
-    await page.getByLabel('Relationship *').fill('Spouse');
+    await page.getByLabel('Relationship *').selectOption('SPOUSE');
     await page.getByRole('button', { name: 'Get price' }).click();
     await expect(page.getByTestId('slot-2')).toContainText('Place 2: Invited, waiting');
     await page.getByRole('button', { name: 'Check again' }).click();
     await expect(page.getByTestId('family-quote')).toBeVisible();
     expect(calls.quotes).toHaveLength(2);
-    expect(calls.quotes[0].members[0]).toEqual({ slotNumber: 2, identityType: 'EXISTING_USER', relationship: 'Spouse', email: 'sara@example.test' });
+    expect(calls.quotes[0].members[0]).toEqual({ slotNumber: 2, identityType: 'EXISTING_USER', relationship: 'SPOUSE', email: 'sara@example.test' });
+    expect(calls.quotes[1].familyId).toBe('draft-1');
   });
 });
