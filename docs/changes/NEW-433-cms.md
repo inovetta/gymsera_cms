@@ -12,12 +12,20 @@ The server decides all money; the CMS shows `lines[]` as returned, no tax row wh
 | SERVICE payments unreadable | Generic For cell | Payments table | `PaymentForCell` shows service, option, purchase link and invoice lines | sales tests |
 | Raw error codes | No mapping | Referral error map | `lib/services/errors.ts` (all contract codes) | catalog tests |
 
+## Contract alignment (server commit a916dbf, branch feature/new-433-services)
+
+Real calls (contract **Implemented**): catalog list/detail/create/update, options add/edit/deactivate/duplicate, pricing preview,
+reception sale, session use and restore, cancel, service revenue report.
+Still mocked behind `servicePurchasesApi` (contract **Planned**): `GET /host/services/purchases` and `/:purchaseId`
+(`quoteId`, `paymentId`, `memberName`, `serviceName`, `optionName`, `allowedActions {view, recordPayment, useSession, restoreSession, cancel}`,
+`sessionEvents`), and the staff `GET /payments` SERVICE context (`servicePurchase`, `invoice`).
+
+Applied from the owner's answers: services have no request tier (the tier lookup and notes are gone; buttons follow permission and the
+server's `{allowed, reasonCode}`); `service_option_in_use` (409) copy; option `trainerName`; new codes `service_option_inactive`,
+`branch_inactive`, `trainer_not_available`, `service_purchase_not_cancellable`, `service_payment_decision_required`;
+Record payment stays disabled until the purchase carries `quoteId`.
+
 ## Contract gaps
-1. `GET /host/services/purchases` and `/:purchaseId` are not on the server branch yet; the CMS mocks them and shows an empty state on 404.
-2. The purchase shape lacks `quoteId` and `paymentId`, which Record payment needs; the button is disabled with a note when `quoteId` is absent.
-3. No approval request type or action keys for services; a REQUEST tier shows a note only.
-4. Staff `GET /payments` SERVICE context (`servicePurchase`, `invoice`) is documented for member routes only; read if present.
-5. `durationType` values are not enumerated (DAY/WEEK/MONTH/YEAR assumed).
-6. Error codes for editing an option already in use are unspecified.
-7. Staff list has no `memberName`, `serviceName`, `optionName`.
-8. Staff purchase `allowedActions` are not defined.
+1. Nothing tells the CMS before saving that an option has purchases (no `inUse` flag), so the locked fields are only refused with `409 service_option_in_use` after save.
+2. Purchase `paymentId` is documented, but `payment.method` and who may record are not tied to `allowedActions.recordPayment`'s reasonCodes (reasonCode values are not enumerated for any service action).
+3. Session use/restore returns `allowedActions:{use:boolean,restore:boolean}` while purchase detail uses `{allowed,reasonCode}` objects (different shapes).

@@ -14,7 +14,7 @@ import { newIdempotencyKey } from '@/lib/api/idempotency'
 import { servicesApi, type SaleMethod, type SaleResult } from '@/lib/api/services'
 import { isServiceRequote } from '@/lib/services/errors'
 import { PAYMENT_STATE_LABEL, SALE_METHODS, optionLine } from '@/lib/services/view'
-import { REQUEST_TIER_NOTE, useServiceAccess, useServiceTier } from '@/hooks/use-service-access'
+import { useServiceAccess } from '@/hooks/use-service-access'
 import { useToast } from '@/hooks/use-toast'
 import { formatCurrency } from '@/lib/utils'
 
@@ -43,7 +43,6 @@ export function SellServicePanel({ branches, memberId: fixedMemberId, memberName
   const [result, setResult] = useState<SaleResult | null>(null)
   const attempt = useRef<{ fingerprint: string; key: string } | null>(null)
   const memberId = fixedMemberId ?? pickedMember.id
-  const { tier } = useServiceTier(branchId, 'services.sell')
 
   const services = useQuery({
     queryKey: ['sell-services', access.organizationId, branchId],
@@ -80,7 +79,7 @@ export function SellServicePanel({ branches, memberId: fixedMemberId, memberName
     },
   })
 
-  const ready = !!branchId && !!memberId && !!serviceId && !!optionId && qtyOk && tier === 'direct'
+  const ready = !!branchId && !!memberId && !!serviceId && !!optionId && qtyOk
 
   if (result) return <SaleResultView result={result} onAnother={() => { setResult(null); sell.reset() }} />
 
@@ -132,8 +131,6 @@ export function SellServicePanel({ branches, memberId: fixedMemberId, memberName
         </select>
       </div>
       {serviceId && optionId && qtyOk && <ServicePreview serviceId={serviceId} optionId={optionId} memberId={memberId || undefined} quantity={qty} currency={service?.pricingOptions[0]?.currency} />}
-      {tier === 'request' && <p className="text-sm text-muted-foreground" data-testid="tier-note">{REQUEST_TIER_NOTE}</p>}
-      {tier === 'off' && <p className="text-sm text-muted-foreground">You are not able to sell services at this branch.</p>}
       {sell.error && <p role="alert" className="text-sm text-destructive" data-testid="sale-error">{saleErrorMessage(sell.error, 'The sale could not be recorded.')}</p>}
       <Button disabled={!ready} loading={sell.isPending} onClick={() => sell.mutate()}>Record sale</Button>
       {!access.sellAt(branchId) && branchId && <p className="text-xs text-muted-foreground">You do not hold the sell permission at this branch.</p>}

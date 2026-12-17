@@ -16,7 +16,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { servicesApi, type ServiceCreateBody, type ServiceStatus } from '@/lib/api/services'
 import { serviceErrorMessage } from '@/lib/services/errors'
 import { SERVICE_STATUS_LABEL, SERVICE_TYPE_LABEL } from '@/lib/services/view'
-import { REQUEST_TIER_NOTE, useServiceAccess, useServiceTier } from '@/hooks/use-service-access'
+import { useServiceAccess } from '@/hooks/use-service-access'
 import { useToast } from '@/hooks/use-toast'
 import { formatCurrency } from '@/lib/utils'
 
@@ -32,7 +32,6 @@ function CatalogBody() {
   const [formOpen, setFormOpen] = useState(false)
   const branches = access.viewBranches
   const activeBranch = branchId || branches[0]?.id || ''
-  const { tier } = useServiceTier(activeBranch, 'services.manage')
 
   const list = useQuery({
     queryKey: ['services', access.organizationId, activeBranch, status, page],
@@ -47,7 +46,7 @@ function CatalogBody() {
   const services = list.data?.data?.services ?? []
   const total = list.data?.data?.pagination?.total ?? 0
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE))
-  const mayCreate = access.manageAt(activeBranch) && tier === 'direct'
+  const mayCreate = access.manageAt(activeBranch)
   const add = mayCreate ? <Button onClick={() => { create.reset(); setFormOpen(true) }}><Plus className="mr-2 h-4 w-4" />New service</Button> : null
 
   return (
@@ -64,7 +63,6 @@ function CatalogBody() {
         </select></div>
         <div className="ml-auto">{add}</div>
       </div>
-      {tier === 'request' && access.manageAt(activeBranch) && <p className="mb-3 text-sm text-muted-foreground" data-testid="tier-note">{REQUEST_TIER_NOTE}</p>}
 
       {list.isLoading ? <Skeleton className="h-48 rounded-lg" /> : list.error ? (
         <ErrorState error={list.error} what="the services" onRetry={() => list.refetch()} messageOverride={serviceErrorMessage(list.error, 'The services could not be loaded.')} />

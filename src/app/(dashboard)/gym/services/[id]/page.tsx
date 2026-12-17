@@ -23,7 +23,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { servicesApi, type OptionBody, type ServiceOption, type ServiceStatus } from '@/lib/api/services'
 import { serviceErrorMessage } from '@/lib/services/errors'
 import { SERVICE_STATUS_LABEL, SERVICE_TYPE_LABEL, optionLine } from '@/lib/services/view'
-import { REQUEST_TIER_NOTE, useServiceAccess, useServiceTier } from '@/hooks/use-service-access'
+import { useServiceAccess } from '@/hooks/use-service-access'
 import { useToast } from '@/hooks/use-toast'
 import { formatCurrency } from '@/lib/utils'
 
@@ -42,7 +42,6 @@ function ServiceBody({ serviceId }: { serviceId: string }) {
 
   const query = useQuery({ queryKey: ['service', access.organizationId, serviceId], queryFn: () => servicesApi.get(serviceId), enabled: access.view, retry: false })
   const service = query.data?.data?.service
-  const { tier } = useServiceTier(service?.branchId, 'services.manage')
   const refresh = () => { queryClient.invalidateQueries({ queryKey: ['service'] }); queryClient.invalidateQueries({ queryKey: ['services'] }); queryClient.invalidateQueries({ queryKey: ['service-preview'] }) }
   const useRun = <T,>(fn: (v: T) => Promise<unknown>, message: string, after?: () => void) => useMutation({
     mutationFn: fn,
@@ -60,7 +59,7 @@ function ServiceBody({ serviceId }: { serviceId: string }) {
   if (query.error) return <ErrorState error={query.error} what="this service" onRetry={() => query.refetch()} messageOverride={serviceErrorMessage(query.error, 'The service could not be loaded.')} />
   if (!service) return null
 
-  const allowed = (key: 'edit' | 'deactivate' | 'duplicate') => (service.allowedActions?.[key] ? service.allowedActions[key]!.allowed : access.manageAt(service.branchId)) && tier === 'direct'
+  const allowed = (key: 'edit' | 'deactivate' | 'duplicate') => (service.allowedActions?.[key] ? service.allowedActions[key]!.allowed : access.manageAt(service.branchId))
   const canEdit = allowed('edit')
   const options = service.pricingOptions ?? []
   const previewable = options.filter((o) => o.status !== 'INACTIVE')
@@ -86,7 +85,6 @@ function ServiceBody({ serviceId }: { serviceId: string }) {
         </div>
         {service.description && <p className="text-sm text-muted-foreground">{service.description}</p>}
         {setStatus.error && <p role="alert" className="text-sm text-destructive" data-testid="status-error">{serviceErrorMessage(setStatus.error, 'The service could not be updated.')}</p>}
-        {tier === 'request' && access.manageAt(service.branchId) && <p className="text-xs text-muted-foreground" data-testid="tier-note">{REQUEST_TIER_NOTE}</p>}
       </CardContent></Card>
 
       {editing && (

@@ -166,16 +166,6 @@ describe('NEW-433: reception sale', () => {
     expect(await screen.findByTestId('sale-error')).toHaveTextContent(text as string)
   })
 
-  it('a REQUEST tier never sells: a note and no live button', async () => {
-    tiers = [{ actionKey: 'services.sell', tier: 'REQUEST' }]
-    const sell = vi.spyOn(servicesApi, 'sell')
-    mount(<SellPage />, SELLER)
-    await fillSale()
-    expect(await screen.findByTestId('tier-note')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Record sale' })).toBeDisabled()
-    expect(sell).not.toHaveBeenCalled()
-  })
-
   it('without services.sell the Sell page offers nothing', async () => {
     mount(<SellPage />, withPermissions(frontDeskContext, ['services.view']))
     expect(await screen.findByTestId('no-sell')).toBeInTheDocument()
@@ -359,17 +349,26 @@ describe('NEW-433: purchase detail and actions', () => {
     expect(await within(dialog).findByText(SERVICE_ERROR_COPY.purchase_not_cancellable)).toBeInTheDocument()
   })
 
-  it('REQUEST tiers never become direct: no session or cancel buttons, a note instead', async () => {
-    tiers = [{ actionKey: 'services.sessions.manage', tier: 'REQUEST' }, { actionKey: 'services.cancel', tier: 'REQUEST' }]
-    detail(purchaseRow())
+  it('the staff allowedActions switch each button off with a reason', async () => {
+    const off = { allowed: false, reasonCode: 'service_payment_decision_required' }
+    detail(purchaseRow({ allowedActions: { view: { allowed: true }, recordPayment: { allowed: false, reasonCode: 'x' }, useSession: off, restoreSession: { allowed: true }, cancel: off } as never }))
     const use = vi.spyOn(servicesApi, 'useSessions')
-    const cancel = vi.spyOn(servicesApi, 'cancelPurchase')
     mount(<PurchasePage />, OPS)
-    expect(await screen.findByTestId('tier-note')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Use sessions' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Cancel purchase' })).not.toBeInTheDocument()
+    const useBtn = await screen.findByRole('button', { name: 'Use sessions' })
+    expect(useBtn).toBeDisabled()
+    expect(useBtn).toHaveAttribute('title', 'Verify or reject the waiting payment first.')
+    expect(screen.getByRole('button', { name: 'Restore sessions' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Cancel purchase' })).toBeDisabled()
+    fireEvent.click(useBtn)
     expect(use).not.toHaveBeenCalled()
-    expect(cancel).not.toHaveBeenCalled()
+  })
+
+  it('has no request tier: a REQUEST row in the tier lookup changes nothing', async () => {
+    tiers = [{ actionKey: 'services.cancel', tier: 'REQUEST' }]
+    detail(purchaseRow())
+    mount(<PurchasePage />, OPS)
+    expect(await screen.findByRole('button', { name: 'Cancel purchase' })).toBeEnabled()
+    expect(screen.queryByTestId('tier-note')).not.toBeInTheDocument()
   })
 
   it('without the permission at the branch there are no actions', async () => {

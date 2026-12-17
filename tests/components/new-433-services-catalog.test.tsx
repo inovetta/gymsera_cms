@@ -152,14 +152,30 @@ describe('NEW-433: catalog list', () => {
     expect(within(dialog).getByRole('button', { name: 'Create service' })).toBeEnabled()
   })
 
-  it('a REQUEST tier never becomes direct: no New service button, a note instead', async () => {
+  it('has no request tier: a tier lookup is never read, New service follows permission only', async () => {
     tiers = [{ actionKey: 'services.manage', tier: 'REQUEST' }]
-    const create = vi.spyOn(servicesApi, 'create')
     vi.spyOn(servicesApi, 'list').mockResolvedValue(ok({ services: [], pagination: { page: 1, limit: 20, total: 0 } }) as never)
-    mount(<ServicesPage />, MANAGER)
-    expect(await screen.findByTestId('tier-note')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /New service/ })).not.toBeInTheDocument()
-    expect(create).not.toHaveBeenCalled()
+    mount(<ServicesPage />)
+    expect(await screen.findByRole('button', { name: /New service/ })).toBeInTheDocument()
+    expect(screen.queryByTestId('tier-note')).not.toBeInTheDocument()
+    expect(actionsApi.available).not.toHaveBeenCalled()
+  })
+
+  it('an option edit refused as service_option_in_use says the duration is locked', async () => {
+    vi.spyOn(servicesApi, 'get').mockResolvedValue(ok({ service: svc() }) as never)
+    vi.spyOn(servicesApi, 'updateOption').mockRejectedValue(apiError(409, 'service_option_in_use'))
+    mount(<ServicePage />)
+    fireEvent.click(within(await screen.findByTestId('option-row-o1')).getByRole('button', { name: 'Edit' }))
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.change(within(dialog).getByLabelText('Price *'), { target: { value: '13000' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save option' }))
+    expect(await within(dialog).findByTestId('option-error')).toHaveTextContent(SERVICE_ERROR_COPY.service_option_in_use)
+  })
+
+  it('shows the trainer name the server sends on an option', async () => {
+    vi.spyOn(servicesApi, 'get').mockResolvedValue(ok({ service: svc({ pricingOptions: [opt({ trainerId: 't1', trainerName: 'Alice K.' }) as never] }) }) as never)
+    mount(<ServicePage />)
+    expect(await screen.findByTestId('option-row-o1')).toHaveTextContent('Alice K.')
   })
 })
 

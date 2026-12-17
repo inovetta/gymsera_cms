@@ -44,6 +44,8 @@ export interface ServiceOption {
   currency: string
   sessionCount: number | null
   trainerId: string | null
+  /** First name and last initial, from the server. */
+  trainerName?: string | null
   status: ServiceStatus
   effectiveFrom?: string | null
   effectiveTo?: string | null
@@ -142,6 +144,7 @@ export interface ServicePurchase {
   serviceId: string
   optionId: string
   trainerId?: string | null
+  trainerName?: string | null
   status: PurchaseStatus
   amount: number | string
   currency: string
@@ -149,14 +152,15 @@ export interface ServicePurchase {
   periodEnd?: string | null
   remainingSessions: number | null
   createdAt?: string
-  /** Set by the staff list and detail routes (Next), when they exist. */
+  /** Set by the staff list and detail routes (Planned in the contract). */
   serviceName?: string | null
   optionName?: string | null
   memberName?: string | null
   /** The quote the purchase came from: needed to record its payment. Not in the contract's purchase shape yet. */
   quoteId?: string | null
   paymentId?: string | null
-  allowedActions?: Record<string, ServiceAction>
+  /** Staff detail: {view, recordPayment, useSession, restoreSession, cancel}. Services have no request tier. */
+  allowedActions?: Partial<Record<'view' | 'recordPayment' | 'useSession' | 'restoreSession' | 'cancel', ServiceAction>>
 }
 
 export interface SaleResult {

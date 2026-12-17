@@ -1,6 +1,4 @@
-import { useQuery } from '@tanstack/react-query'
 import { holdsAtBranch, holdsPermission } from '@/lib/access/menu'
-import { actionsApi } from '@/lib/pricing/approval-tier'
 import { SERVICES_CANCEL, SERVICES_MANAGE, SERVICES_REPORTS, SERVICES_SELL, SERVICES_SESSIONS, SERVICES_VIEW } from '@/lib/api/services'
 import { useGymAccess } from '@/hooks/use-gym-access'
 
@@ -31,26 +29,3 @@ export function useServiceAccess() {
     checking: !view && (contextLoading || myOrganizationLoading),
   }
 }
-
-export type ServiceTier = 'direct' | 'request' | 'off'
-
-/**
- * The staff action tier for one service action key at a branch (GET /actions/available), the same lookup the
- * Phase 2 screens use. Only an explicit REQUEST or OFF changes anything: a key the server does not list is
- * left to the server's own check (a refused direct call says so). A REQUEST tier NEVER becomes a direct
- * call: the button is replaced by an explanation, because the contract defines no service request path.
- */
-export function useServiceTier(branchId: string | undefined, actionKey: string): { tier: ServiceTier; loading: boolean } {
-  const query = useQuery({
-    queryKey: ['service-tier', branchId],
-    queryFn: () => actionsApi.available(branchId as string),
-    enabled: !!branchId,
-    staleTime: 60_000,
-    retry: false,
-  })
-  const found = query.data?.data?.actions?.find((a) => a.actionKey === actionKey)?.tier
-  const tier: ServiceTier = found === 'REQUEST' ? 'request' : found === 'OFF' ? 'off' : 'direct'
-  return { tier, loading: !!branchId && query.isLoading }
-}
-
-export const REQUEST_TIER_NOTE = 'Your role sends this for approval. Approval requests for services are not available in the CMS yet, so ask a manager to do it.'

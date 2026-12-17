@@ -14,13 +14,29 @@ import { newIdempotencyKey } from '@/lib/api/idempotency'
 import { servicesApi, type SaleMethod, type ServicePurchase } from '@/lib/api/services'
 import { serviceErrorMessage, isServiceRequote } from '@/lib/services/errors'
 import { SALE_METHODS } from '@/lib/services/view'
-import { REQUEST_TIER_NOTE, useServiceAccess, useServiceTier } from '@/hooks/use-service-access'
+import { useServiceAccess } from '@/hooks/use-service-access'
 import { useToast } from '@/hooks/use-toast'
 import { formatCurrency } from '@/lib/utils'
 import { holdsAtBranch } from '@/lib/access/menu'
 
-/** The server may say `{allowed:false}` for an action; only that explicit answer hides it. */
-const explicitlyOff = (p: ServicePurchase, key: string) => p.allowedActions?.[key]?.allowed === false
+/**
+ * Services have no request tier. The server's `{allowed:false, reasonCode}` for an action turns the button
+ * off and says why; when it sends no answer (the list rows), the permission at the branch decides and the
+ * server still enforces.
+ */
+type ActionKey = keyof NonNullable<ServicePurchase['allowedActions']>
+const REASON_COPY: Record<string, string> = {
+  permission_denied: 'You do not have the permission for this at this branch.',
+  service_purchase_not_active: 'The purchase is not active.',
+  service_purchase_not_cancellable: 'The purchase can no longer be cancelled.',
+  service_payment_decision_required: 'Verify or reject the waiting payment first.',
+  sessions_not_applicable: 'This purchase has no session count.',
+}
+const offReason = (p: ServicePurchase, key: ActionKey): string | null => {
+  const a = p.allowedActions?.[key]
+  if (!a || a.allowed !== false) return null
+  return (a.reasonCode && REASON_COPY[a.reasonCode]) || 'Not available right now.'
+}
 
 function SessionDialog({ open, onOpenChange, mode, pending, error, onConfirm }: {
   open: boolean
@@ -102,15 +118,13 @@ function RecordPaymentDialog({ purchase, open, onOpenChange, onDone }: { purchas
 
 /**
  * NEW-433: what staff can do with one purchase. Shown by permission at the purchase's branch and by the
- * staff action tier: a REQUEST tier replaces the button with an explanation and is never sent as a direct call.
+ * the server's allowedActions. Services have no request tier.
  * Refunds go through the existing Payments refund screen.
  */
 export function PurchaseActions({ purchase, onChanged }: { purchase: ServicePurchase; onChanged: () => void }) {
   const { toast } = useToast()
   const queryClient = useQueryClient()
   const access = useServiceAccess()
-  const sessionsTier = useServiceTier(purchase.branchId, 'services.sessions.manage').tier
-  const cancelTier = useServiceTier(purchase.branchId, 'services.cancel').tier
   const [dialog, setDialog] = useState<null | 'use' | 'restore' | 'cancel' | 'pay'>(null)
   const done = () => { queryClient.invalidateQueries({ queryKey: ['service-purchase'] }); queryClient.invalidateQueries({ queryKey: ['service-purchases'] }); onChanged() }
 
@@ -125,25 +139,28 @@ export function PurchaseActions({ purchase, onChanged }: { purchase: ServicePurc
   })
 
   const sessionsCounted = purchase.remainingSessions !== null && purchase.remainingSessions !== undefined
-  const maySessions = purchase.status === 'ACTIVE' && sessionsCounted && access.sessionsAt(purchase.branchId) && !explicitlyOff(purchase, 'sessions')
-  const mayCancel = (purchase.status === 'PENDING' || purchase.status === 'ACTIVE') && access.cancelAt(purchase.branchId) && !explicitlyOff(purchase, 'cancel')
+  const maySessions = purchase.status === 'ACTIVE' && sessionsCounted && access.sessionsAt(purchase.branchId)
+  const mayCancel = (purchase.status === 'PENDING' || purchase.status === 'ACTIVE') && access.cancelAt(purchase.branchId)
   const mayRecord = purchase.status === 'PENDING' && !purchase.paymentId && holdsAtBranch(access.organization, purchase.branchId, 'payments.record')
+  const useOff = offReason(purchase, 'useSession')
+  const restoreOff = offReason(purchase, 'restoreSession')
+  const cancelOff = offReason(purchase, 'cancel')
+  const payOff = offReason(purchase, 'recordPayment')
   const mayRefund = (purchase.status === 'ACTIVE' || purchase.status === 'CANCELLED') && holdsAtBranch(access.organization, purchase.branchId, 'payments.view')
 
   return (
     <div className="space-y-2" data-testid="purchase-actions">
       <div className="flex flex-wrap gap-2">
-        {mayRecord && <Button size="sm" onClick={() => setDialog('pay')}>Record payment</Button>}
-        {maySessions && sessionsTier === 'direct' && (
+        {mayRecord && <Button size="sm" disabled={!!payOff} title={payOff ?? undefined} onClick={() => setDialog('pay')}>Record payment</Button>}
+        {maySessions && (
           <>
-            <Button size="sm" variant="outline" onClick={() => { session.reset(); setDialog('use') }}>Use sessions</Button>
-            <Button size="sm" variant="outline" onClick={() => { session.reset(); setDialog('restore') }}>Restore sessions</Button>
+            <Button size="sm" variant="outline" disabled={!!useOff} title={useOff ?? undefined} onClick={() => { session.reset(); setDialog('use') }}>Use sessions</Button>
+            <Button size="sm" variant="outline" disabled={!!restoreOff} title={restoreOff ?? undefined} onClick={() => { session.reset(); setDialog('restore') }}>Restore sessions</Button>
           </>
         )}
-        {mayCancel && cancelTier === 'direct' && <Button size="sm" variant="outline" onClick={() => { cancel.reset(); setDialog('cancel') }}>Cancel purchase</Button>}
+        {mayCancel && <Button size="sm" variant="outline" disabled={!!cancelOff} title={cancelOff ?? undefined} onClick={() => { cancel.reset(); setDialog('cancel') }}>Cancel purchase</Button>}
         {mayRefund && <Link href="/gym/payments" className={buttonVariants({ size: 'sm', variant: 'ghost' })}>Refund from Payments</Link>}
       </div>
-      {((maySessions && sessionsTier === 'request') || (mayCancel && cancelTier === 'request')) && <p className="text-xs text-muted-foreground" data-testid="tier-note">{REQUEST_TIER_NOTE}</p>}
 
       {dialog === 'pay' && <RecordPaymentDialog purchase={purchase} open onOpenChange={(o) => !o && setDialog(null)} onDone={onChanged} />}
       {(dialog === 'use' || dialog === 'restore') && (
