@@ -3,7 +3,7 @@
 import { useRef, useState } from 'react'
 import Link from 'next/link'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
@@ -141,7 +141,7 @@ export function PurchaseActions({ purchase, onChanged }: { purchase: ServicePurc
           </>
         )}
         {mayCancel && cancelTier === 'direct' && <Button size="sm" variant="outline" onClick={() => { cancel.reset(); setDialog('cancel') }}>Cancel purchase</Button>}
-        {mayRefund && <Button asChild size="sm" variant="ghost"><Link href="/gym/payments">Refund from Payments</Link></Button>}
+        {mayRefund && <Link href="/gym/payments" className={buttonVariants({ size: 'sm', variant: 'ghost' })}>Refund from Payments</Link>}
       </div>
       {((maySessions && sessionsTier === 'request') || (mayCancel && cancelTier === 'request')) && <p className="text-xs text-muted-foreground" data-testid="tier-note">{REQUEST_TIER_NOTE}</p>}
 

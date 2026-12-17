@@ -3,7 +3,7 @@
 import { useRef, useState } from 'react'
 import Link from 'next/link'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { PriceLines } from '@/components/features/pricing/price-lines'
@@ -160,7 +160,7 @@ function SaleResultView({ result, onAnother }: { result: SaleResult; onAnother: 
       </div>
       <div className="flex gap-2">
         <Button variant="outline" onClick={onAnother}>Sell another</Button>
-        <Button asChild variant="ghost"><Link href={`/gym/services/purchases/${purchase.id}`}>View purchase</Link></Button>
+        <Link href={`/gym/services/purchases/${purchase.id}`} className={buttonVariants({ variant: 'ghost' })}>View purchase</Link>
       </div>
     </div>
   )

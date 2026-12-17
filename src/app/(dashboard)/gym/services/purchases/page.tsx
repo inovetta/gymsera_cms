@@ -14,12 +14,11 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { servicePurchasesApi, type PurchaseStatus } from '@/lib/api/services'
 import { serviceErrorMessage } from '@/lib/services/errors'
-import { PURCHASE_STATUS_LABEL } from '@/lib/services/view'
+import { PURCHASE_STATUS_LABEL, NOT_AVAILABLE_TITLE } from '@/lib/services/view'
 import { useServiceAccess } from '@/hooks/use-service-access'
 import { formatCurrency, formatDate } from '@/lib/utils'
 
 const PAGE_SIZE = 20
-export const NOT_AVAILABLE_TITLE = 'Purchase list not available yet'
 
 function PurchasesBody() {
   const access = useServiceAccess()

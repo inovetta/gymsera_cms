@@ -15,3 +15,4 @@ export const SALE_METHODS = [
 /** The option's title: its label, with the server's duration text (never worked out here). */
 export const optionLine = (o: { label: string; durationLabel?: string | null; sessionCount?: number | null }): string =>
   [o.label, o.durationLabel, o.sessionCount ? `${o.sessionCount} sessions` : null].filter(Boolean).join(' · ')
+export const NOT_AVAILABLE_TITLE = 'Purchase list not available yet'
