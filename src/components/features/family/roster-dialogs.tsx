@@ -1,0 +1,194 @@
+'use client'
+
+import { useRef, useState } from 'react'
+import Link from 'next/link'
+import { useMutation, useQuery } from '@tanstack/react-query'
+import { Printer } from 'lucide-react'
+import { ChangeFlow } from '@/components/features/family/change-flow'
+import { IdentityFields, emptyIdentity, identityBody, identityValid } from '@/components/features/family/identity-fields'
+import { FamilyQuoteView } from '@/components/features/family/quote-view'
+import { SELECT_CLASS } from '@/components/features/family/select-class'
+import { ReasonDialog } from '@/components/features/pricing/reason-dialog'
+import { Button, buttonVariants } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Textarea } from '@/components/ui/textarea'
+import { ScrollDialog, ScrollDialogBody, ScrollDialogDescription, ScrollDialogFooter, ScrollDialogHeader, ScrollDialogTitle } from '@/components/ui/scroll-dialog'
+import { readApprovalOutcome } from '@/lib/api/approvals'
+import { newIdempotencyKey } from '@/lib/api/idempotency'
+import { familyApi, type FamilyMemberRow, type FamilyQuote, type FamilySummary } from '@/lib/api/family'
+import { actionsApi, routeFor } from '@/lib/pricing/approval-tier'
+import { familyErrorMessage, isFamilyRequote } from '@/lib/family/errors'
+import { useFamilyOptions } from '@/hooks/use-family-options'
+import { formatCurrency } from '@/lib/utils'
+
+export type Outcome = { pending: boolean; summary?: string | null }
+
+export function AddMemberDialog({ family, onClose, onDone }: { family: FamilySummary; onClose: () => void; onDone: () => void }) {
+  const [who, setWho] = useState(emptyIdentity())
+  const body = () => ({ ...identityBody(who), relationship: who.relationship.trim() })
+  return (
+    <ChangeFlow title="Add a member" description="The price for the rest of the term is worked out first. Nothing is added until you confirm."
+      inputsValid={identityValid(who)} confirmLabel="Add to family" onClose={onClose} onDone={onDone}
+      fetchPreview={async () => (await familyApi.addQuote(family.id, body())).data}
+      apply={(p, key) => familyApi.add(family.id, { quoteId: p.quoteId as string, idempotencyKey: key })}>
+      <IdentityFields idPrefix="add" value={who} onChange={setWho} />
+    </ChangeFlow>
+  )
+}
+
+export function RemoveMemberDialog({ family, member, onClose, onDone }: { family: FamilySummary; member: FamilyMemberRow; onClose: () => void; onDone: () => void }) {
+  return (
+    <ChangeFlow title={`Remove ${member.displayName ?? 'this member'}`} description="Only this person's membership is cancelled. The family payment stays; no refund is made here."
+      inputsValid autoPreview needsReason confirmLabel="Remove from family" onClose={onClose} onDone={onDone}
+      fetchPreview={async () => (await familyApi.removePreview(family.id, member.familyMemberId)).data}
+      apply={(_p, key, reason) => familyApi.remove(family.id, member.familyMemberId, { reason, idempotencyKey: key })} />
+  )
+}
+
+export function ReplaceMemberDialog({ family, member, onClose, onDone }: { family: FamilySummary; member: FamilyMemberRow; onClose: () => void; onDone: () => void }) {
+  const [who, setWho] = useState(emptyIdentity())
+  return (
+    <ChangeFlow title={`Replace ${member.displayName ?? 'this member'}`} description="The new person gets a membership for the rest of the term. The old one is cancelled."
+      inputsValid={identityValid(who)} needsReason confirmLabel="Replace" onClose={onClose} onDone={onDone}
+      fetchPreview={async () => (await familyApi.replacePreview(family.id, member.familyMemberId, { replacement: identityBody(who), relationship: who.relationship.trim() })).data}
+      apply={(p, key, reason) => familyApi.replace(family.id, member.familyMemberId, { quoteId: p.quoteId as string, reason, idempotencyKey: key })}>
+      <IdentityFields idPrefix="replace" value={who} onChange={setWho} />
+    </ChangeFlow>
+  )
+}
+
+export function FreezeDialog({ family, member, onClose, onDone }: { family: FamilySummary; member: FamilyMemberRow; onClose: () => void; onDone: (o: Outcome) => void }) {
+  const [from, setFrom] = useState('')
+  const [to, setTo] = useState('')
+  const [reason, setReason] = useState('')
+  const freeze = useMutation({
+    mutationFn: () => familyApi.freeze(family.id, member.familyMemberId, { freezeFrom: from, freezeTo: to, reason: reason.trim() }),
+    onSuccess: (res) => { const o = readApprovalOutcome(res); onDone({ pending: o.pending, summary: o.summary }) },
+  })
+  const ok = !!from && !!to && to >= from && !!reason.trim()
+  return (
+    <ScrollDialog open onOpenChange={(o) => !o && onClose()} size="sm">
+      <ScrollDialogHeader><ScrollDialogTitle>Freeze {member.displayName ?? 'this member'}</ScrollDialogTitle>
+        <ScrollDialogDescription>Only this person&apos;s membership is frozen. Their freeze allowance and the approval rules are the usual ones.</ScrollDialogDescription></ScrollDialogHeader>
+      <ScrollDialogBody className="space-y-3">
+        <div className="space-y-1.5"><Label htmlFor="freeze-from">From *</Label><Input id="freeze-from" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></div>
+        <div className="space-y-1.5"><Label htmlFor="freeze-to">To *</Label><Input id="freeze-to" type="date" min={from} value={to} onChange={(e) => setTo(e.target.value)} /></div>
+        <div className="space-y-1.5"><Label htmlFor="freeze-reason">Reason *</Label><Textarea id="freeze-reason" rows={2} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} /></div>
+        {freeze.error && <p role="alert" className="text-sm text-destructive" data-testid="freeze-error">{familyErrorMessage(freeze.error, 'The freeze could not be made.')}</p>}
+      </ScrollDialogBody>
+      <ScrollDialogFooter><Button variant="outline" onClick={onClose}>Cancel</Button><Button loading={freeze.isPending} disabled={!ok} onClick={() => freeze.mutate()}>Freeze</Button></ScrollDialogFooter>
+    </ScrollDialog>
+  )
+}
+
+/**
+ * The card to print for one person. The QR token is held in memory only to draw the code: it is never written as text,
+ * logged or sent anywhere. The CMS has no QR renderer yet, so the code's place is shown empty (see the contract gaps).
+ */
+export function PrintCardDialog({ family, member, onClose }: { family: FamilySummary; member: FamilyMemberRow; onClose: () => void }) {
+  const card = useQuery({ queryKey: ['family-card', family.id, member.familyMemberId], queryFn: () => familyApi.printCard(family.id, member.familyMemberId), retry: false, gcTime: 0, staleTime: 0 })
+  const c = card.data?.data
+  return (
+    <ScrollDialog open onOpenChange={(o) => !o && onClose()} size="sm">
+      <ScrollDialogHeader><ScrollDialogTitle>Membership card</ScrollDialogTitle><ScrollDialogDescription>One card for one person. It only opens the door for them.</ScrollDialogDescription></ScrollDialogHeader>
+      <ScrollDialogBody className="space-y-3">
+        {card.isLoading && <p className="text-sm text-muted-foreground">Loading the card…</p>}
+        {card.error && <p role="alert" className="text-sm text-destructive" data-testid="card-error">{familyErrorMessage(card.error, 'The card could not be loaded.')}</p>}
+        {c && (
+          <div className="rounded-md border p-4 text-center print:border-0" data-testid="print-card">
+            <p className="text-lg font-semibold" data-testid="card-name">{c.memberName}</p>
+            <p className="text-sm text-muted-foreground">{c.planName}{c.branchName ? ` · ${c.branchName}` : ''}</p>
+            <div className="mx-auto my-4 flex h-40 w-40 items-center justify-center rounded border border-dashed text-xs text-muted-foreground" data-testid="qr-slot" role="img" aria-label="QR code place">QR code</div>
+            {c.validUntil && <p className="text-xs text-muted-foreground">Valid until {c.validUntil}</p>}
+          </div>
+        )}
+      </ScrollDialogBody>
+      <ScrollDialogFooter><Button variant="outline" onClick={onClose}>Close</Button><Button disabled={!c} onClick={() => window.print()}><Printer className="mr-1 h-4 w-4" />Print</Button></ScrollDialogFooter>
+    </ScrollDialog>
+  )
+}
+
+/** Renew: quote for the whole family, one total, then apply (direct tier) or send for approval (request tier). */
+export function RenewDialog({ family, onClose, onDone }: { family: FamilySummary; onClose: () => void; onDone: (o: Outcome) => void }) {
+  const { options } = useFamilyOptions(family.branchId)
+  const tiers = useQuery({ queryKey: ['family-tier', family.branchId], queryFn: () => actionsApi.available(family.branchId), staleTime: 60_000, retry: false })
+  const [optionId, setOptionId] = useState(family.pricingOptionId ?? '')
+  const [quote, setQuote] = useState<FamilyQuote | null>(null)
+  const attempt = useRef<{ quote: string; key: string } | null>(null)
+  const route = routeFor('renew', tiers.data?.data)
+  const quoteIt = useMutation({ mutationFn: () => familyApi.renewQuote(family.id, optionId), onSuccess: (r) => setQuote(r.data ?? null), onError: () => setQuote(null) })
+  const confirm = useMutation({
+    mutationFn: async () => {
+      const q = quote as FamilyQuote
+      if (!attempt.current || attempt.current.quote !== q.quoteId) attempt.current = { quote: q.quoteId, key: newIdempotencyKey() }
+      const key = attempt.current.key
+      if (route === 'direct') return familyApi.renew(family.id, { quoteId: q.quoteId, idempotencyKey: key })
+      return familyApi.requestRenew(family.branchId, { subscriptionId: family.primarySubscriptionId as string, familySubscriptionId: family.id, quoteId: q.quoteId }, key)
+    },
+    onSuccess: (res) => { attempt.current = null; const o = readApprovalOutcome(res); onDone({ pending: o.pending, summary: o.summary }) },
+    onError: (err) => { if (isFamilyRequote(err)) { attempt.current = null; quoteIt.mutate() } },
+  })
+  const cannotRequest = route === 'approval' && !family.primarySubscriptionId
+  return (
+    <ScrollDialog open onOpenChange={(o) => !o && onClose()} size="md">
+      <ScrollDialogHeader><ScrollDialogTitle>Renew the family</ScrollDialogTitle><ScrollDialogDescription>One price for the whole family, one payment.</ScrollDialogDescription></ScrollDialogHeader>
+      <ScrollDialogBody className="space-y-4">
+        {!quote && (
+          <div className="space-y-1.5"><Label htmlFor="renew-option">Pricing option *</Label>
+            <select id="renew-option" className={SELECT_CLASS} value={optionId} onChange={(e) => setOptionId(e.target.value)}>
+              <option value="">Choose an option</option>
+              {options.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
+            </select></div>
+        )}
+        {quote && <FamilyQuoteView quote={quote} />}
+        {quote && route === 'approval' && <p className="text-sm text-muted-foreground" data-testid="approval-note">Your role sends this for approval. Nothing changes until someone approves it.</p>}
+        {quoteIt.error && <p role="alert" className="text-sm text-destructive" data-testid="renew-quote-error">{familyErrorMessage(quoteIt.error, 'The price could not be worked out.')}</p>}
+        {confirm.error && <p role="alert" className="text-sm text-destructive" data-testid="renew-error">{familyErrorMessage(confirm.error, 'The renewal could not be made.')}</p>}
+      </ScrollDialogBody>
+      <ScrollDialogFooter>
+        <Button variant="outline" onClick={onClose}>Cancel</Button>
+        {quote ? <Button loading={confirm.isPending} disabled={route === 'off' || cannotRequest} onClick={() => confirm.mutate()}>{route === 'approval' ? 'Send for approval' : 'Renew'}</Button>
+          : <Button loading={quoteIt.isPending} disabled={!optionId} onClick={() => quoteIt.mutate()}>Show price</Button>}
+      </ScrollDialogFooter>
+    </ScrollDialog>
+  )
+}
+
+export function CancelFamilyDialog({ family, onClose, onDone }: { family: FamilySummary; onClose: () => void; onDone: (o: Outcome) => void }) {
+  const cancel = useMutation({ mutationFn: (reason: string) => familyApi.cancel(family.id, { reason }), onSuccess: (res) => { const o = readApprovalOutcome(res); onDone({ pending: o.pending, summary: o.summary }) } })
+  return (
+    <ReasonDialog open onOpenChange={(o) => !o && onClose()} title="Cancel this family?"
+      description="The payer's membership and every member's membership stop. Money already taken is not returned automatically: check the refund quote and refund from Payments."
+      confirmLabel="Cancel family" pending={cancel.isPending}
+      error={cancel.error ? familyErrorMessage(cancel.error, 'The family could not be cancelled.') : null}
+      onConfirm={(reason) => cancel.mutate(reason)} />
+  )
+}
+
+export function RefundQuoteDialog({ family, onClose }: { family: FamilySummary; onClose: () => void }) {
+  const q = useQuery({ queryKey: ['family-refund-quote', family.id], queryFn: () => familyApi.refundQuote(family.id), retry: false })
+  const r = q.data?.data
+  const money = (v: number | string | undefined) => (v === undefined ? '—' : formatCurrency(Number(v), r?.currency))
+  return (
+    <ScrollDialog open onOpenChange={(o) => !o && onClose()} size="sm">
+      <ScrollDialogHeader><ScrollDialogTitle>Refund quote</ScrollDialogTitle><ScrollDialogDescription>For the family&apos;s one payment. The refund itself is made from Payments.</ScrollDialogDescription></ScrollDialogHeader>
+      <ScrollDialogBody className="space-y-2 text-sm">
+        {q.isLoading && <p className="text-muted-foreground">Loading…</p>}
+        {q.error && <p role="alert" className="text-destructive" data-testid="refund-error">{familyErrorMessage(q.error, 'The refund quote could not be loaded.')}</p>}
+        {r && (
+          <dl className="space-y-1" data-testid="refund-quote">
+            <div className="flex justify-between"><dt>Refund allowed</dt><dd>{r.eligible ? 'Yes' : 'No'}</dd></div>
+            {!r.eligible && r.reason && <p className="text-muted-foreground" data-testid="refund-reason">{r.reason}</p>}
+            <div className="flex justify-between"><dt>Paid</dt><dd>{money(r.paymentAmount)}</dd></div>
+            <div className="flex justify-between"><dt>Still refundable</dt><dd>{money(r.remainingRefundable)}</dd></div>
+            <div className="flex justify-between"><dt>Suggested by policy</dt><dd data-testid="refund-suggested">{money(r.suggestedAmount)}</dd></div>
+            {r.windowEndsAt && <div className="flex justify-between"><dt>Window ends</dt><dd>{r.windowEndsAt}</dd></div>}
+          </dl>
+        )}
+      </ScrollDialogBody>
+      <ScrollDialogFooter><Button variant="outline" onClick={onClose}>Close</Button>
+        {r?.paymentId && <Link href="/gym/payments" className={buttonVariants()}>Go to Payments</Link>}</ScrollDialogFooter>
+    </ScrollDialog>
+  )
+}

@@ -15,6 +15,7 @@ import {
   GitBranch,
   CreditCard,
   Users,
+  UsersRound,
   CalendarCheck,
   Receipt,
   Dumbbell,
@@ -94,6 +95,7 @@ const navSections: NavSection[] = [
       { title: 'Branches', href: '/gym/branches', icon: GitBranch, permission: 'branch.settings', scope: 'org' },
       { title: 'Plans', href: '/gym/plans', icon: CreditCard, permission: 'plans.view', scope: 'branch' },
       { title: 'Members', href: '/gym/members', icon: Users, permission: 'members.view', scope: 'branch' },
+      { title: 'Family', href: '/gym/family', icon: UsersRound, permission: 'family.view', scope: 'branch' },
       // The /team and /approvals endpoints resolve org-wide grants only.
       { title: 'Team & access', href: '/gym/team', icon: UserCog, permission: 'team.view', scope: 'org' },
       { title: 'Approvals', href: '/gym/approvals', icon: ClipboardCheck, permission: 'approvals.view', scope: 'org' },

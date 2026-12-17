@@ -1,0 +1,284 @@
+import { isAxiosError, type AxiosResponse } from 'axios'
+import apiClient from './client'
+import type { ApiResponse } from '@/types'
+import type { Concession, DurationUnit, PriceLine } from '@/lib/pricing/types'
+
+/**
+ * NEW-434 (gymsera_be docs/changes/NEW-434.md): family membership. Paths are relative to /api/v1.
+ * The server decides every price, proration, delta, capacity, audience check and who may do what. Nothing here
+ * adds, divides, prorates or rounds money: `lines[]`, `amountDelta` and `total` are shown as sent.
+ *
+ * The contract does not yet mark routes Implemented or Planned. Every staff read goes through `unavailableOn404`:
+ * a bare 404 (a route the server does not have yet) is "not available yet", never an error screen; a coded 404
+ * (`family_not_found`, `family_plan_not_found`, ...) is a real answer for that id and is thrown.
+ */
+
+export const FAMILY_VIEW = 'family.view'
+export const FAMILY_MANAGE = 'family.manage'
+export const FAMILY_REPORTS = 'family.reports.view'
+export const MEMBERS_CREATE = 'members.create'
+export const MEMBERS_PII = 'members.pii.view'
+
+export type FamilyPricingMethod = 'PERCENT_BY_SIZE' | 'FIXED_PACKAGE_BY_SIZE_AND_DURATION' | 'PRIMARY_PLUS_PER_ADDITIONAL'
+export type FamilyPlanStatus = 'DRAFT' | 'ACTIVE' | 'INACTIVE'
+export type FamilyStatus = 'PENDING' | 'ACTIVE' | 'FROZEN' | 'EXPIRED' | 'CANCELLED'
+export type SlotState = 'INVITED' | 'ACCEPTED' | 'DECLINED' | 'EXPIRED' | 'DESK_CONSENTED' | 'ACTIVE' | 'REMOVED' | 'REPLACED'
+
+export interface PercentRule { minMembers: number; maxMembers: number; percent: number }
+export interface FixedRule { memberCount: number; durationUnit: DurationUnit; durationValue: number; amount: number }
+export interface PrimaryPlusRule { durationUnit: DurationUnit; durationValue: number; primaryAmount: number; perAdditionalAmount: number }
+export type FamilyPricingRule = PercentRule | FixedRule | PrimaryPlusRule
+
+/** `{allowed, reasonCode}` as every allowedActions entry of the contract (§7). */
+export interface FamilyAction { allowed: boolean; reasonCode?: string | null }
+export type FamilyActionKey = 'invite' | 'add' | 'remove' | 'replace' | 'freeze' | 'activate' | 'qr' | 'regenerateQr' | 'printCard' | 'cancel' | 'refund'
+export type FamilyActions = Partial<Record<FamilyActionKey, FamilyAction>>
+
+export interface FamilyPlan {
+  id: string
+  branchId: string
+  name: string
+  pricingOptionId: string
+  pricingMethod: FamilyPricingMethod
+  pricingRules: FamilyPricingRule[]
+  capacity: number
+  minMembers?: number | null
+  maxMembers?: number | null
+  allowUnderfilledActivation?: boolean
+  status: FamilyPlanStatus
+}
+
+export interface FamilyPlanBody {
+  branchId?: string
+  name: string
+  pricingOptionId: string
+  pricingMethod: FamilyPricingMethod
+  pricingRules: FamilyPricingRule[]
+  capacity: number
+  minMembers?: number
+  maxMembers?: number
+  allowUnderfilledActivation?: boolean
+  status?: FamilyPlanStatus
+}
+
+export interface FamilyActivation { requiredMembers: number; minimumMembers: number; maximumMembers: number; filledMembers: number; canActivate?: boolean; status?: string; paymentVerified?: boolean }
+
+export interface FamilyQuoteLine extends PriceLine { memberId?: string; memberName?: string; slotNumber?: number }
+
+/** An allowedActions entry may arrive as `{allowed, reasonCode}` or as a bare boolean: both are read. */
+export type QuoteAction = FamilyAction | boolean
+
+export interface FamilyQuote {
+  quoteId: string
+  expiresAt: string
+  branchId?: string
+  familyPlanId?: string
+  pricingOptionId?: string
+  currency?: string
+  durationLabel?: string | null
+  effectiveMonthly?: number | string | null
+  joiningFeeIncluded?: boolean
+  lines: FamilyQuoteLine[]
+  subtotal?: number | string
+  discountTotal?: number | string
+  taxLine?: PriceLine | null
+  total: number | string
+  period?: { startDate?: string; endDate?: string } | null
+  memberCount?: number
+  activation?: FamilyActivation
+  allowedActions?: { apply?: QuoteAction; request?: QuoteAction }
+}
+
+export type Identity = 'EXISTING_USER' | 'CONTACTLESS'
+export interface ContactlessMember { fullName: string; dateOfBirth?: string; gender?: 'MALE' | 'FEMALE'; noContact: true }
+export interface DeskConsent { confirmed: true; note: string }
+export interface StaffQuoteMember {
+  slotNumber: number
+  identityType: Identity
+  email?: string
+  contactlessMember?: ContactlessMember
+  relationship: string
+  deskConsent?: DeskConsent
+}
+export interface StaffQuoteBody {
+  familyPlanId: string
+  pricingOptionId: string
+  branchId: string
+  primaryMemberId: string
+  members: StaffQuoteMember[]
+  concession?: Concession
+}
+
+export interface FamilySlot { slotNumber: number; state: SlotState | string }
+
+export interface FamilyMemberRow {
+  familyMemberId: string
+  memberSubscriptionId?: string | null
+  userId?: string | null
+  memberId?: string | null
+  slotNumber?: number
+  displayName?: string | null
+  relationship?: string | null
+  state: SlotState | string
+  status?: string | null
+  branchId?: string
+  /** Present only when the server sent them (members.pii.view). */
+  email?: string | null
+  phone?: string | null
+  allowedActions?: FamilyActions
+}
+
+export interface FamilySummary {
+  id: string
+  status: FamilyStatus | string
+  branchId: string
+  planName?: string | null
+  primaryName?: string | null
+  primarySubscriptionId?: string | null
+  familyPlanId?: string | null
+  pricingOptionId?: string | null
+  paymentId?: string | null
+  memberCount?: number
+  validUntil?: string | null
+  allowedActions?: FamilyActions
+}
+
+export interface CheckoutResult {
+  family?: FamilySummary
+  subscriptions?: { familyMemberId: string; memberSubscriptionId: string; userId?: string; status: string; qrReady?: boolean }[]
+  payment?: { id: string; amount?: number | string; currency?: string; status?: string; method?: string } | null
+  invoice?: { id: string; invoiceNo?: string; lines?: PriceLine[]; totalAmount?: number | string; currency?: string } | null
+  activation?: FamilyActivation
+  paymentRequired?: boolean
+}
+
+export interface ChangePreview {
+  quoteId?: string
+  expiresAt?: string
+  member?: { displayName?: string | null } | null
+  oldMember?: { displayName?: string | null } | null
+  replacement?: { displayName?: string | null } | null
+  period?: { startDate?: string; endDate?: string } | null
+  lines: FamilyQuoteLine[]
+  amountDelta: number | string
+  total?: number | string
+  currency?: string
+  refundPolicy?: string | { summary?: string } | null
+  allowedActions?: Record<string, QuoteAction>
+}
+
+export interface PrintCard {
+  memberId: string
+  memberName?: string | null
+  qrToken?: string
+  expiresAt?: string | null
+  branchName?: string
+  planName?: string
+  validUntil?: string
+  generatedAt?: string
+}
+
+export interface FamilyRefundQuote {
+  subscriptionId?: string
+  refundsAllowed?: boolean
+  eligible?: boolean
+  reasonCode?: string | null
+  reason?: string | null
+  paymentId?: string | null
+  method?: string | null
+  currency?: string
+  paymentAmount?: number | string
+  remainingRefundable?: number | string
+  windowEndsAt?: string | null
+  unusedDays?: number
+  suggestedAmount?: number | string
+  refundTier?: string | null
+}
+
+export interface FamilyReport {
+  familySubscriptions: number
+  memberCount: number
+  paymentCount: number
+  collectedAmount: number | string
+  pendingAmount: number | string
+  rows?: Record<string, unknown>[]
+}
+
+export interface Pagination { page: number; limit: number; total: number }
+
+export type Maybe<T> = { available: true; data: T } | { available: false }
+
+const status = (err: unknown): number | undefined =>
+  isAxiosError(err) ? err.response?.status : (err as { response?: { status?: number } })?.response?.status
+const codeOf = (err: unknown): string | undefined => (err as { response?: { data?: { code?: string } } })?.response?.data?.code
+
+async function unavailableOn404<T>(call: () => Promise<T>): Promise<Maybe<T>> {
+  try {
+    return { available: true, data: await call() }
+  } catch (err) {
+    if (status(err) === 404 && !codeOf(err)?.startsWith('family_')) return { available: false }
+    throw err
+  }
+}
+
+/** The slots a 409 `family_members_not_ready` lists, read from the body (top level or under `error`). */
+export function readNotReadySlots(error: unknown): FamilySlot[] {
+  const data = (error as { response?: { data?: { slots?: unknown; error?: { slots?: unknown } } } })?.response?.data
+  const slots = data?.slots ?? data?.error?.slots
+  return Array.isArray(slots) ? (slots as FamilySlot[]) : []
+}
+
+const get = async <T>(url: string, params?: Record<string, unknown>) => (await apiClient.get<ApiResponse<T>>(url, { params })).data
+const post = async <T>(url: string, body?: unknown) => (await apiClient.post<ApiResponse<T>>(url, body ?? {})).data
+
+export const familyApi = {
+  // --- plans (§2)
+  listPlans: (params: { branchId?: string; status?: FamilyPlanStatus }) =>
+    unavailableOn404(() => get<{ plans: FamilyPlan[] }>('/host/family-plans', params)),
+  getPlan: (planId: string) =>
+    unavailableOn404(() => get<{ plan: FamilyPlan & { allowedActions?: FamilyActions }; pricingOptions?: { id: string; durationLabel?: string | null; displayName?: string | null }[]; branch?: { id: string; name: string } }>(`/host/family-plans/${planId}`)),
+  createPlan: (body: FamilyPlanBody) => post<{ plan: FamilyPlan; allowedActions?: FamilyActions }>('/host/family-plans', body),
+  updatePlan: async (planId: string, body: Partial<Omit<FamilyPlanBody, 'branchId'>>) =>
+    (await apiClient.patch<ApiResponse<{ plan: FamilyPlan; allowedActions?: FamilyActions }>>(`/host/family-plans/${planId}`, body)).data,
+
+  // --- reception sale (§3)
+  staffQuote: (body: StaffQuoteBody) => post<FamilyQuote>('/host/families/staff/quote', body),
+  /** Direct tier: applies the quote. Optional collection fields only when staff took the money. */
+  staffApply: (body: { quoteId: string; idempotencyKey: string; paymentCollected?: boolean; collectionMethod?: string }) =>
+    post<CheckoutResult>('/host/families/staff', body),
+  /** Request tier: the existing generic action envelope, 202 PENDING or 200 EXECUTED. */
+  requestCreate: (branchId: string, familyQuoteId: string, idempotencyKey: string): Promise<AxiosResponse> =>
+    apiClient.post('/actions/members.create', { branchId, payload: { familyQuoteId }, idempotencyKey }),
+
+  // --- roster (§4)
+  listFamilies: (params: { branchId?: string; status?: string; page?: number; limit?: number }) =>
+    unavailableOn404(() => get<{ families: FamilySummary[]; pagination?: Pagination }>('/host/families', params)),
+  getFamily: (familyId: string) =>
+    unavailableOn404(() => get<{ family: FamilySummary; members: FamilyMemberRow[]; allowedActions?: FamilyActions }>(`/host/families/${familyId}`)),
+
+  // --- add / remove / replace (§5)
+  addQuote: (familyId: string, body: { identityType: Identity; userId?: string; contactlessMember?: ContactlessMember; relationship: string; deskConsent?: DeskConsent }) =>
+    post<ChangePreview>(`/host/families/${familyId}/members/add-quote`, body),
+  add: (familyId: string, body: { quoteId: string; idempotencyKey: string }) => post<unknown>(`/host/families/${familyId}/members/add`, body),
+  removePreview: (familyId: string, memberId: string) => post<ChangePreview>(`/host/families/${familyId}/members/${memberId}/remove-preview`),
+  remove: (familyId: string, memberId: string, body: { reason: string; idempotencyKey: string }) => post<unknown>(`/host/families/${familyId}/members/${memberId}/remove`, body),
+  replacePreview: (familyId: string, memberId: string, body: { replacement: { identityType: Identity; userId?: string; contactlessMember?: ContactlessMember; deskConsent?: DeskConsent }; relationship: string }) =>
+    post<ChangePreview>(`/host/families/${familyId}/members/${memberId}/replace-preview`, body),
+  replace: (familyId: string, memberId: string, body: { quoteId: string; reason: string; idempotencyKey: string }) => post<unknown>(`/host/families/${familyId}/members/${memberId}/replace`, body),
+
+  // --- card, renewal, freeze, cancel, refund (§5)
+  printCard: (familyId: string, memberId: string) => get<PrintCard>(`/host/families/${familyId}/members/${memberId}/print-card`),
+  renewQuote: (familyId: string, pricingOptionId: string) => post<FamilyQuote>(`/host/families/${familyId}/renew-quote`, { pricingOptionId }),
+  renew: (familyId: string, body: { quoteId: string; idempotencyKey: string }): Promise<AxiosResponse> => apiClient.post(`/host/families/${familyId}/renew`, body),
+  /** Request tier of a renewal: POST /actions/subscriptions.create (§5). */
+  requestRenew: (branchId: string, payload: { subscriptionId: string; familySubscriptionId: string; quoteId: string }, idempotencyKey: string): Promise<AxiosResponse> =>
+    apiClient.post('/actions/subscriptions.create', { branchId, payload, idempotencyKey }),
+  /** Freeze and cancel follow the person's existing request/approval tier: the whole response is returned, a 202 is "sent for approval". */
+  freeze: (familyId: string, memberId: string, body: { freezeFrom: string; freezeTo: string; reason: string }): Promise<AxiosResponse> => apiClient.post(`/host/families/${familyId}/members/${memberId}/freeze`, body),
+  cancel: (familyId: string, body: { reason: string }): Promise<AxiosResponse> => apiClient.post(`/host/families/${familyId}/cancel`, body),
+  refundQuote: (familyId: string) => get<FamilyRefundQuote>(`/host/families/${familyId}/refund-quote`),
+
+  // --- report (§6)
+  report: (params: { branchId: string; from: string; to: string; groupBy: 'plan' | 'status' }) =>
+    unavailableOn404(() => get<FamilyReport>('/host/reports/families', params)),
+}
