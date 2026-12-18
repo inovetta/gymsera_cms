@@ -25,16 +25,70 @@ import { formatCurrency } from '@/lib/utils'
 
 export type Outcome = { pending: boolean; summary?: string | null }
 
-export function AddMemberDialog({ family, onClose, onDone }: { family: FamilySummary; onClose: () => void; onDone: (o: Outcome) => void }) {
+/** Places that can take a new person now: an accepted invitation (existing account) or desk consent (no contact details). */
+const READY_STATE = { EXISTING_USER: 'ACCEPTED', CONTACTLESS: 'DESK_CONSENTED' } as const
+const GONE = new Set(['REMOVED', 'REPLACED', 'DECLINED', 'EXPIRED'])
+
+/** Add to an ACTIVE family (c51fa82): pick the ready place, price it, then apply (direct) or send for approval (request), as the quote says. */
+export function AddMemberDialog({ family, members, onClose, onDone }: { family: FamilySummary; members: FamilyMemberRow[]; onClose: () => void; onDone: (o: Outcome) => void }) {
   const [who, setWho] = useState(emptyIdentity())
-  const body = () => ({ ...identityBody(who), relationship: who.relationship as Relationship })
+  const [slot, setSlot] = useState('')
+  const ready = members.filter((m) => m.state === READY_STATE[who.identity] && m.slotNumber)
+  const slotNumber = Number(slot || ready[0]?.slotNumber || 0)
+  const body = () => {
+    const { identityType, email, contactlessMember, deskConsent } = identityBody(who)
+    return { identityType, slotNumber, relationship: who.relationship as Relationship, ...(email ? { email } : {}), ...(contactlessMember ? { contactlessMember } : {}), ...(deskConsent ? { deskConsent } : {}) }
+  }
   return (
     <ChangeFlow title="Add a member" description="The price for the rest of the term is worked out first. Nothing is added until you confirm."
-      inputsValid={identityValid(who)} confirmLabel="Add to family" onClose={onClose} onDone={onDone}
+      inputsValid={identityValid(who) && slotNumber >= 2} confirmLabel="Add to family" onClose={onClose} onDone={onDone}
       fetchPreview={async () => (await familyApi.addQuote(family.id, body())).data}
-      apply={(p, key) => familyApi.add(family.id, { quoteId: p.quoteId as string, idempotencyKey: key })}>
-      <IdentityFields idPrefix="add" value={who} onChange={setWho} />
+      apply={(p, key) => {
+        const quoteId = p.quoteId as string
+        // The quote's own answer decides: apply goes straight in, request goes for approval.
+        if (p.allowedActions?.apply?.allowed === false && p.allowedActions?.request?.allowed) return familyApi.requestAdd(family.branchId, quoteId, key)
+        return familyApi.add(family.id, { quoteId, idempotencyKey: key })
+      }}>
+      <IdentityFields idPrefix="add" value={who} onChange={(next) => { if (next.identity !== who.identity) setSlot(''); setWho(next) }} />
+      <div className="space-y-1.5"><Label htmlFor="add-slot">Place *</Label>
+        <Input id="add-slot" type="number" min={2} value={slot || (ready[0]?.slotNumber ?? '')} onChange={(e) => setSlot(e.target.value)} />
+        <p className="text-xs text-muted-foreground" data-testid="add-slot-hint">
+          {ready.length > 0 ? `Ready to add: place ${ready.map((m) => m.slotNumber).join(', ')}.` : who.identity === 'EXISTING_USER'
+            ? 'No place has an accepted invitation yet. The person accepts the invitation first.'
+            : 'No place has desk consent yet. Prepare a desk member first.'}
+        </p></div>
     </ChangeFlow>
+  )
+}
+
+/** Reception prepares a place for someone with no phone or email (c51fa82): desk consent is recorded now, the price comes when they are added. */
+export function PrepareDeskMemberDialog({ family, members, onClose, onDone }: { family: FamilySummary; members: FamilyMemberRow[]; onClose: () => void; onDone: () => void }) {
+  const [who, setWho] = useState({ ...emptyIdentity(), identity: 'CONTACTLESS' as const })
+  const used = new Set(members.filter((m) => !GONE.has(m.state)).map((m) => m.slotNumber))
+  let firstFree = 2
+  while (used.has(firstFree)) firstFree += 1
+  const [slot, setSlot] = useState('')
+  const slotNumber = Number(slot || firstFree)
+  const prepare = useMutation({
+    mutationFn: () => {
+      const { contactlessMember, deskConsent } = identityBody(who)
+      return familyApi.contactless(family.id, { slotNumber, relationship: who.relationship as Relationship, contactlessMember: contactlessMember!, deskConsent: deskConsent! })
+    },
+    onSuccess: () => onDone(),
+  })
+  return (
+    <ScrollDialog open onOpenChange={(o) => !o && onClose()} size="md">
+      <ScrollDialogHeader><ScrollDialogTitle>Prepare a desk member</ScrollDialogTitle>
+        <ScrollDialogDescription>For someone with no phone or email who is here at the desk. This saves their consent and holds the place; they are added, and priced, in the next step.</ScrollDialogDescription></ScrollDialogHeader>
+      <ScrollDialogBody className="space-y-3">
+        <IdentityFields idPrefix="prepare" value={who} onChange={(next) => setWho({ ...next, identity: 'CONTACTLESS' })} hideIdentityType />
+        <div className="space-y-1.5"><Label htmlFor="prepare-slot">Place *</Label>
+          <Input id="prepare-slot" type="number" min={2} value={slot || firstFree} onChange={(e) => setSlot(e.target.value)} /></div>
+        {prepare.error && <p role="alert" className="text-sm text-destructive" data-testid="prepare-error">{familyErrorMessage(prepare.error, 'The place could not be prepared.')}</p>}
+      </ScrollDialogBody>
+      <ScrollDialogFooter><Button variant="outline" onClick={onClose}>Cancel</Button>
+        <Button loading={prepare.isPending} disabled={!identityValid(who) || slotNumber < 2} onClick={() => prepare.mutate()}>Save consent</Button></ScrollDialogFooter>
+    </ScrollDialog>
   )
 }
 

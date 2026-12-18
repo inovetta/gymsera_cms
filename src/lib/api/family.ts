@@ -174,8 +174,22 @@ export interface ChangePreview {
   amountDelta: number | string
   total?: number | string
   currency?: string
-  refundPolicy?: string | { summary?: string } | null
+  refundPolicy?: string | { summary?: string; automaticRefund?: boolean; path?: string; paymentId?: string } | null
   allowedActions?: Record<string, QuoteAction>
+}
+
+/** `POST .../members/contactless` (201): the prepared desk slot. */
+export interface PreparedSlot { familyMemberId: string; memberId: string; slotNumber: number; state: SlotState | string }
+
+/** `POST .../members/add` (200): the new person's subscription and, when money is due, the payment and invoice. */
+export interface AddMemberResult {
+  familyId?: string
+  familyMemberId?: string
+  memberSubscription?: { id: string; status: string; startDate?: string; endDate?: string }
+  payment?: { id?: string; amount?: number | string; currency?: string; status?: string; method?: string } | null
+  invoice?: { id?: string; invoiceNo?: string; totalAmount?: number | string } | null
+  state?: SlotState | string
+  bankInstructions?: Record<string, string>
 }
 
 export interface PrintCard {
@@ -292,13 +306,19 @@ export const familyApi = {
     get<{ family: FamilySummary; members: FamilyMemberRow[]; allowedActions?: FamilyActions }>(`/host/families/${familyId}`),
 
   // --- add / remove / replace (§5)
-  addQuote: (familyId: string, body: { identityType: Identity; userId?: string; contactlessMember?: ContactlessMember; relationship: Relationship; deskConsent?: DeskConsent }) =>
+  /** Implemented at c51fa82. Never a user id: an existing person is found by verified `email` and must have accepted the slot's invitation. */
+  contactless: (familyId: string, body: { slotNumber: number; relationship: Relationship; contactlessMember: ContactlessMember; deskConsent: DeskConsent }) =>
+    post<PreparedSlot>(`/host/families/${familyId}/members/contactless`, body),
+  addQuote: (familyId: string, body: { identityType: Identity; slotNumber: number; email?: string; contactlessMember?: ContactlessMember; relationship: Relationship; deskConsent?: DeskConsent }) =>
     post<ChangePreview>(`/host/families/${familyId}/members/add-quote`, body),
-  /** add, remove and replace answer 200, or 202 `{status:"PENDING",requestId}` on a request tier: the whole response is returned. */
+  /** Request tier of an add: `POST /actions/members.create` with `familyMemberAddQuoteId`; 202 PENDING, or 200 EXECUTED when the tier is direct. */
+  requestAdd: (branchId: string, familyMemberAddQuoteId: string, idempotencyKey: string): Promise<AxiosResponse> =>
+    apiClient.post('/actions/members.create', { branchId, payload: { familyMemberAddQuoteId }, idempotencyKey }),
+  /** Direct add answers 200 `AddMemberResult`. remove and replace answer 200, or 202 `{status:"PENDING",requestId}` on a request tier: the whole response is returned. */
   add: (familyId: string, body: { quoteId: string; idempotencyKey: string }): Promise<AxiosResponse> => apiClient.post(`/host/families/${familyId}/members/add`, body),
   removePreview: (familyId: string, memberId: string) => post<ChangePreview>(`/host/families/${familyId}/members/${memberId}/remove-preview`),
   remove: (familyId: string, memberId: string, body: { reason: string; idempotencyKey: string }): Promise<AxiosResponse> => apiClient.post(`/host/families/${familyId}/members/${memberId}/remove`, body),
-  replacePreview: (familyId: string, memberId: string, body: { replacement: { identityType: Identity; userId?: string; contactlessMember?: ContactlessMember; deskConsent?: DeskConsent }; relationship: Relationship }) =>
+  replacePreview: (familyId: string, memberId: string, body: { replacement: { identityType: Identity; email?: string; contactlessMember?: ContactlessMember; deskConsent?: DeskConsent }; relationship: Relationship }) =>
     post<ChangePreview>(`/host/families/${familyId}/members/${memberId}/replace-preview`, body),
   replace: (familyId: string, memberId: string, body: { quoteId: string; reason: string; idempotencyKey: string }): Promise<AxiosResponse> => apiClient.post(`/host/families/${familyId}/members/${memberId}/replace`, body),
 

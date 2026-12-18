@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { useParams } from 'next/navigation'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { FamilyShell } from '@/components/features/family/family-shell'
-import { AddMemberDialog, CancelFamilyDialog, FreezeDialog, PrintCardDialog, RefundQuoteDialog, RemoveMemberDialog, RenewDialog, ReplaceMemberDialog, type Outcome } from '@/components/features/family/roster-dialogs'
+import { AddMemberDialog, CancelFamilyDialog, PrepareDeskMemberDialog, FreezeDialog, PrintCardDialog, RefundQuoteDialog, RemoveMemberDialog, RenewDialog, ReplaceMemberDialog, type Outcome } from '@/components/features/family/roster-dialogs'
 import { SubmittedForApprovalNotice } from '@/components/features/approvals/submitted-for-approval-notice'
 import { ErrorState } from '@/components/features/error-state'
 import { Badge } from '@/components/ui/badge'
@@ -19,7 +19,7 @@ import { useFamilyAccess } from '@/hooks/use-family-access'
 import { useToast } from '@/hooks/use-toast'
 
 type Dialog =
-  | { kind: 'add' | 'renew' | 'cancel' | 'refund' }
+  | { kind: 'add' | 'prepare' | 'renew' | 'cancel' | 'refund' }
   | { kind: 'remove' | 'replace' | 'freeze' | 'card'; member: FamilyMemberRow }
 
 export default function FamilyDetailPage() {
@@ -65,6 +65,7 @@ export default function FamilyDetailPage() {
               <CardHeader><CardTitle className="flex items-center gap-2">{family.planName ?? 'Family plan'}<Badge variant="outline" data-testid="family-status">{FAMILY_STATUS_LABEL[family.state] ?? family.state}</Badge></CardTitle></CardHeader>
               <CardContent className="flex flex-wrap gap-2" data-testid="family-actions">
                 <Btn k="add" label="Add a member" onClick={() => setDialog({ kind: 'add' })} />
+                <Btn k="invite" label="Prepare a desk member" needs={access.createAt(family.branchId)} onClick={() => setDialog({ kind: 'prepare' })} />
                 <Btn k="renew" label="Renew" needs={access.createAt(family.branchId) || access.renewAt(family.branchId) || manage} onClick={() => setDialog({ kind: 'renew' })} />
                 <Btn k="refund" label="Refund quote" onClick={() => setDialog({ kind: 'refund' })} />
                 <Btn k="cancel" label="Cancel family" onClick={() => setDialog({ kind: 'cancel' })} />
@@ -92,7 +93,8 @@ export default function FamilyDetailPage() {
             </Table>
           </div>
         )}
-      {family && dialog?.kind === 'add' && <AddMemberDialog family={family} onClose={close} onDone={outcome('Member added')} />}
+      {family && dialog?.kind === 'add' && <AddMemberDialog family={family} members={members} onClose={close} onDone={outcome('Member added')} />}
+      {family && dialog?.kind === 'prepare' && <PrepareDeskMemberDialog family={family} members={members} onClose={close} onDone={changed('Place prepared')} />}
       {family && dialog?.kind === 'remove' && <RemoveMemberDialog family={family} member={dialog.member} onClose={close} onDone={outcome('Member removed')} />}
       {family && dialog?.kind === 'replace' && <ReplaceMemberDialog family={family} member={dialog.member} onClose={close} onDone={outcome('Member replaced')} />}
       {family && dialog?.kind === 'freeze' && <FreezeDialog family={family} member={dialog.member} onClose={close} onDone={outcome('Freeze recorded')} />}

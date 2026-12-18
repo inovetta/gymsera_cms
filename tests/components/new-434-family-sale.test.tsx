@@ -298,7 +298,7 @@ describe('NEW-434: roster', () => {
     fireEvent.change(within(dialog).getByLabelText(/^Consent note/), { target: { value: 'At the desk, agreed' } })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Show price' }))
     expect(await within(dialog).findByTestId('amount-delta')).toHaveTextContent('3,200')
-    expect(addQuote.mock.calls[0][1]).toEqual({ identityType: 'CONTACTLESS', contactlessMember: { fullName: 'Tom Raza', noContact: true }, deskConsent: { confirmed: true, note: 'At the desk, agreed' }, relationship: 'CHILD' })
+    expect(addQuote.mock.calls[0][1]).toEqual({ identityType: 'CONTACTLESS', slotNumber: 2, contactlessMember: { fullName: 'Tom Raza', noContact: true }, deskConsent: { confirmed: true, note: 'At the desk, agreed' }, relationship: 'CHILD' })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Add to family' }))
     await waitFor(() => expect(add).toHaveBeenCalledWith('f1', { quoteId: 'aq1', idempotencyKey: expect.any(String) }))
   })

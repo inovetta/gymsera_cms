@@ -18,7 +18,8 @@ import { formatCurrency } from '@/lib/utils'
 
 /** What the member change costs, exactly as the server worked it out: the lines and `amountDelta`. */
 export function ChangePreviewView({ preview }: { preview: ChangePreview }) {
-  const policy = typeof preview.refundPolicy === 'string' ? preview.refundPolicy : preview.refundPolicy?.summary
+  const rp = preview.refundPolicy
+  const policy = typeof rp === 'string' ? rp : rp?.summary ?? (rp?.automaticRefund === false ? 'No refund is made automatically. A refund or credit goes through the usual staff refund path.' : undefined)
   return (
     <div className="space-y-3" data-testid="change-preview">
       {preview.lines.length > 0 && <PriceLines lines={withMember(preview.lines)} currency={preview.currency} />}

@@ -1,6 +1,5 @@
 'use client'
 
-import { MemberPicker } from '@/components/features/devices/member-picker'
 import { SELECT_CLASS } from '@/components/features/family/select-class'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -12,8 +11,7 @@ export const NOTE_MIN = 10
 
 export interface IdentityState {
   identity: Identity
-  userId: string
-  userName: string
+  email: string
   fullName: string
   dateOfBirth: string
   gender: '' | 'MALE' | 'FEMALE'
@@ -21,14 +19,14 @@ export interface IdentityState {
   note: string
   relationship: '' | Relationship
 }
-export const emptyIdentity = (): IdentityState => ({ identity: 'EXISTING_USER', userId: '', userName: '', fullName: '', dateOfBirth: '', gender: '', consent: false, note: '', relationship: '' })
+export const emptyIdentity = (): IdentityState => ({ identity: 'EXISTING_USER', email: '', fullName: '', dateOfBirth: '', gender: '', consent: false, note: '', relationship: '' })
 
 export const identityValid = (s: IdentityState): boolean =>
-  !!s.relationship && (s.identity === 'EXISTING_USER' ? !!s.userId : s.fullName.trim().length >= 2 && s.consent && s.note.trim().length >= NOTE_MIN)
+  !!s.relationship && (s.identity === 'EXISTING_USER' ? /^\S+@\S+\.\S+$/.test(s.email.trim()) : s.fullName.trim().length >= 2 && s.consent && s.note.trim().length >= NOTE_MIN)
 
-/** The contract's identity body: an existing account by id, or a contactless person with NO phone or email and desk consent. */
-export function identityBody(s: IdentityState): { identityType: Identity; userId?: string; contactlessMember?: ContactlessMember; deskConsent?: DeskConsent } {
-  if (s.identity === 'EXISTING_USER') return { identityType: 'EXISTING_USER', userId: s.userId }
+/** The contract's identity body: an existing account by its verified email (never a user id), or a contactless person with NO phone or email and desk consent. */
+export function identityBody(s: IdentityState): { identityType: Identity; email?: string; contactlessMember?: ContactlessMember; deskConsent?: DeskConsent } {
+  if (s.identity === 'EXISTING_USER') return { identityType: 'EXISTING_USER', email: s.email.trim() }
   return {
     identityType: 'CONTACTLESS',
     contactlessMember: { fullName: s.fullName.trim(), ...(s.dateOfBirth ? { dateOfBirth: s.dateOfBirth } : {}), ...(s.gender ? { gender: s.gender } : {}), noContact: true },
@@ -37,17 +35,19 @@ export function identityBody(s: IdentityState): { identityType: Identity; userId
 }
 
 /** Who is being added or brought in: an existing member, or a person with no contact details (needs desk consent). */
-export function IdentityFields({ idPrefix, value, onChange }: { idPrefix: string; value: IdentityState; onChange: (s: IdentityState) => void }) {
+export function IdentityFields({ idPrefix, value, onChange, hideIdentityType }: { idPrefix: string; value: IdentityState; onChange: (s: IdentityState) => void; hideIdentityType?: boolean }) {
   const set = (patch: Partial<IdentityState>) => onChange({ ...value, ...patch })
   return (
     <div className="space-y-3">
-      <div className="space-y-1.5"><Label htmlFor={`${idPrefix}-type`}>Who</Label>
+      {!hideIdentityType && <div className="space-y-1.5"><Label htmlFor={`${idPrefix}-type`}>Who</Label>
         <select id={`${idPrefix}-type`} className={SELECT_CLASS} value={value.identity} onChange={(e) => set({ identity: e.target.value as Identity })}>
           <option value="EXISTING_USER">An existing member</option>
           <option value="CONTACTLESS">Someone with no phone or email (at the desk)</option>
-        </select></div>
+        </select></div>}
       {value.identity === 'EXISTING_USER' ? (
-        <MemberPicker id={`${idPrefix}-member`} value={value.userId} onChange={(id, name) => set({ userId: id, userName: name })} />
+        <div className="space-y-1.5"><Label htmlFor={`${idPrefix}-email`}>Verified email *</Label>
+          <Input id={`${idPrefix}-email`} type="email" value={value.email} onChange={(e) => set({ email: e.target.value })} />
+          <p className="text-xs text-muted-foreground">They must already have accepted the family invitation for this place.</p></div>
       ) : (
         <div className="space-y-3">
           <div className="space-y-1.5"><Label htmlFor={`${idPrefix}-name`}>Full name *</Label><Input id={`${idPrefix}-name`} value={value.fullName} onChange={(e) => set({ fullName: e.target.value })} /></div>

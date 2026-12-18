@@ -57,3 +57,19 @@ Print card: name, plan, branch, valid-until and the desk code when the server se
 Also marked Implemented there, and the CMS calls them as written (they were never reached through a fallback): `POST /host/families/staff/quote`,
 `POST /host/families/staff`, `POST /actions/members.create` with `familyQuoteId`, `GET /host/family-plans?forSale=true`. The roster list and detail now carry
 `primaryName`; the detail also carries a top-level `allowedActions`. Still Planned and unchanged: add/remove/replace, renew, freeze, cancel, refund quote, report, complete-desk-identity.
+
+## Contract c51fa82 (add member, desk member, remove)
+
+Now real (Implemented): `POST /host/families/:id/members/contactless`, `members/add-quote`, `members/add`, `POST /actions/members.create` with `payload.familyMemberAddQuoteId`, and `remove-preview` / `remove`.
+Still mocked (Planned): replace-preview/replace, renew, freeze, cancel, refund-quote, the family report, complete-desk-identity.
+
+What changed in the CMS:
+- **No user ids.** An existing person is identified by verified `email` plus `slotNumber`; the old member picker is gone from the add and replace dialogs. Replace follows the same shape (it is mocked).
+- **Add a member** picks the place (prefilled from the roster: `ACCEPTED` for an existing account, `DESK_CONSENTED` for a desk person), quotes, then applies directly (`/members/add`, 200) or, when the quote's `allowedActions.apply` is false and `request` is true, sends `/actions/members.create` (202 = sent for approval). A `409 family_members_not_ready` shows "not accepted yet".
+- **Prepare a desk member** (new dialog, shown with `members.create` at the branch and the server's `invite` action): `POST .../members/contactless` with desk consent (`confirmed:true`, note of 10+ characters) and no phone or email; it holds the slot as `DESK_CONSENTED`.
+- **Remove** shows the preview with the server's "no automatic refund" policy; the apply sends reason and idempotency key.
+
+Contract gaps, for the owner:
+1. **Staff-side invitations do not exist.** The doc lists only payer routes (`POST /me/families/:id/invitations`) for inviting an account into an active family's slot. There is no `/host/` route, so the CMS cannot send that invitation: for an existing account, the payer sends it in the app and staff then add them here. If staff should send it, the server needs a host invitation route.
+2. `POST /actions/members.create` for `familyMemberAddQuoteId` returns 202 `{status:"PENDING",requestId}` flat, or 200 `{status:"EXECUTED",requestId:null,result}`; the CMS reads only the HTTP status.
+3. `POST .../members/contactless` takes no idempotency key.
