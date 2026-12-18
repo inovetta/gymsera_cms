@@ -3,18 +3,17 @@
 import Link from 'next/link'
 import { useParams } from 'next/navigation'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowLeft, ShoppingBag } from 'lucide-react'
+import { ArrowLeft } from 'lucide-react'
 import { ServicesShell } from '@/components/features/services/services-shell'
 import { PurchaseActions } from '@/components/features/services/purchase-actions'
 import { PriceLines } from '@/components/features/pricing/price-lines'
-import { EmptyState } from '@/components/features/empty-state'
 import { ErrorState } from '@/components/features/error-state'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { servicePurchasesApi } from '@/lib/api/services'
 import { serviceErrorMessage } from '@/lib/services/errors'
-import { PAYMENT_STATE_LABEL, PURCHASE_STATUS_LABEL } from '@/lib/services/view'
+import { PAYMENT_STATE_LABEL, PURCHASE_STATUS_LABEL, SESSION_EVENT_LABEL } from '@/lib/services/view'
 import { useServiceAccess } from '@/hooks/use-service-access'
 import { formatCurrency, formatDate } from '@/lib/utils'
 
@@ -23,9 +22,7 @@ function PurchaseBody({ purchaseId }: { purchaseId: string }) {
   const query = useQuery({ queryKey: ['service-purchase', access.organizationId, purchaseId], queryFn: () => servicePurchasesApi.get(purchaseId), enabled: access.view, retry: false })
   if (query.isLoading) return <Skeleton className="h-64 rounded-lg" />
   if (query.error) return <ErrorState error={query.error} what="this purchase" onRetry={() => query.refetch()} messageOverride={serviceErrorMessage(query.error, 'The purchase could not be loaded.')} />
-  const result = query.data
-  if (!result || !result.available) return <EmptyState icon={ShoppingBag} title="Purchase detail not available yet" description="Opening a purchase is coming soon." />
-  const { purchase, invoice, payment } = result.data.data ?? {}
+  const { purchase, invoice, payment, sessionEvents } = query.data?.data ?? {}
   if (!purchase) return null
   const money = (n: number | string) => formatCurrency(Number(n), purchase.currency)
   return (
@@ -51,6 +48,19 @@ function PurchaseBody({ purchaseId }: { purchaseId: string }) {
         <Card><CardContent className="space-y-2 p-5" data-testid="purchase-invoice">
           <p className="text-sm font-medium">Invoice {invoice.invoiceNo} · {invoice.status}</p>
           <PriceLines lines={(invoice.lines ?? []) as never[]} total={invoice.totalAmount} currency={invoice.currency ?? purchase.currency} testIdPrefix="invoice-line" />
+        </CardContent></Card>
+      )}
+      {sessionEvents && sessionEvents.length > 0 && (
+        <Card><CardContent className="space-y-2 p-5" data-testid="session-events">
+          <p className="text-sm font-medium">History</p>
+          <ul className="divide-y text-sm">
+            {sessionEvents.map((e) => (
+              <li key={e.id} className="flex flex-wrap items-center justify-between gap-2 py-2" data-testid={`session-event-${e.id}`}>
+                <span><span className="font-medium">{SESSION_EVENT_LABEL[e.eventType] ?? e.eventType}</span>{e.quantity ? ` · ${e.quantity}` : ''}{e.reason ? ` · ${e.reason}` : ''}</span>
+                <span className="text-xs text-muted-foreground">{e.beforeBalance != null && e.afterBalance != null ? `${e.beforeBalance} → ${e.afterBalance} · ` : ''}{formatDate(e.createdAt)}</span>
+              </li>
+            ))}
+          </ul>
         </CardContent></Card>
       )}
       <PurchaseActions purchase={{ ...purchase, paymentId: purchase.paymentId ?? payment?.id ?? null }} onChanged={() => query.refetch()} />

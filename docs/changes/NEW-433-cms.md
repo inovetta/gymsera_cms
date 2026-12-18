@@ -25,6 +25,14 @@ server's `{allowed, reasonCode}`); `service_option_in_use` (409) copy; option `t
 `branch_inactive`, `trainer_not_available`, `service_purchase_not_cancellable`, `service_payment_decision_required`;
 Record payment stays disabled until the purchase carries `quoteId`.
 
+## Contract e13f2dc (staff purchase routes)
+Now **real**: `GET /host/services/purchases` and `GET /host/services/purchases/:purchaseId` (no "not available yet" fallback; every error is shown).
+The detail page shows the invoice, payment state and `sessionEvents` history as sent. Buttons come only from the purchase's `allowedActions`
+`{view, recordPayment, useSession, restoreSession, cancel}` (each `{allowed, reasonCode}`): an action the server omits is not shown, `allowed:false` is
+shown off with the reason. The client computes no permission (the old status and permission checks are gone). Session use and restore answer
+`allowedActions {use, restore}` as objects (typed; the detail is refetched after each change).
+Still **mocked/unchanged** (Planned): staff `GET /payments` SERVICE context (`servicePurchase`, `invoice`) and renew.
+
 ## Contract gaps
 1. Nothing tells the CMS before saving that an option has purchases (no `inUse` flag), so the locked fields are only refused with `409 service_option_in_use` after save.
 2. Purchase `paymentId` is documented, but `payment.method` and who may record are not tied to `allowedActions.recordPayment`'s reasonCodes (reasonCode values are not enumerated for any service action).

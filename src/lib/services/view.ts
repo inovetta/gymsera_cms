@@ -15,4 +15,16 @@ export const SALE_METHODS = [
 /** The option's title: its label, with the server's duration text (never worked out here). */
 export const optionLine = (o: { label: string; durationLabel?: string | null; sessionCount?: number | null; trainerName?: string | null }): string =>
   [o.label, o.durationLabel, o.sessionCount ? `${o.sessionCount} sessions` : null, o.trainerName].filter(Boolean).join(' · ')
-export const NOT_AVAILABLE_TITLE = 'Purchase list not available yet'
+
+/** Words for the server's purchase history event types; an unknown type is shown as sent. */
+export const SESSION_EVENT_LABEL: Record<string, string> = {
+  SESSION_USED: 'Sessions used',
+  SESSION_RESTORED: 'Sessions restored',
+  PURCHASE_CREATED: 'Purchase created',
+  PURCHASE_ACTIVATED: 'Purchase activated',
+  PURCHASE_RENEWED: 'Purchase renewed',
+  PURCHASE_CANCELLED: 'Purchase cancelled',
+  PURCHASE_EXPIRED: 'Purchase expired',
+  PAYMENT_REFUSED: 'Payment refused',
+  EXPIRY_WARNING_SENT: 'Expiry reminder sent',
+}

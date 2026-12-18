@@ -4,7 +4,7 @@ import { BRANCH_ID, answerShell, contextFor, json, signIn } from './support/api'
 /**
  * NEW-433 (gymsera_be docs/changes/NEW-433.md). No backend is started: every /api/v1 call is answered
  * here with the contract's shapes. Catalog create, option duplicate, reception sale and session use.
- * The staff purchase detail route is mocked: it is still being added on the server.
+ * The staff purchase detail is the server's shape at e13f2dc (allowedActions on the purchase, sessionEvents at the top level).
  */
 
 const opt = (over: Record<string, unknown> = {}) => ({
@@ -20,6 +20,7 @@ const quote = {
   quoteId: 'q1', expiresAt: '2027-01-01T00:00:00Z', currency: 'PKR', quantity: 1, subtotal: '12000.00', discountTotal: 0, taxLine: null, total: '12000.00',
   lines: [{ type: 'SERVICE', description: 'Personal training · 10 sessions', quantity: 1, unitAmount: '12000.00', amount: '12000.00' }],
 };
+const A = { allowed: true, reasonCode: null };
 const purchase = { id: 'p1', userId: 'u1', branchId: BRANCH_ID, serviceId: 's1', optionId: 'o1', status: 'ACTIVE', amount: '12000.00', currency: 'PKR', remainingSessions: 8, serviceName: 'Personal training', optionName: '10 sessions', memberName: 'Ali Raza' };
 
 type Calls = { creates: any[]; duplicates: any[]; sales: any[]; uses: any[]; previews: string[] };
@@ -47,8 +48,8 @@ async function serve(page: Page): Promise<Calls> {
         paymentRequired: true,
       }, 201);
     }
-    if (path === '/host/services/purchases/p1' && method === 'GET') return json(route, { purchase });
-    if (path === '/host/services/purchases/p1/sessions/use' && method === 'POST') { calls.uses.push(route.request().postDataJSON()); return json(route, { purchaseId: 'p1', status: 'ACTIVE', remainingSessions: 6 }); }
+    if (path === '/host/services/purchases/p1' && method === 'GET') return json(route, { purchase: { ...purchase, allowedActions: { view: A, recordPayment: A, useSession: A, restoreSession: A, cancel: A } }, payment: null, invoice: null, sessionEvents: [] });
+    if (path === '/host/services/purchases/p1/sessions/use' && method === 'POST') { calls.uses.push(route.request().postDataJSON()); return json(route, { purchaseId: 'p1', status: 'ACTIVE', remainingSessions: 6, allowedActions: { use: A, restore: A } }); }
     if (path === '/organizations/me/members' && method === 'GET') return json(route, { members: [{ id: 'u1', fullName: 'Ali Raza', email: 'ali@example.test', status: 'ACTIVE' }] });
     if (path === '/trainers') return json(route, { trainers: [] });
     return json(route, {});

@@ -14,7 +14,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { servicePurchasesApi, type PurchaseStatus } from '@/lib/api/services'
 import { serviceErrorMessage } from '@/lib/services/errors'
-import { PURCHASE_STATUS_LABEL, NOT_AVAILABLE_TITLE } from '@/lib/services/view'
+import { PURCHASE_STATUS_LABEL } from '@/lib/services/view'
 import { useServiceAccess } from '@/hooks/use-service-access'
 import { formatCurrency, formatDate } from '@/lib/utils'
 
@@ -34,8 +34,8 @@ function PurchasesBody() {
     retry: false,
   })
   const result = query.data
-  const purchases = result?.available ? result.data.data?.purchases ?? [] : []
-  const total = result?.available ? result.data.data?.pagination?.total ?? purchases.length : 0
+  const purchases = result?.data?.purchases ?? []
+  const total = result?.data?.pagination?.total ?? purchases.length
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE))
 
   return (
@@ -53,8 +53,6 @@ function PurchasesBody() {
       </div>
       {query.isLoading ? <Skeleton className="h-48 rounded-lg" /> : query.error ? (
         <ErrorState error={query.error} what="the purchases" onRetry={() => query.refetch()} messageOverride={serviceErrorMessage(query.error, 'The purchases could not be loaded.')} />
-      ) : result && !result.available ? (
-        <EmptyState icon={ShoppingBag} title={NOT_AVAILABLE_TITLE} description="The list of service purchases is coming soon. You can still sell a service, and open a purchase from the sale result." />
       ) : purchases.length === 0 ? (
         <EmptyState icon={ShoppingBag} title="No purchases" description="Nothing has been sold with these filters." />
       ) : (

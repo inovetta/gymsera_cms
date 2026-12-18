@@ -8,7 +8,6 @@ import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor, within, cleanup, configure } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import SellPage from '@/app/(dashboard)/gym/services/sell/page'
-import { NOT_AVAILABLE_TITLE } from '@/lib/services/view'
 import PurchasesPage from '@/app/(dashboard)/gym/services/purchases/page'
 import PurchasePage from '@/app/(dashboard)/gym/services/purchases/[id]/page'
 import { SellServiceButton, MemberServicesTab, PaymentForCell } from '@/components/features/services/member-services'
@@ -195,15 +194,20 @@ describe('NEW-433: reception sale', () => {
 })
 
 describe('NEW-433: purchases list', () => {
-  it('a 404 from the server (route not built yet) is a clean empty state, not an error', async () => {
-    vi.spyOn(servicePurchasesApi, 'list').mockResolvedValue({ available: false })
+  it('a failed list is an error with words (the route is real, there is no "not available yet" state)', async () => {
+    vi.spyOn(servicePurchasesApi, 'list').mockRejectedValue(apiError(500, 'server_error'))
     mount(<PurchasesPage />)
-    expect(await screen.findByText(NOT_AVAILABLE_TITLE)).toBeInTheDocument()
-    expect(screen.queryByTestId('error-state')).not.toBeInTheDocument()
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+  })
+
+  it('an empty list says nothing has been sold', async () => {
+    vi.spyOn(servicePurchasesApi, 'list').mockResolvedValue(ok({ purchases: [], pagination: { page: 1, limit: 20, total: 0 } }) as never)
+    mount(<PurchasesPage />)
+    expect(await screen.findByText('No purchases')).toBeInTheDocument()
   })
 
   it('lists purchases per branch with the status filter', async () => {
-    const list = vi.spyOn(servicePurchasesApi, 'list').mockResolvedValue({ available: true, data: ok({ purchases: [purchaseRow()], pagination: { page: 1, limit: 20, total: 1 } }) as never })
+    const list = vi.spyOn(servicePurchasesApi, 'list').mockResolvedValue(ok({ purchases: [purchaseRow()], pagination: { page: 1, limit: 20, total: 1 } }) as never)
     mount(<PurchasesPage />)
     const row = await screen.findByTestId('purchase-row-p1')
     expect(row).toHaveTextContent('Personal training · 10 sessions')
@@ -214,20 +218,26 @@ describe('NEW-433: purchases list', () => {
     await waitFor(() => expect(list).toHaveBeenLastCalledWith({ branchId: 'branch-1', status: 'PENDING', page: 1, limit: 20 }))
   })
 
-  it('the API layer turns a bare 404 into "not available" but keeps a coded purchase-not-found', async () => {
+  it('the API layer calls the real staff routes and passes every error through', async () => {
     const axios = (await import('@/lib/api/client')).default
-    vi.spyOn(axios, 'get').mockRejectedValueOnce(apiError(404, undefined as never))
-    expect(await servicePurchasesApi.list({})).toEqual({ available: false })
-    vi.spyOn(axios, 'get').mockRejectedValueOnce(apiError(404, 'service_purchase_not_found'))
+    const get = vi.spyOn(axios, 'get').mockResolvedValueOnce({ data: ok({ purchases: [] }) } as never)
+    await servicePurchasesApi.list({ branchId: 'branch-1', memberId: 'u1' })
+    expect(get).toHaveBeenLastCalledWith('/host/services/purchases', { params: { branchId: 'branch-1', memberId: 'u1' } })
+    get.mockResolvedValueOnce({ data: ok({ purchase: purchaseRow() }) } as never)
+    await servicePurchasesApi.get('p1')
+    expect(get).toHaveBeenLastCalledWith('/host/services/purchases/p1')
+    get.mockRejectedValueOnce(apiError(404, undefined as never))
+    await expect(servicePurchasesApi.list({})).rejects.toBeTruthy()
+    get.mockRejectedValueOnce(apiError(404, 'service_purchase_not_found'))
     await expect(servicePurchasesApi.get('x')).rejects.toBeTruthy()
   })
 
-  it('the member profile Services tab shows the empty and unavailable states', async () => {
-    vi.spyOn(servicePurchasesApi, 'list').mockResolvedValue({ available: false })
+  it('the member profile Services tab shows the empty state and the rows', async () => {
+    vi.spyOn(servicePurchasesApi, 'list').mockResolvedValue(ok({ purchases: [] }) as never)
     mount(<MemberServicesTab memberId="u1" />)
-    expect(await screen.findByTestId('member-services-unavailable')).toBeInTheDocument()
+    expect(await screen.findByTestId('member-services-empty')).toBeInTheDocument()
     cleanup()
-    const list = vi.spyOn(servicePurchasesApi, 'list').mockResolvedValue({ available: true, data: ok({ purchases: [purchaseRow()] }) as never })
+    const list = vi.spyOn(servicePurchasesApi, 'list').mockResolvedValue(ok({ purchases: [purchaseRow()] }) as never)
     mount(<MemberServicesTab memberId="u1" />)
     expect(await screen.findByTestId('member-service-p1')).toHaveTextContent('8 sessions left')
     expect(list).toHaveBeenCalledWith({ memberId: 'u1' })
@@ -235,7 +245,11 @@ describe('NEW-433: purchases list', () => {
 })
 
 describe('NEW-433: purchase detail and actions', () => {
-  const detail = (purchase: ServicePurchase, extra: Record<string, unknown> = {}) => vi.spyOn(servicePurchasesApi, 'get').mockResolvedValue({ available: true, data: ok({ purchase, ...extra }) as never })
+  const A = { allowed: true, reasonCode: null }
+  const ALL_ALLOWED = { view: A, recordPayment: A, useSession: A, restoreSession: A, cancel: A }
+  /** The staff detail as the server sends it (e13f2dc): allowedActions on the purchase unless a test sets its own. */
+  const detail = (purchase: ServicePurchase, extra: Record<string, unknown> = {}) =>
+    vi.spyOn(servicePurchasesApi, 'get').mockResolvedValue(ok({ purchase: { allowedActions: ALL_ALLOWED, ...purchase }, ...extra }) as never)
 
   it('shows the invoice lines and payment state as sent', async () => {
     detail(purchaseRow(), { invoice: sale().invoice, payment: sale().payment })
@@ -285,8 +299,8 @@ describe('NEW-433: purchase detail and actions', () => {
 
   it('uses and restores sessions with quantity and reason', async () => {
     detail(purchaseRow())
-    const use = vi.spyOn(servicesApi, 'useSessions').mockResolvedValue(ok({ purchaseId: 'p1', status: 'ACTIVE', remainingSessions: 6 }) as never)
-    const restore = vi.spyOn(servicesApi, 'restoreSessions').mockResolvedValue(ok({ purchaseId: 'p1', status: 'ACTIVE', remainingSessions: 7 }) as never)
+    const use = vi.spyOn(servicesApi, 'useSessions').mockResolvedValue(ok({ purchaseId: 'p1', status: 'ACTIVE', remainingSessions: 6, allowedActions: { use: A, restore: A } }) as never)
+    const restore = vi.spyOn(servicesApi, 'restoreSessions').mockResolvedValue(ok({ purchaseId: 'p1', status: 'ACTIVE', remainingSessions: 7, allowedActions: { use: A, restore: { allowed: false, reasonCode: 'restore_exceeds_used_sessions' } } }) as never)
     mount(<PurchasePage />, OPS)
     fireEvent.click(await screen.findByRole('button', { name: 'Use sessions' }))
     let dialog = await screen.findByRole('dialog')
@@ -311,17 +325,39 @@ describe('NEW-433: purchase detail and actions', () => {
     expect(await within(dialog).findByTestId('session-error')).toHaveTextContent(SERVICE_ERROR_COPY[code])
   })
 
-  it('does not offer session actions for a purchase with no session count, or one that is not active', async () => {
+  it('session buttons are not shown for a purchase with no session count', async () => {
     detail(purchaseRow({ remainingSessions: null }))
     mount(<PurchasePage />, OPS)
     await screen.findByTestId('purchase-actions')
     expect(screen.queryByRole('button', { name: 'Use sessions' })).not.toBeInTheDocument()
-    cleanup()
-    detail(purchaseRow({ status: 'CANCELLED' }))
+  })
+
+  it('the server alone decides: a cancelled purchase it marks not allowed has disabled buttons with its reason, and the use/restore reason codes have words', async () => {
+    const no = (reasonCode: string) => ({ allowed: false, reasonCode })
+    detail(purchaseRow({ status: 'CANCELLED', allowedActions: { view: A, recordPayment: no('service_purchase_not_active'), useSession: no('insufficient_sessions'), restoreSession: no('restore_exceeds_used_sessions'), cancel: no('service_purchase_not_cancellable') } as never }))
+    mount(<PurchasePage />, OPS)
+    expect(await screen.findByRole('button', { name: 'Use sessions' })).toHaveAttribute('title', 'No sessions are left.')
+    expect(screen.getByRole('button', { name: 'Restore sessions' })).toHaveAttribute('title', 'There are no used sessions to give back.')
+    expect(screen.getByRole('button', { name: 'Cancel purchase' })).toBeDisabled()
+  })
+
+  it('shows the session history from sessionEvents as sent', async () => {
+    detail(purchaseRow(), { sessionEvents: [
+      { id: 'e2', eventType: 'SESSION_RESTORED', quantity: 1, reason: 'Wrong day', actorUserId: 'a1', beforeBalance: 7, afterBalance: 8, createdAt: '2026-12-12T00:00:00Z' },
+      { id: 'e1', eventType: 'SESSION_USED', quantity: 3, reason: null, actorUserId: 'a1', beforeBalance: 10, afterBalance: 7, createdAt: '2026-12-11T00:00:00Z' },
+    ] })
+    mount(<PurchasePage />, OPS)
+    const events = await screen.findByTestId('session-events')
+    expect(within(events).getByTestId('session-event-e1')).toHaveTextContent('Sessions used · 3')
+    expect(within(events).getByTestId('session-event-e1')).toHaveTextContent('10 → 7')
+    expect(within(events).getByTestId('session-event-e2')).toHaveTextContent('Sessions restored · 1 · Wrong day')
+  })
+
+  it('no history card without sessionEvents', async () => {
+    detail(purchaseRow(), { sessionEvents: [] })
     mount(<PurchasePage />, OPS)
     await screen.findByTestId('purchase-actions')
-    expect(screen.queryByRole('button', { name: 'Use sessions' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Cancel purchase' })).not.toBeInTheDocument()
+    expect(screen.queryByTestId('session-events')).not.toBeInTheDocument()
   })
 
   it('cancelling needs a reason, and a refund goes through the existing Payments screen', async () => {
@@ -371,18 +407,14 @@ describe('NEW-433: purchase detail and actions', () => {
     expect(screen.queryByTestId('tier-note')).not.toBeInTheDocument()
   })
 
-  it('without the permission at the branch there are no actions', async () => {
-    detail(purchaseRow())
-    mount(<PurchasePage />, withPermissions(frontDeskContext, ['services.view']))
+  it('an action the server did not send is not shown, whatever the CMS permission says', async () => {
+    detail(purchaseRow({ allowedActions: { view: A } as never }))
+    mount(<PurchasePage />, OPS)
     await screen.findByTestId('purchase-actions')
     expect(within(screen.getByTestId('purchase-actions')).queryAllByRole('button')).toHaveLength(0)
   })
 
-  it('the detail route not being built yet is a clean state, a wrong purchase is not found', async () => {
-    vi.spyOn(servicePurchasesApi, 'get').mockResolvedValue({ available: false })
-    mount(<PurchasePage />, OPS)
-    expect(await screen.findByText('Purchase detail not available yet')).toBeInTheDocument()
-    cleanup()
+  it('a wrong purchase is not found', async () => {
     vi.spyOn(servicePurchasesApi, 'get').mockRejectedValue(apiError(404, 'service_purchase_not_found'))
     mount(<PurchasePage />, OPS)
     expect(await screen.findByText(SERVICE_ERROR_COPY.service_purchase_not_found)).toBeInTheDocument()

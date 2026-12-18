@@ -1,4 +1,3 @@
-import { isAxiosError } from 'axios'
 import apiClient from './client'
 import type { ApiResponse } from '@/types'
 import { paymentsApi } from './payments'
@@ -10,8 +9,7 @@ import type { PriceLine } from '@/lib/pricing/types'
  * adds, discounts, rounds or taxes: `lines[]` and `total` are shown as sent, and no tax row is shown when
  * `taxLine` is null. Services do not use plan audience.
  *
- * Routes the contract marks "Next" or that Agent A is still adding (the staff purchase list and detail)
- * live in `servicePurchasesApi` below: a 404 there means "not available yet", never an error screen.
+ * The staff purchase list and detail live in `servicePurchasesApi` below.
  */
 
 export const SERVICES_VIEW = 'services.view'
@@ -152,14 +150,18 @@ export interface ServicePurchase {
   periodEnd?: string | null
   remainingSessions: number | null
   createdAt?: string
-  /** Set by the staff list and detail routes (Planned in the contract). */
+  /** Staff list and detail (Implemented at e13f2dc). */
   serviceName?: string | null
   optionName?: string | null
+  memberId?: string | null
   memberName?: string | null
-  /** The quote the purchase came from: needed to record its payment. Not in the contract's purchase shape yet. */
+  /** The quote the purchase came from: needed to record its payment. */
   quoteId?: string | null
   paymentId?: string | null
-  /** Staff detail: {view, recordPayment, useSession, restoreSession, cancel}. Services have no request tier. */
+  /** Staff list rows carry a short payment and invoice summary; the detail carries them at the top level. */
+  payment?: { id: string; status: string; amount: number | string; method?: string | null } | null
+  invoice?: { id: string; invoiceNo: string; status: string; lines?: InvoiceLine[] } | null
+  /** Staff detail only: {view, recordPayment, useSession, restoreSession, cancel}. Services have no request tier. */
   allowedActions?: Partial<Record<'view' | 'recordPayment' | 'useSession' | 'restoreSession' | 'cancel', ServiceAction>>
 }
 
@@ -171,7 +173,20 @@ export interface SaleResult {
   paymentRequired: boolean
 }
 
-export interface SessionResult { purchaseId: string; status: PurchaseStatus; remainingSessions: number | null; allowedActions?: { use: boolean; restore: boolean } }
+export interface SessionResult { purchaseId: string; status: PurchaseStatus; remainingSessions: number | null; allowedActions?: { use?: ServiceAction; restore?: ServiceAction } }
+
+export interface SessionEvent {
+  id: string
+  eventType: string
+  quantity?: number | null
+  reason?: string | null
+  actorUserId?: string | null
+  beforeBalance?: number | null
+  afterBalance?: number | null
+  createdAt: string
+}
+
+export interface PurchaseDetailPayment { id: string; status: string; amount: number | string; currency?: string; method?: string | null; businessDate?: string; collectedAt?: string | null; collectedBy?: string | null }
 
 export interface ReportParams { branchId: string; from: string; to: string; groupBy: 'service' | 'option' }
 export interface ServiceReportRow { serviceId: string; serviceName: string; optionId?: string | null; optionName?: string | null; revenue: number | string; paymentCount: number; purchaseCount: number }
@@ -265,35 +280,10 @@ export const servicesApi = {
 
 export interface PurchaseListParams { branchId?: string; memberId?: string; status?: PurchaseStatus; page?: number; limit?: number }
 
-/** `null` data = the server has no such route yet (404). Callers show a clean "not available yet" state. */
-export type Maybe<T> = { available: true; data: T } | { available: false }
-
-const unavailableOn404 = async <T>(call: () => Promise<T>): Promise<Maybe<T>> => {
-  try {
-    return { available: true, data: await call() }
-  } catch (err) {
-    if (isAxiosError(err) ? err.response?.status === 404 : (err as { response?: { status?: number } })?.response?.status === 404) {
-      const code = (err as { response?: { data?: { code?: string } } })?.response?.data?.code
-      // A "not found" that names the purchase is a real answer for that id; a bare 404 is a missing route.
-      if (code !== 'service_purchase_not_found') return { available: false }
-    }
-    throw err
-  }
-}
-
-/**
- * The staff purchase list and detail: GET /host/services/purchases and /:purchaseId. Agent A is adding
- * them; until they exist the screens show an empty state. This is the only place that knows the paths.
- */
+/** Staff purchase list and detail: Implemented at e13f2dc, called directly (no "not available" fallback). */
 export const servicePurchasesApi = {
-  list: (params: PurchaseListParams) =>
-    unavailableOn404(async () => {
-      const { data } = await apiClient.get<ApiResponse<{ purchases: ServicePurchase[]; pagination?: Pagination }>>('/host/services/purchases', { params })
-      return data
-    }),
-  get: (purchaseId: string) =>
-    unavailableOn404(async () => {
-      const { data } = await apiClient.get<ApiResponse<{ purchase: ServicePurchase; invoice?: ServiceInvoice | null; payment?: SaleResult['payment'] }>>(`/host/services/purchases/${purchaseId}`)
-      return data
-    }),
+  list: async (params: PurchaseListParams) =>
+    (await apiClient.get<ApiResponse<{ purchases: ServicePurchase[]; pagination?: Pagination }>>('/host/services/purchases', { params })).data,
+  get: async (purchaseId: string) =>
+    (await apiClient.get<ApiResponse<{ purchase: ServicePurchase; payment?: PurchaseDetailPayment | null; invoice?: ServiceInvoice | null; sessionEvents?: SessionEvent[] }>>(`/host/services/purchases/${purchaseId}`)).data,
 }

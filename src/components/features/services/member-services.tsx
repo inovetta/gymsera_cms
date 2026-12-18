@@ -37,7 +37,7 @@ export function SellServiceButton({ memberId, memberName }: { memberId: string; 
   )
 }
 
-/** The member's service purchases (a clean empty state while the server has no staff purchase list). */
+/** The member's service purchases . */
 export function MemberServicesTab({ memberId }: { memberId: string }) {
   const access = useServiceAccess()
   const query = useQuery({
@@ -47,14 +47,13 @@ export function MemberServicesTab({ memberId }: { memberId: string }) {
     retry: false,
   })
   const result = query.data
-  const purchases = result?.available ? result.data.data?.purchases ?? [] : []
+  const purchases = result?.data?.purchases ?? []
   return (
     <Card>
       <CardHeader><CardTitle className="text-base">Services</CardTitle></CardHeader>
       <CardContent>
         {query.isLoading ? <p className="text-sm text-muted-foreground">Loading…</p>
           : query.error ? <p role="alert" className="text-sm text-destructive">{serviceErrorMessage(query.error, 'The services could not be loaded.')}</p>
-          : result && !result.available ? <p className="text-sm text-muted-foreground" data-testid="member-services-unavailable">The list of this member&apos;s services is not available yet.</p>
           : purchases.length === 0 ? <p className="text-sm text-muted-foreground" data-testid="member-services-empty">This member has not bought any services.</p>
           : (
             <ul className="divide-y">

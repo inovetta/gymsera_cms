@@ -20,9 +20,9 @@ import { formatCurrency } from '@/lib/utils'
 import { holdsAtBranch } from '@/lib/access/menu'
 
 /**
- * Services have no request tier. The server's `{allowed:false, reasonCode}` for an action turns the button
- * off and says why; when it sends no answer (the list rows), the permission at the branch decides and the
- * server still enforces.
+ * Services have no request tier. Every button comes from the server's detail `allowedActions`: an action the
+ * server did not send is not shown, `{allowed:false, reasonCode}` shows it off with the reason. The client
+ * computes no permission. (Whether a purchase counts sessions is shown data, not a permission.)
  */
 type ActionKey = keyof NonNullable<ServicePurchase['allowedActions']>
 const REASON_COPY: Record<string, string> = {
@@ -31,12 +31,16 @@ const REASON_COPY: Record<string, string> = {
   service_purchase_not_cancellable: 'The purchase can no longer be cancelled.',
   service_payment_decision_required: 'Verify or reject the waiting payment first.',
   sessions_not_applicable: 'This purchase has no session count.',
+  insufficient_sessions: 'No sessions are left.',
+  restore_exceeds_used_sessions: 'There are no used sessions to give back.',
+  service_purchase_not_found: 'This purchase could not be found.',
 }
 const offReason = (p: ServicePurchase, key: ActionKey): string | null => {
   const a = p.allowedActions?.[key]
-  if (!a || a.allowed !== false) return null
+  if (!a || a.allowed) return null
   return (a.reasonCode && REASON_COPY[a.reasonCode]) || 'Not available right now.'
 }
+const sent = (p: ServicePurchase, key: ActionKey) => !!p.allowedActions?.[key]
 
 function SessionDialog({ open, onOpenChange, mode, pending, error, onConfirm }: {
   open: boolean
@@ -139,9 +143,9 @@ export function PurchaseActions({ purchase, onChanged }: { purchase: ServicePurc
   })
 
   const sessionsCounted = purchase.remainingSessions !== null && purchase.remainingSessions !== undefined
-  const maySessions = purchase.status === 'ACTIVE' && sessionsCounted && access.sessionsAt(purchase.branchId)
-  const mayCancel = (purchase.status === 'PENDING' || purchase.status === 'ACTIVE') && access.cancelAt(purchase.branchId)
-  const mayRecord = purchase.status === 'PENDING' && !purchase.paymentId && holdsAtBranch(access.organization, purchase.branchId, 'payments.record')
+  const maySessions = sessionsCounted && (sent(purchase, 'useSession') || sent(purchase, 'restoreSession'))
+  const mayCancel = sent(purchase, 'cancel')
+  const mayRecord = sent(purchase, 'recordPayment')
   const useOff = offReason(purchase, 'useSession')
   const restoreOff = offReason(purchase, 'restoreSession')
   const cancelOff = offReason(purchase, 'cancel')
@@ -154,8 +158,8 @@ export function PurchaseActions({ purchase, onChanged }: { purchase: ServicePurc
         {mayRecord && <Button size="sm" disabled={!!payOff} title={payOff ?? undefined} onClick={() => setDialog('pay')}>Record payment</Button>}
         {maySessions && (
           <>
-            <Button size="sm" variant="outline" disabled={!!useOff} title={useOff ?? undefined} onClick={() => { session.reset(); setDialog('use') }}>Use sessions</Button>
-            <Button size="sm" variant="outline" disabled={!!restoreOff} title={restoreOff ?? undefined} onClick={() => { session.reset(); setDialog('restore') }}>Restore sessions</Button>
+            {sent(purchase, 'useSession') && <Button size="sm" variant="outline" disabled={!!useOff} title={useOff ?? undefined} onClick={() => { session.reset(); setDialog('use') }}>Use sessions</Button>}
+            {sent(purchase, 'restoreSession') && <Button size="sm" variant="outline" disabled={!!restoreOff} title={restoreOff ?? undefined} onClick={() => { session.reset(); setDialog('restore') }}>Restore sessions</Button>}
           </>
         )}
         {mayCancel && <Button size="sm" variant="outline" disabled={!!cancelOff} title={cancelOff ?? undefined} onClick={() => { cancel.reset(); setDialog('cancel') }}>Cancel purchase</Button>}
