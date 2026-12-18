@@ -28,7 +28,7 @@ export default function FamilyDetailPage() {
   const { toast } = useToast()
   const queryClient = useQueryClient()
   const [dialog, setDialog] = useState<Dialog | null>(null)
-  const [pending, setPending] = useState<string | null | undefined>(undefined)
+  const [pending, setPending] = useState<{ summary: string | null; requestId: string | null } | undefined>(undefined)
   const query = useQuery({ queryKey: ['family', id], queryFn: () => familyApi.getFamily(id), enabled: access.view, retry: false })
   const found = query.data?.data
   const family = found?.family
@@ -40,7 +40,7 @@ export default function FamilyDetailPage() {
 
   const close = () => setDialog(null)
   const changed = (message?: string) => () => { close(); queryClient.invalidateQueries({ queryKey: ['family', id] }); queryClient.invalidateQueries({ queryKey: ['families'] }); if (message) toast({ title: message }) }
-  const outcome = (message: string) => (o: Outcome) => { changed(o.pending ? undefined : message)(); if (o.pending) setPending(o.summary ?? null) }
+  const outcome = (message: string) => (o: Outcome) => { changed(o.pending ? undefined : message)(); if (o.pending) setPending({ summary: o.summary ?? null, requestId: o.requestId ?? null }) }
 
   /** A button is offered unless the server said not allowed; a refused one stays visible, off, with the reason. */
   const Btn = ({ k, label, onClick, needs = manage, variant = 'outline' }: { k: FamilyActionKey; label: string; onClick: () => void; needs?: boolean; variant?: 'outline' | 'ghost' }) => {
@@ -56,7 +56,7 @@ export default function FamilyDetailPage() {
 
   return (
     <FamilyShell title={family ? (payer ?? 'Family') : 'Family'} tabs={false}>
-      {pending !== undefined && <div className="mb-4"><SubmittedForApprovalNotice summary={pending} /></div>}
+      {pending !== undefined && <div className="mb-4"><SubmittedForApprovalNotice summary={pending.summary} requestId={pending.requestId} /></div>}
       {query.isLoading ? <Skeleton className="h-48 rounded-lg" /> :
         query.error ? <ErrorState error={query.error} what="this family" onRetry={() => query.refetch()} messageOverride={familyErrorMessage(query.error, 'The family could not be loaded.')} /> :
         family && (
@@ -94,7 +94,7 @@ export default function FamilyDetailPage() {
           </div>
         )}
       {family && dialog?.kind === 'add' && <AddMemberDialog family={family} members={members} onClose={close} onDone={outcome('Member added')} />}
-      {family && dialog?.kind === 'prepare' && <PrepareDeskMemberDialog family={family} members={members} onClose={close} onDone={changed('Place prepared')} />}
+      {family && dialog?.kind === 'prepare' && <PrepareDeskMemberDialog family={family} members={members} onClose={close} onDone={outcome('Place prepared')} onStale={() => queryClient.invalidateQueries({ queryKey: ['family', id] })} />}
       {family && dialog?.kind === 'remove' && <RemoveMemberDialog family={family} member={dialog.member} onClose={close} onDone={outcome('Member removed')} />}
       {family && dialog?.kind === 'replace' && <ReplaceMemberDialog family={family} member={dialog.member} onClose={close} onDone={outcome('Member replaced')} />}
       {family && dialog?.kind === 'freeze' && <FreezeDialog family={family} member={dialog.member} onClose={close} onDone={outcome('Freeze recorded')} />}

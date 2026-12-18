@@ -90,7 +90,9 @@ export interface ApprovalOutcome {
  */
 export const readApprovalOutcome = (response: { status: number; data?: unknown }): ApprovalOutcome => {
   if (response.status !== 202) return { pending: false, requestId: null, summary: null }
-  const body = (response.data as { data?: Record<string, unknown> } | undefined)?.data ?? {}
+  // Enveloped `{data:{...}}` or the flat `{status:"PENDING",requestId}` the family actions answer with.
+  const raw = response.data as ({ data?: Record<string, unknown> } & Record<string, unknown>) | undefined
+  const body: Record<string, unknown> = raw?.data && typeof raw.data === 'object' ? raw.data : raw ?? {}
   const id = body.approvalRequestId ?? body.requestId
   return {
     pending: true,

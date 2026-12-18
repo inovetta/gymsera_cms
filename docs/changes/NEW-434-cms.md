@@ -73,3 +73,9 @@ Contract gaps, for the owner:
 1. **Staff-side invitations do not exist.** The doc lists only payer routes (`POST /me/families/:id/invitations`) for inviting an account into an active family's slot. There is no `/host/` route, so the CMS cannot send that invitation: for an existing account, the payer sends it in the app and staff then add them here. If staff should send it, the server needs a host invitation route.
 2. `POST /actions/members.create` for `familyMemberAddQuoteId` returns 202 `{status:"PENDING",requestId}` flat, or 200 `{status:"EXECUTED",requestId:null,result}`; the CMS reads only the HTTP status.
 3. `POST .../members/contactless` takes no idempotency key.
+
+## Contract 9803004 (slot-occupied, request-tier 202)
+- `409 family_slot_occupied` (a repeat of a contactless request): the message is "This slot already has a member. Refresh the family." and the roster is reloaded.
+- Request-tier 202 `{status:"PENDING",requestId}` (family add and desk member, via `POST /actions/members.create`): the CMS reads `requestId` (flat or enveloped) and shows "Submitted for approval" with the request id. A direct call answers 200 `{status:"EXECUTED",requestId:null,result}`.
+- The desk-member dialog picks direct or request from the `members.create` tier; the request payload is `{familyDraftId (the family id), slotNumber, relationship, fullName, dateOfBirth?, gender?, noContact:true, deskConsent}`.
+- Staff-side invitations: no route, by decision. Payers invite in the app; staff add accepted or desk-consented members.

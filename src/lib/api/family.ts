@@ -309,6 +309,13 @@ export const familyApi = {
   /** Implemented at c51fa82. Never a user id: an existing person is found by verified `email` and must have accepted the slot's invitation. */
   contactless: (familyId: string, body: { slotNumber: number; relationship: Relationship; contactlessMember: ContactlessMember; deskConsent: DeskConsent }) =>
     post<PreparedSlot>(`/host/families/${familyId}/members/contactless`, body),
+  /** Request tier of a desk member: `POST /actions/members.create` (202 `{status:"PENDING",requestId}`; 200 `{status:"EXECUTED",requestId:null,result}` when direct). `familyDraftId` is the family id. */
+  requestContactless: (branchId: string, familyId: string, body: { slotNumber: number; relationship: Relationship; contactlessMember: ContactlessMember; deskConsent: DeskConsent }, idempotencyKey: string): Promise<AxiosResponse> =>
+    apiClient.post('/actions/members.create', {
+      branchId,
+      payload: { familyDraftId: familyId, slotNumber: body.slotNumber, relationship: body.relationship, ...body.contactlessMember, deskConsent: body.deskConsent },
+      idempotencyKey,
+    }),
   addQuote: (familyId: string, body: { identityType: Identity; slotNumber: number; email?: string; contactlessMember?: ContactlessMember; relationship: Relationship; deskConsent?: DeskConsent }) =>
     post<ChangePreview>(`/host/families/${familyId}/members/add-quote`, body),
   /** Request tier of an add: `POST /actions/members.create` with `familyMemberAddQuoteId`; 202 PENDING, or 200 EXECUTED when the tier is direct. */

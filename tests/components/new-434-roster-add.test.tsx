@@ -3,6 +3,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { AddMemberDialog, PrepareDeskMemberDialog, RemoveMemberDialog } from '@/components/features/family/roster-dialogs'
+import { actionsApi } from '@/lib/pricing/approval-tier'
 import { familyApi, type FamilyMemberRow, type FamilySummary } from '@/lib/api/family'
 import { ok } from '../fixtures/team'
 
@@ -35,7 +36,7 @@ describe('Add a member', () => {
     expect(await screen.findByTestId('amount-delta')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Add to family' }))
     await waitFor(() => expect(add).toHaveBeenCalledWith('fam-1', { quoteId: 'q-1', idempotencyKey: expect.any(String) }))
-    await waitFor(() => expect(onDone).toHaveBeenCalledWith({ pending: false, summary: null }))
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith({ pending: false, summary: null, requestId: null }))
   })
 
   it('a desk-consented person is quoted with the stored consent shape and no contact fields', async () => {
@@ -67,7 +68,7 @@ describe('Add a member', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Add to family' }))
     await waitFor(() => expect(requestAdd).toHaveBeenCalledWith('branch-1', 'q-1', expect.any(String)))
     expect(add).not.toHaveBeenCalled()
-    await waitFor(() => expect(onDone).toHaveBeenCalledWith(expect.objectContaining({ pending: true })))
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith(expect.objectContaining({ pending: true, requestId: 'req-1' })))
   })
 
   it('a not-ready answer says who has not accepted', async () => {
@@ -81,7 +82,44 @@ describe('Add a member', () => {
 })
 
 describe('Prepare a desk member', () => {
+  const tier = (t: 'DIRECT' | 'REQUEST') => vi.spyOn(actionsApi, 'available').mockResolvedValue(ok({ actions: [{ actionKey: 'members.create', tier: t }] }) as never)
+  const fill = () => {
+    fireEvent.change(screen.getByLabelText(/Full name/), { target: { value: 'Kid One' } })
+    fireEvent.click(screen.getByRole('checkbox'))
+    fireEvent.change(screen.getByLabelText(/Consent note/), { target: { value: 'Parent present at desk' } })
+    fireEvent.change(screen.getByLabelText(/Relationship/), { target: { value: 'CHILD' } })
+  }
+
+  it('request tier: posts to /actions/members.create and hands back the request id', async () => {
+    tier('REQUEST')
+    const direct = vi.spyOn(familyApi, 'contactless')
+    const req = vi.spyOn(familyApi, 'requestContactless').mockResolvedValue({ status: 202, data: { status: 'PENDING', requestId: 'req-77' } } as never)
+    const onDone = vi.fn()
+    wrap(<PrepareDeskMemberDialog family={family} members={members} onClose={vi.fn()} onDone={onDone} />)
+    fill()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save consent' })).not.toBeDisabled())
+    fireEvent.click(screen.getByRole('button', { name: 'Save consent' }))
+    await waitFor(() => expect(req).toHaveBeenCalledWith('branch-1', 'fam-1', expect.objectContaining({ slotNumber: 4 }), expect.any(String)))
+    expect(direct).not.toHaveBeenCalled()
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith({ pending: true, summary: null, requestId: 'req-77' }))
+  })
+
+  it('a repeat for a taken slot says so in words and reloads the roster', async () => {
+    tier('DIRECT')
+    vi.spyOn(familyApi, 'contactless').mockRejectedValue({ isAxiosError: true, response: { status: 409, data: { success: false, code: 'family_slot_occupied', error: { code: 'family_slot_occupied' } } } })
+    const onStale = vi.fn()
+    const onDone = vi.fn()
+    wrap(<PrepareDeskMemberDialog family={family} members={members} onClose={vi.fn()} onDone={onDone} onStale={onStale} />)
+    fill()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save consent' })).not.toBeDisabled())
+    fireEvent.click(screen.getByRole('button', { name: 'Save consent' }))
+    expect(await screen.findByTestId('prepare-error')).toHaveTextContent('This slot already has a member. Refresh the family.')
+    expect(onStale).toHaveBeenCalledTimes(1)
+    expect(onDone).not.toHaveBeenCalled()
+  })
+
   it('posts the contactless body to the real route with the first free place', async () => {
+    tier('DIRECT')
     const contactless = vi.spyOn(familyApi, 'contactless').mockResolvedValue(ok({ familyMemberId: 'm9', memberId: 'u9', slotNumber: 4, state: 'DESK_CONSENTED' }) as never)
     const onDone = vi.fn()
     wrap(<PrepareDeskMemberDialog family={family} members={members} onClose={vi.fn()} onDone={onDone} />)
@@ -90,6 +128,7 @@ describe('Prepare a desk member', () => {
     fireEvent.click(screen.getByRole('checkbox'))
     fireEvent.change(screen.getByLabelText(/Consent note/), { target: { value: 'Parent present at desk' } })
     fireEvent.change(screen.getByLabelText(/Relationship/), { target: { value: 'CHILD' } })
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save consent' })).not.toBeDisabled())
     fireEvent.click(screen.getByRole('button', { name: 'Save consent' }))
     await waitFor(() => expect(contactless).toHaveBeenCalledWith('fam-1', {
       slotNumber: 4, relationship: 'CHILD', contactlessMember: { fullName: 'Kid One', noContact: true }, deskConsent: { confirmed: true, note: 'Parent present at desk' },
@@ -119,5 +158,21 @@ describe('Remove a member', () => {
     fireEvent.change(screen.getByLabelText(/Reason/), { target: { value: 'Left the area for good' } })
     fireEvent.click(screen.getByRole('button', { name: 'Remove from family' }))
     await waitFor(() => expect(remove).toHaveBeenCalledWith('fam-1', 'm2', { reason: 'Left the area for good', idempotencyKey: expect.any(String) }))
+  })
+})
+
+describe('Sent for approval', () => {
+  it('reads requestId from the flat 202 body and from the enveloped one', async () => {
+    const { readApprovalOutcome } = await import('@/lib/api/approvals')
+    expect(readApprovalOutcome({ status: 202, data: { status: 'PENDING', requestId: 'r1' } }).requestId).toBe('r1')
+    expect(readApprovalOutcome({ status: 202, data: { data: { status: 'PENDING', requestId: 'r2' } } }).requestId).toBe('r2')
+    expect(readApprovalOutcome({ status: 200, data: { status: 'EXECUTED', requestId: null } })).toEqual({ pending: false, requestId: null, summary: null })
+  })
+
+  it('the notice shows the request id', async () => {
+    const { SubmittedForApprovalNotice } = await import('@/components/features/approvals/submitted-for-approval-notice')
+    render(<SubmittedForApprovalNotice requestId="req-9" />)
+    expect(screen.getByText('Submitted for approval')).toBeInTheDocument()
+    expect(screen.getByTestId('approval-request-id')).toHaveTextContent('req-9')
   })
 })

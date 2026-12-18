@@ -12,7 +12,7 @@ export const FAMILY_ERROR_COPY: Record<string, string> = {
   family_minimum_not_met: 'There are not enough members to start this family. Add more people, or use a plan that allows a smaller start.',
   family_payment_unverified: 'The payment for this family has not been verified yet.',
   family_members_not_ready: 'Some people have not accepted yet. The family can be priced once everyone has accepted or been added at the desk.',
-  family_slot_occupied: 'That place in the family already has an invitation or a member. Choose another place.',
+  family_slot_occupied: 'This slot already has a member. Refresh the family.',
   member_subscription_exists: 'This person already has a membership that overlaps. They cannot be added to a family until it ends.',
   family_member_identity_incomplete: "This person's details or consent are not complete yet.",
   family_already_active: 'This family is already active.',

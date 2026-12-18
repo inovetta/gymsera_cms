@@ -49,7 +49,7 @@ export function ChangeFlow({ title, description, children, inputsValid, autoPrev
   confirmLabel: string
   onClose: () => void
   /** `pending` is true when the server answered 202: it was sent for approval, not done. */
-  onDone: (outcome: { pending: boolean; summary?: string | null }) => void
+  onDone: (outcome: { pending: boolean; summary?: string | null; requestId?: string | null }) => void
 }) {
   const [preview, setPreview] = useState<ChangePreview | null>(null)
   const [reason, setReason] = useState('')
@@ -66,7 +66,7 @@ export function ChangeFlow({ title, description, children, inputsValid, autoPrev
       if (!attempt.current || attempt.current.quote !== id) attempt.current = { quote: id, key: newIdempotencyKey() }
       return apply(p, attempt.current.key, reason.trim())
     },
-    onSuccess: (res) => { attempt.current = null; const o = readApprovalOutcome(res); onDone({ pending: o.pending, summary: o.summary }) },
+    onSuccess: (res) => { attempt.current = null; const o = readApprovalOutcome(res); onDone({ pending: o.pending, summary: o.summary, requestId: o.requestId }) },
     onError: (err) => { if (isFamilyRequote(err)) { attempt.current = null; price.mutate() } },
   })
   const reasonOk = !needsReason || reason.trim().length >= REASON_MIN

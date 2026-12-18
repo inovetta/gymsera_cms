@@ -17,13 +17,14 @@ import { ScrollDialog, ScrollDialogBody, ScrollDialogDescription, ScrollDialogFo
 import { readApprovalOutcome } from '@/lib/api/approvals'
 import { newIdempotencyKey } from '@/lib/api/idempotency'
 import { familyApi, type FamilyMemberRow, type FamilyQuote, type FamilySummary, type Relationship } from '@/lib/api/family'
+import { serverCode } from '@/lib/api/request-errors'
 import { actionsApi, routeFor } from '@/lib/pricing/approval-tier'
 import { familyErrorMessage, isFamilyRequote } from '@/lib/family/errors'
 import { REASON_MIN } from '@/lib/family/view'
 import { useFamilyOptions } from '@/hooks/use-family-options'
 import { formatCurrency } from '@/lib/utils'
 
-export type Outcome = { pending: boolean; summary?: string | null }
+export type Outcome = { pending: boolean; summary?: string | null; requestId?: string | null }
 
 /** Places that can take a new person now: an accepted invitation (existing account) or desk consent (no contact details). */
 const READY_STATE = { EXISTING_USER: 'ACCEPTED', CONTACTLESS: 'DESK_CONSENTED' } as const
@@ -62,19 +63,29 @@ export function AddMemberDialog({ family, members, onClose, onDone }: { family: 
 }
 
 /** Reception prepares a place for someone with no phone or email (c51fa82): desk consent is recorded now, the price comes when they are added. */
-export function PrepareDeskMemberDialog({ family, members, onClose, onDone }: { family: FamilySummary; members: FamilyMemberRow[]; onClose: () => void; onDone: () => void }) {
+export function PrepareDeskMemberDialog({ family, members, onClose, onDone, onStale }: { family: FamilySummary; members: FamilyMemberRow[]; onClose: () => void; onDone: (o: Outcome) => void; onStale?: () => void }) {
   const [who, setWho] = useState({ ...emptyIdentity(), identity: 'CONTACTLESS' as const })
   const used = new Set(members.filter((m) => !GONE.has(m.state)).map((m) => m.slotNumber))
   let firstFree = 2
   while (used.has(firstFree)) firstFree += 1
   const [slot, setSlot] = useState('')
   const slotNumber = Number(slot || firstFree)
+  const tiers = useQuery({ queryKey: ['family-tier', family.branchId], queryFn: () => actionsApi.available(family.branchId), staleTime: 60_000, retry: false })
+  const direct = tiers.data?.data?.actions?.find((a) => a.actionKey === 'members.create')?.tier === 'DIRECT'
+  const attempt = useRef<string | null>(null)
   const prepare = useMutation({
-    mutationFn: () => {
+    mutationFn: async (): Promise<Outcome> => {
       const { contactlessMember, deskConsent } = identityBody(who)
-      return familyApi.contactless(family.id, { slotNumber, relationship: who.relationship as Relationship, contactlessMember: contactlessMember!, deskConsent: deskConsent! })
+      const body = { slotNumber, relationship: who.relationship as Relationship, contactlessMember: contactlessMember!, deskConsent: deskConsent! }
+      // The direct route has no idempotency key: a repeat answers 409 family_slot_occupied. The request tier does take one.
+      if (direct) { await familyApi.contactless(family.id, body); return { pending: false } }
+      attempt.current = attempt.current ?? newIdempotencyKey()
+      const o = readApprovalOutcome(await familyApi.requestContactless(family.branchId, family.id, body, attempt.current))
+      return { pending: o.pending, summary: o.summary, requestId: o.requestId }
     },
-    onSuccess: () => onDone(),
+    onSuccess: (o) => { attempt.current = null; onDone(o) },
+    // Already taken (a repeat, or someone else): nothing was created, so reload the roster and say so.
+    onError: (err) => { if (serverCode(err) === 'family_slot_occupied') onStale?.() },
   })
   return (
     <ScrollDialog open onOpenChange={(o) => !o && onClose()} size="md">
@@ -87,7 +98,7 @@ export function PrepareDeskMemberDialog({ family, members, onClose, onDone }: { 
         {prepare.error && <p role="alert" className="text-sm text-destructive" data-testid="prepare-error">{familyErrorMessage(prepare.error, 'The place could not be prepared.')}</p>}
       </ScrollDialogBody>
       <ScrollDialogFooter><Button variant="outline" onClick={onClose}>Cancel</Button>
-        <Button loading={prepare.isPending} disabled={!identityValid(who) || slotNumber < 2} onClick={() => prepare.mutate()}>Save consent</Button></ScrollDialogFooter>
+        <Button loading={prepare.isPending} disabled={!identityValid(who) || slotNumber < 2 || tiers.isLoading} onClick={() => prepare.mutate()}>Save consent</Button></ScrollDialogFooter>
     </ScrollDialog>
   )
 }
@@ -119,7 +130,7 @@ export function FreezeDialog({ family, member, onClose, onDone }: { family: Fami
   const [reason, setReason] = useState('')
   const freeze = useMutation({
     mutationFn: () => familyApi.freeze(family.id, member.familyMemberId, { freezeFrom: from, freezeTo: to, reason: reason.trim() }),
-    onSuccess: (res) => { const o = readApprovalOutcome(res); onDone({ pending: o.pending, summary: o.summary }) },
+    onSuccess: (res) => { const o = readApprovalOutcome(res); onDone({ pending: o.pending, summary: o.summary, requestId: o.requestId }) },
   })
   const ok = !!from && !!to && to >= from && reason.trim().length >= REASON_MIN
   return (
@@ -178,7 +189,7 @@ export function RenewDialog({ family, onClose, onDone }: { family: FamilySummary
       if (route === 'direct') return familyApi.renew(family.id, { quoteId: q.quoteId, idempotencyKey: key })
       return familyApi.requestRenew(family.branchId, { subscriptionId: family.primarySubscriptionId as string, familySubscriptionId: family.id, quoteId: q.quoteId }, key)
     },
-    onSuccess: (res) => { attempt.current = null; const o = readApprovalOutcome(res); onDone({ pending: o.pending, summary: o.summary }) },
+    onSuccess: (res) => { attempt.current = null; const o = readApprovalOutcome(res); onDone({ pending: o.pending, summary: o.summary, requestId: o.requestId }) },
     onError: (err) => { if (isFamilyRequote(err)) { attempt.current = null; quoteIt.mutate() } },
   })
   const cannotRequest = route === 'approval' && !family.primarySubscriptionId
@@ -208,7 +219,7 @@ export function RenewDialog({ family, onClose, onDone }: { family: FamilySummary
 }
 
 export function CancelFamilyDialog({ family, onClose, onDone }: { family: FamilySummary; onClose: () => void; onDone: (o: Outcome) => void }) {
-  const cancel = useMutation({ mutationFn: (reason: string) => familyApi.cancel(family.id, { reason }), onSuccess: (res) => { const o = readApprovalOutcome(res); onDone({ pending: o.pending, summary: o.summary }) } })
+  const cancel = useMutation({ mutationFn: (reason: string) => familyApi.cancel(family.id, { reason }), onSuccess: (res) => { const o = readApprovalOutcome(res); onDone({ pending: o.pending, summary: o.summary, requestId: o.requestId }) } })
   return (
     <ReasonDialog open onOpenChange={(o) => !o && onClose()} title="Cancel this family?"
       description="The payer's membership and every member's membership stop. Money already taken is not returned automatically: check the refund quote and refund from Payments."
