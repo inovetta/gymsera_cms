@@ -57,11 +57,12 @@ export default function FamiliesPage() {
         families.length === 0 ? <EmptyState title="No families yet" description="Families you sell will appear here." /> : (
           <>
             <Table data-testid="families-table">
-              <TableHeader><TableRow><TableHead>Plan</TableHead><TableHead>People</TableHead><TableHead>Status</TableHead><TableHead>Started</TableHead></TableRow></TableHeader>
+              <TableHeader><TableRow><TableHead>Plan</TableHead><TableHead>Payer</TableHead><TableHead>People</TableHead><TableHead>Status</TableHead><TableHead>Started</TableHead></TableRow></TableHeader>
               <TableBody>
                 {families.map((f) => (
                   <TableRow key={f.id} data-testid={`family-row-${f.id}`}>
                     <TableCell><Link className="font-medium underline-offset-4 hover:underline" href={`/gym/family/${f.id}`}>{f.planName ?? 'Family'}</Link></TableCell>
+                    <TableCell data-testid={`payer-${f.id}`}>{f.primaryName || '—'}</TableCell>
                     <TableCell>{f.memberCount ?? '—'}</TableCell>
                     <TableCell><Badge variant="outline">{FAMILY_STATUS_LABEL[f.state] ?? f.state}</Badge></TableCell>
                     <TableCell>{f.createdAt ? formatDate(f.createdAt) : '—'}</TableCell>

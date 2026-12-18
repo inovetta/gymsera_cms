@@ -1,7 +1,6 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import QRCode from 'qrcode'
 import Link from 'next/link'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { Printer } from 'lucide-react'
@@ -84,26 +83,7 @@ export function FreezeDialog({ family, member, onClose, onDone }: { family: Fami
   )
 }
 
-/**
- * Draws a QR code in the browser from the token. The token is held in memory only to draw the picture: it is never
- * written as text, put in an attribute, logged or sent to any service (`qrcode` runs locally).
- */
-function QrCode({ token }: { token: string }) {
-  const [src, setSrc] = useState<string | null>(null)
-  const [failed, setFailed] = useState(false)
-  useEffect(() => {
-    let live = true
-    QRCode.toDataURL(token, { margin: 1, width: 192, errorCorrectionLevel: 'M' })
-      .then((url) => { if (live) setSrc(url) })
-      .catch(() => { if (live) setFailed(true) })
-    return () => { live = false }
-  }, [token])
-  if (failed) return <p role="alert" className="text-xs text-destructive" data-testid="qr-error">The QR code could not be drawn.</p>
-  // eslint-disable-next-line @next/next/no-img-element
-  return src ? <img src={src} alt="Membership QR code" width={192} height={192} className="mx-auto" data-testid="qr-image" /> : <div className="mx-auto h-48 w-48" data-testid="qr-slot" />
-}
-
-/** The card to print for one person. Name, plan, branch and dates come from the server; the QR is drawn locally. */
+/** The card to print for one person. Everything on it comes from the server. There is no QR: check-in codes are short-lived and single-use, so they are never printed. */
 export function PrintCardDialog({ family, member, onClose }: { family: FamilySummary; member: FamilyMemberRow; onClose: () => void }) {
   const card = useQuery({ queryKey: ['family-card', family.id, member.familyMemberId], queryFn: () => familyApi.printCard(family.id, member.familyMemberId), retry: false, gcTime: 0, staleTime: 0 })
   const c = card.data?.data
@@ -117,7 +97,7 @@ export function PrintCardDialog({ family, member, onClose }: { family: FamilySum
           <div className="rounded-md border p-4 text-center print:border-0" data-testid="print-card">
             <p className="text-lg font-semibold" data-testid="card-name">{c.memberName}</p>
             <p className="text-sm text-muted-foreground">{c.planName}{c.branchName ? ` · ${c.branchName}` : ''}</p>
-            <div className="my-4">{c.qrToken ? <QrCode token={c.qrToken} /> : <p className="text-xs text-muted-foreground" data-testid="no-qr">No QR code for this person.</p>}</div>
+            {c.deskCode && <p className="my-4 font-mono text-2xl tracking-widest" data-testid="card-desk-code">{c.deskCode}</p>}
             {c.validUntil && <p className="text-xs text-muted-foreground">Valid until {c.validUntil}</p>}
           </div>
         )}

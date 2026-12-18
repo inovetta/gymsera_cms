@@ -142,6 +142,8 @@ export interface FamilySummary {
   planName?: string | null
   pricingOptionId?: string | null
   primaryUserId?: string | null
+  /** Payer name on list rows; the server omits or redacts it without members.pii.view. */
+  primaryName?: string | null
   primarySubscriptionId?: string | null
   paymentId?: string | null
   invoiceId?: string | null
@@ -178,8 +180,7 @@ export interface ChangePreview {
 export interface PrintCard {
   memberId: string
   memberName?: string | null
-  qrToken?: string
-  expiresAt?: string | null
+  deskCode?: string | null
   branchName?: string
   planName?: string
   validUntil?: string

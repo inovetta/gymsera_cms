@@ -18,7 +18,6 @@ import { plansApi } from '@/lib/api/plans'
 import { meApi, type MyContext } from '@/lib/api/me'
 import { FAMILY_ERROR_COPY } from '@/lib/family/errors'
 import { ok } from '../fixtures/team'
-import QRCode from 'qrcode'
 import { frontDeskContext, withPermissions } from '../fixtures/context'
 
 configure({ asyncUtilTimeout: 4000 })
@@ -26,7 +25,6 @@ const toast = vi.hoisted(() => vi.fn())
 vi.mock('next/navigation', () => ({ useParams: () => ({ id: 'f1' }), usePathname: () => '/gym/family', useRouter: () => ({ push: vi.fn() }) }))
 vi.mock('next/link', () => ({ default: ({ href, children, ...r }: any) => <a href={href} {...r}>{children}</a> }))
 vi.mock('@/components/layout/header', () => ({ Header: () => <div /> }))
-vi.mock('qrcode', () => ({ default: { toDataURL: vi.fn().mockResolvedValue('data:image/png;base64,QUJD') } }))
 vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast }) }))
 vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: { id: 'me', role: 'MEMBER' }, isPlatformAdmin: false, isGymHost: false }) }))
 
@@ -48,7 +46,7 @@ const MEMBERS: FamilyMemberRow[] = [
   { familyMemberId: 'm1', slotNumber: 1, displayName: 'Ali Raza', relationship: 'OTHER', state: 'ACTIVE', status: 'ACTIVE', memberSubscriptionId: 's1', branchId: 'branch-1', allowedActions: { freeze: { allowed: true }, remove: { allowed: false, reasonCode: 'permission_denied' }, replace: { allowed: true }, printCard: { allowed: true } } },
   { familyMemberId: 'm2', slotNumber: 2, displayName: 'Sara Raza', relationship: 'SPOUSE', state: 'DESK_CONSENTED', status: 'ACTIVE', memberSubscriptionId: 's2', branchId: 'branch-1', allowedActions: { freeze: { allowed: true }, remove: { allowed: true }, replace: { allowed: true }, printCard: { allowed: true } } },
 ]
-const FAMILY = { id: 'f1', state: 'ACTIVE', branchId: 'branch-1', familyPlanId: 'fp1', planName: 'Family of 4', pricingOptionId: 'po1', primaryUserId: 'u1', primarySubscriptionId: 'sub1', paymentId: 'pay1', invoiceId: 'inv1', memberCount: 2, createdAt: '2027-01-02T00:00:00Z' }
+const FAMILY = { id: 'f1', primaryName: 'Ali Raza', state: 'ACTIVE', branchId: 'branch-1', familyPlanId: 'fp1', planName: 'Family of 4', pricingOptionId: 'po1', primaryUserId: 'u1', primarySubscriptionId: 'sub1', paymentId: 'pay1', invoiceId: 'inv1', memberCount: 2, createdAt: '2027-01-02T00:00:00Z' }
 const detail = (over: Record<string, unknown> = {}) => vi.spyOn(familyApi, 'getFamily').mockResolvedValue(av({ family: FAMILY, members: MEMBERS, allowedActions: { add: { allowed: true }, cancel: { allowed: true }, refund: { allowed: true }, renew: { allowed: true } }, ...over }) as never)
 
 const SELLER = withPermissions(frontDeskContext, ['family.view', 'members.create'])
@@ -242,6 +240,7 @@ describe('NEW-434: roster', () => {
     vi.spyOn(familyApi, 'listFamilies').mockResolvedValue(av({ families: [FAMILY], pagination: { page: 1, limit: 20, total: 1 } }) as never)
     mount(<FamiliesPage />)
     expect(await screen.findByTestId('family-row-f1')).toHaveTextContent('Family of 4')
+    expect(screen.getByTestId('payer-f1')).toHaveTextContent('Ali Raza')
     cleanup()
     vi.spyOn(familyApi, 'listFamilies').mockResolvedValue({ available: false })
     mount(<FamiliesPage />)
@@ -368,18 +367,31 @@ describe('NEW-434: roster', () => {
     expect(freeze).toHaveBeenCalledWith('f1', 'm2', { freezeFrom: '2027-01-10', freezeTo: '2027-01-20', reason: 'Travelling' })
   })
 
-  it('print card draws the QR locally from the token and never writes the token as text', async () => {
+  it('print card shows name, plan, branch, valid-until and the desk code: no QR, no token text', async () => {
     detail()
-    vi.spyOn(familyApi, 'printCard').mockResolvedValue(ok({ memberId: 'm2', memberName: 'Sara Raza', qrToken: 'SECRET-QR-TOKEN-123', planName: 'Family of 4', branchName: 'Uptown', validUntil: '2027-02-01' }) as never)
+    vi.spyOn(familyApi, 'printCard').mockResolvedValue(ok({ memberId: 'm2', memberName: 'Sara Raza', deskCode: 'A-4471', planName: 'Family of 4', branchName: 'Uptown', validUntil: '2027-02-01', generatedAt: '2026-12-18T10:00:00Z', qrToken: 'SECRET-QR-TOKEN-123' }) as never)
     const log = vi.spyOn(console, 'log').mockImplementation(() => {})
     mount(<FamilyDetailPage />)
     fireEvent.click(within(await screen.findByTestId('member-m2')).getByRole('button', { name: 'Print card' }))
     expect(await screen.findByTestId('card-name')).toHaveTextContent('Sara Raza')
-    const img = await screen.findByTestId('qr-image')
-    expect(img.getAttribute('src')).toBe('data:image/png;base64,QUJD')
-    expect(QRCode.toDataURL).toHaveBeenCalledWith('SECRET-QR-TOKEN-123', expect.any(Object))
+    const card = screen.getByTestId('print-card')
+    expect(card).toHaveTextContent('Family of 4')
+    expect(card).toHaveTextContent('Uptown')
+    expect(card).toHaveTextContent('Valid until 2027-02-01')
+    expect(screen.getByTestId('card-desk-code')).toHaveTextContent('A-4471')
+    expect(screen.queryByTestId('qr-image')).toBeNull()
+    expect(card.querySelector('img')).toBeNull()
     expect(document.body.innerHTML).not.toContain('SECRET-QR-TOKEN-123')
     expect(log).not.toHaveBeenCalled()
+  })
+
+  it('print card without a desk code shows no code line', async () => {
+    detail()
+    vi.spyOn(familyApi, 'printCard').mockResolvedValue(ok({ memberId: 'm2', memberName: 'Sara Raza', deskCode: null, planName: 'Family of 4', branchName: 'Uptown', validUntil: '2027-02-01' }) as never)
+    mount(<FamilyDetailPage />)
+    fireEvent.click(within(await screen.findByTestId('member-m2')).getByRole('button', { name: 'Print card' }))
+    await screen.findByTestId('card-name')
+    expect(screen.queryByTestId('card-desk-code')).toBeNull()
   })
 
   it('print card: a person with no active membership gets words', async () => {

@@ -41,14 +41,14 @@ roster family and member shapes; desk plan picker `forSale=true`; relationship `
 200 or 202 handled on every action; `collectionMethod` CASH|CARD|BANK_TRANSFER|ONLINE|POS; report rows `{key,label,...}`; staff link `/host/families/:familyId`;
 manual concession (`subscriptions.discount.apply`) and joining-fee waiver (`payments.waive_joining_fee` with a reason) on the staff family quote.
 
-QR: `qrcode` 1.5.4 (MIT) draws the print-card code in the browser. The token is held in memory only to draw it: it is not written as text, logged, or sent anywhere.
-`npm audit` on the lockfile: 20 vulnerabilities before and after (14 moderate, 4 high, 2 critical), none in `qrcode` or its dependencies; a fresh install of `qrcode` alone reports 0.
+Print card: name, plan, branch, valid-until and the desk code when the server sends one. No QR is drawn or printed (check-in codes are 60-second single-use); no token text is shown. Members page has a "Sell family plan" button for `members.create`; the sidebar item stays on `family.view`.
 
-## Contract gaps still open
-1. **Waiver field names on the family staff quote.** The contract says a waiver "requires `payments.waive_joining_fee` and a reason" but names no body fields. The CMS sends `waiveJoiningFee: true` and `reason`, as the individual staff quote does. Please confirm.
-2. **Payer name on the roster list.** The decided family shape has `primaryUserId` but no name, so the list shows plan, people, state and start date. Needed on each list row: `primaryName` (redacted without `members.pii.view`).
-3. **Staff quote response `familyId`.** The CMS reads `familyId` from a successful quote as well as from the 409 details. Please confirm the success response carries it.
-4. **`GET /host/family-plans?forSale=true`** is not in the contract text; built to the decision.
-5. **Sidebar for the desk.** The Family menu item needs `family.view`; a desk user with only `members.create` can open `/gym/family/sell` by link but sees no menu item. Needed: a decision (a Sell family link on the Members page, or a second menu permission).
-6. **Report `rows[]` when `groupBy=status`:** `key` is assumed to be the status.
-7. **Complete-desk-identity** (`POST .../complete-desk-identity`) is Planned and not built (no screen was requested).
+## Contract answers received (owner, after 39e0abf)
+- Waiver sends `waiveJoiningFee: true` + `reason`: confirmed.
+- Roster list rows carry `primaryName` (shown as the Payer column; "—" when absent or redacted).
+- Quote success responses carry `familyId`: confirmed.
+- Report rows grouped by status use `key` = status: confirmed.
+- `complete-desk-identity`: not needed now.
+
+## Still open
+1. **`GET /host/family-plans?forSale=true`** is not in the contract text; built to the decision.
