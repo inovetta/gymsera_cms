@@ -40,7 +40,8 @@ function PurchaseBody({ purchaseId }: { purchaseId: string }) {
           <div><dt className="text-muted-foreground">Amount</dt><dd className="font-medium">{money(purchase.amount)}</dd></div>
           <div><dt className="text-muted-foreground">Sessions left</dt><dd className="font-medium" data-testid="sessions-left">{purchase.remainingSessions ?? 'Not counted'}</dd></div>
           {purchase.periodStart && <div><dt className="text-muted-foreground">Valid</dt><dd className="font-medium">{formatDate(purchase.periodStart)}{purchase.periodEnd ? ` to ${formatDate(purchase.periodEnd)}` : ''}</dd></div>}
-          {payment && <div><dt className="text-muted-foreground">Payment</dt><dd className="font-medium" data-testid="payment-state">{PAYMENT_STATE_LABEL[payment.status] ?? payment.status}</dd></div>}
+          {payment && <div><dt className="text-muted-foreground">Payment</dt><dd className="font-medium" data-testid="payment-state">{PAYMENT_STATE_LABEL[payment.status] ?? payment.status}{payment.method ? ` · ${payment.method.replace(/_/g, ' ')}` : ''}</dd></div>}
+          {purchase.trainerName && <div><dt className="text-muted-foreground">Trainer</dt><dd className="font-medium" data-testid="purchase-trainer">{purchase.trainerName}</dd></div>}
         </dl>
         {purchase.status === 'PENDING' && !payment && <p className="text-sm text-muted-foreground">Waiting for payment. The service starts once the payment is verified.</p>}
       </CardContent></Card>

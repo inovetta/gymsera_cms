@@ -83,7 +83,7 @@ export function PaymentForCell({ payment }: { payment: Payment }) {
   const inv = payment.invoice
   return (
     <div className="text-sm" data-testid={`service-payment-${payment.id}`}>
-      <span className="font-medium">Service{sp?.serviceName ? ` · ${sp.serviceName}` : ''}{sp?.optionName ? ` · ${sp.optionName}` : ''}</span>
+      <span className="font-medium">Service{sp?.serviceName ? ` · ${sp.serviceName}` : ''}{sp?.optionName ? ` · ${sp.optionName}` : ''}{sp?.trainerName ? ` · ${sp.trainerName}` : ''}</span>
       {sp?.id && <> <Link href={`/gym/services/purchases/${sp.id}`} className="text-xs text-primary hover:underline">View purchase</Link></>}
       {inv?.lines && inv.lines.length > 0 && (
         <details className="mt-1">

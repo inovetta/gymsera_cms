@@ -33,6 +33,13 @@ shown off with the reason. The client computes no permission (the old status and
 `allowedActions {use, restore}` as objects (typed; the detail is refetched after each change).
 Still **mocked/unchanged** (Planned): staff `GET /payments` SERVICE context (`servicePurchase`, `invoice`) and renew.
 
+## Contract 52e7c3f (Phase 3 fully implemented)
+Staff `GET /payments` and `GET /payments/:id` SERVICE context (`servicePurchase`, `invoice`) is read as sent, with no mock: the Payments screen shows service, option, trainer,
+a link to the purchase and the invoice lines on each SERVICE row; the receipt names what was paid for and the invoice number; the member profile uses the same cell;
+the purchase page shows the trainer and the payment method. `null` context (broken links) shows "Service" with no link.
+Renewal: the contract's `renew-quote` and `renew` are member routes (`/me/services/:purchaseId/...`) for the purchase owner only, and the staff purchase `allowedActions`
+have no `renew`. The CMS has no renew flow, so nothing was switched.
+
 ## Contract gaps
 1. Nothing tells the CMS before saving that an option has purchases (no `inUse` flag), so the locked fields are only refused with `409 service_option_in_use` after save.
 2. Purchase `paymentId` is documented, but `payment.method` and who may record are not tied to `allowedActions.recordPayment`'s reasonCodes (reasonCode values are not enumerated for any service action).
