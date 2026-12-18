@@ -4,7 +4,6 @@ import { useState } from 'react'
 import { useParams } from 'next/navigation'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { FamilyShell } from '@/components/features/family/family-shell'
-import { NotAvailableYet } from '@/components/features/family/not-available'
 import { AddMemberDialog, CancelFamilyDialog, FreezeDialog, PrintCardDialog, RefundQuoteDialog, RemoveMemberDialog, RenewDialog, ReplaceMemberDialog, type Outcome } from '@/components/features/family/roster-dialogs'
 import { SubmittedForApprovalNotice } from '@/components/features/approvals/submitted-for-approval-notice'
 import { ErrorState } from '@/components/features/error-state'
@@ -31,13 +30,13 @@ export default function FamilyDetailPage() {
   const [dialog, setDialog] = useState<Dialog | null>(null)
   const [pending, setPending] = useState<string | null | undefined>(undefined)
   const query = useQuery({ queryKey: ['family', id], queryFn: () => familyApi.getFamily(id), enabled: access.view, retry: false })
-  const found = query.data && query.data.available ? query.data.data.data : undefined
+  const found = query.data?.data
   const family = found?.family
   const members = found?.members ?? []
   const actions = { ...(family?.allowedActions ?? {}), ...(found?.allowedActions ?? {}) }
   const manage = !!family && access.manageAt(family.branchId)
   const pii = !!family && access.piiAt(family.branchId)
-  const payer = members.find((m) => m.slotNumber === 1)?.displayName
+  const payer = family?.primaryName || members.find((m) => m.slotNumber === 1)?.displayName
 
   const close = () => setDialog(null)
   const changed = (message?: string) => () => { close(); queryClient.invalidateQueries({ queryKey: ['family', id] }); queryClient.invalidateQueries({ queryKey: ['families'] }); if (message) toast({ title: message }) }
@@ -60,7 +59,6 @@ export default function FamilyDetailPage() {
       {pending !== undefined && <div className="mb-4"><SubmittedForApprovalNotice summary={pending} /></div>}
       {query.isLoading ? <Skeleton className="h-48 rounded-lg" /> :
         query.error ? <ErrorState error={query.error} what="this family" onRetry={() => query.refetch()} messageOverride={familyErrorMessage(query.error, 'The family could not be loaded.')} /> :
-        query.data && !query.data.available ? <NotAvailableYet title="Families are not available yet" /> :
         family && (
           <div className="space-y-4" data-testid="family-detail">
             <Card>

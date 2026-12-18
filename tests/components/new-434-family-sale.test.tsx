@@ -47,7 +47,7 @@ const MEMBERS: FamilyMemberRow[] = [
   { familyMemberId: 'm2', slotNumber: 2, displayName: 'Sara Raza', relationship: 'SPOUSE', state: 'DESK_CONSENTED', status: 'ACTIVE', memberSubscriptionId: 's2', branchId: 'branch-1', allowedActions: { freeze: { allowed: true }, remove: { allowed: true }, replace: { allowed: true }, printCard: { allowed: true } } },
 ]
 const FAMILY = { id: 'f1', primaryName: 'Ali Raza', state: 'ACTIVE', branchId: 'branch-1', familyPlanId: 'fp1', planName: 'Family of 4', pricingOptionId: 'po1', primaryUserId: 'u1', primarySubscriptionId: 'sub1', paymentId: 'pay1', invoiceId: 'inv1', memberCount: 2, createdAt: '2027-01-02T00:00:00Z' }
-const detail = (over: Record<string, unknown> = {}) => vi.spyOn(familyApi, 'getFamily').mockResolvedValue(av({ family: FAMILY, members: MEMBERS, allowedActions: { add: { allowed: true }, cancel: { allowed: true }, refund: { allowed: true }, renew: { allowed: true } }, ...over }) as never)
+const detail = (over: Record<string, unknown> = {}) => vi.spyOn(familyApi, 'getFamily').mockResolvedValue(ok({ family: FAMILY, members: MEMBERS, allowedActions: { add: { allowed: true }, cancel: { allowed: true }, refund: { allowed: true }, renew: { allowed: true } }, ...over }) as never)
 
 const SELLER = withPermissions(frontDeskContext, ['family.view', 'members.create'])
 const MANAGER = withPermissions(frontDeskContext, ['family.view', 'family.manage', 'members.pii.view', 'subscriptions.create'])
@@ -236,15 +236,19 @@ describe('NEW-434: reception family sale', () => {
 })
 
 describe('NEW-434: roster', () => {
-  it('lists families and a route the server lacks is a calm empty state', async () => {
-    vi.spyOn(familyApi, 'listFamilies').mockResolvedValue(av({ families: [FAMILY], pagination: { page: 1, limit: 20, total: 1 } }) as never)
+  it('lists families (real route), an empty list and a failure each get words', async () => {
+    vi.spyOn(familyApi, 'listFamilies').mockResolvedValue(ok({ families: [FAMILY], pagination: { page: 1, limit: 20, total: 1 } }) as never)
     mount(<FamiliesPage />)
     expect(await screen.findByTestId('family-row-f1')).toHaveTextContent('Family of 4')
     expect(screen.getByTestId('payer-f1')).toHaveTextContent('Ali Raza')
     cleanup()
-    vi.spyOn(familyApi, 'listFamilies').mockResolvedValue({ available: false })
+    vi.spyOn(familyApi, 'listFamilies').mockResolvedValue(ok({ families: [], pagination: { page: 1, limit: 20, total: 0 } }) as never)
     mount(<FamiliesPage />)
-    expect(await screen.findByText('Families are not available yet')).toBeInTheDocument()
+    expect(await screen.findByText('No families yet')).toBeInTheDocument()
+    cleanup()
+    vi.spyOn(familyApi, 'listFamilies').mockRejectedValue(apiError(500, 'server_error'))
+    mount(<FamiliesPage />)
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
   })
 
   it('every button follows allowedActions: a refused one is off and says why', async () => {
@@ -521,7 +525,7 @@ describe('NEW-434: decisions of 37ab843', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     fireEvent.click(screen.getByRole('button', { name: 'Get price' }))
     await screen.findByTestId('family-quote')
-    expect(quote.mock.calls[0][0]).toMatchObject({ concession: { type: 'PERCENT', value: 10, reason: 'Referral from a current member' }, waiveJoiningFee: true, reason: 'Opening month offer' })
+    expect(quote.mock.calls[0][0]).toMatchObject({ concession: { type: 'PERCENT', value: 10, reason: 'Referral from a current member' }, waiveJoiningFee: true, waiverReason: 'Opening month offer' })
   })
 
   it('without the two permissions there are no concession or waiver buttons', async () => {

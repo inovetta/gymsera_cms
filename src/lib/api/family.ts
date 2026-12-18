@@ -8,7 +8,8 @@ import type { Concession, DurationUnit, PriceLine } from '@/lib/pricing/types'
  * The server decides every price, proration, delta, capacity, audience check and who may do what. Nothing here
  * adds, divides, prorates or rounds money: `lines[]`, `amountDelta` and `total` are shown as sent.
  *
- * The contract does not yet mark routes Implemented or Planned. Every staff read goes through `unavailableOn404`:
+ * Reads the server does not have yet (plans detail aside, the report) go through `unavailableOn404`; the roster list,
+ * roster detail and print card are Implemented (99a5c13) and called directly:
  * a bare 404 (a route the server does not have yet) is "not available yet", never an error screen; a coded 404
  * (`family_not_found`, `family_plan_not_found`, ...) is a real answer for that id and is thrown.
  */
@@ -112,9 +113,9 @@ export interface StaffQuoteBody {
   primaryMemberId: string
   members: StaffQuoteMember[]
   concession?: Concession
-  /** Needs payments.waive_joining_fee and a reason (field names follow the individual staff quote). */
+  /** Needs payments.waive_joining_fee, waiveJoiningFee:true and a 10-500 character waiverReason (contract 99a5c13). */
   waiveJoiningFee?: boolean
-  reason?: string
+  waiverReason?: string
 }
 
 export interface FamilySlot { slotNumber: number; state: SlotState | string }
@@ -284,10 +285,11 @@ export const familyApi = {
     apiClient.post('/actions/members.create', { branchId, payload: { familyQuoteId }, idempotencyKey }),
 
   // --- roster (§4)
+  // Implemented at 99a5c13: real calls, no "not available yet" fallback.
   listFamilies: (params: { branchId?: string; status?: string; page?: number; limit?: number }) =>
-    unavailableOn404(() => get<{ families: FamilySummary[]; pagination?: Pagination }>('/host/families', params)),
+    get<{ families: FamilySummary[]; pagination?: Pagination }>('/host/families', params),
   getFamily: (familyId: string) =>
-    unavailableOn404(() => get<{ family: FamilySummary; members: FamilyMemberRow[]; allowedActions?: FamilyActions }>(`/host/families/${familyId}`)),
+    get<{ family: FamilySummary; members: FamilyMemberRow[]; allowedActions?: FamilyActions }>(`/host/families/${familyId}`),
 
   // --- add / remove / replace (§5)
   addQuote: (familyId: string, body: { identityType: Identity; userId?: string; contactlessMember?: ContactlessMember; relationship: Relationship; deskConsent?: DeskConsent }) =>

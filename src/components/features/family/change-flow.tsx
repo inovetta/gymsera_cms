@@ -55,7 +55,9 @@ export function ChangeFlow({ title, description, children, inputsValid, autoPrev
   const attempt = useRef<{ quote: string; key: string } | null>(null)
 
   const price = useMutation({ mutationFn: fetchPreview, onSuccess: (p) => setPreview(p ?? null), onError: () => setPreview(null) })
-  useEffect(() => { if (autoPreview) price.mutate() /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [])
+  // Price once when the dialog opens (remove has no inputs to wait for).
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { if (autoPreview) price.mutate() }, [])
   const confirm = useMutation({
     mutationFn: () => {
       const p = preview as ChangePreview

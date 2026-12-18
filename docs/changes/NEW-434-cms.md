@@ -24,9 +24,9 @@ route, a bare 404 shows a calm "not available yet" state, and the tests mock the
 | `GET /host/family-plans?branchId=&forSale=true` (desk picker) | not in the doc (decided with the owner) | mocked |
 | `POST /host/families/staff/quote`, `POST /host/families/staff` | Planned | mocked |
 | `POST /actions/members.create` with `payload.familyQuoteId` | Planned | mocked |
-| `GET /host/families`, `GET /host/families/:id` | Planned | mocked |
+| `GET /host/families`, `GET /host/families/:id` | Implemented at 99a5c13 | **real** (no "not available" fallback) |
 | `POST /host/families/:id/members/add-quote`, `add`, `:memberId/remove-preview`, `remove`, `replace-preview`, `replace` | Planned | mocked |
-| `GET /host/families/:id/members/:memberId/print-card` | Planned | mocked |
+| `GET /host/families/:id/members/:memberId/print-card` | Implemented at 99a5c13 | **real** |
 | `POST /host/families/:id/renew-quote`, `renew`, `POST /actions/subscriptions.create` (family payload) | Planned | mocked |
 | `POST /host/families/:id/members/:memberId/freeze` | Planned | mocked |
 | `POST /host/families/:id/cancel` | Planned | mocked |
@@ -44,7 +44,7 @@ manual concession (`subscriptions.discount.apply`) and joining-fee waiver (`paym
 Print card: name, plan, branch, valid-until and the desk code when the server sends one. No QR is drawn or printed (check-in codes are 60-second single-use); no token text is shown. Members page has a "Sell family plan" button for `members.create`; the sidebar item stays on `family.view`.
 
 ## Contract answers received (owner, after 39e0abf)
-- Waiver sends `waiveJoiningFee: true` + `reason`: confirmed.
+- Waiver: the contract at 99a5c13 names the family staff quote fields `waiveJoiningFee: true` + `waiverReason` (10-500 characters). The CMS now sends `waiverReason` (it sent `reason` before).
 - Roster list rows carry `primaryName` (shown as the Payer column; "—" when absent or redacted).
 - Quote success responses carry `familyId`: confirmed.
 - Report rows grouped by status use `key` = status: confirmed.
@@ -52,3 +52,8 @@ Print card: name, plan, branch, valid-until and the desk code when the server se
 
 ## Still open
 1. **`GET /host/family-plans?forSale=true`** is not in the contract text; built to the decision.
+
+## Contract 99a5c13
+Also marked Implemented there, and the CMS calls them as written (they were never reached through a fallback): `POST /host/families/staff/quote`,
+`POST /host/families/staff`, `POST /actions/members.create` with `familyQuoteId`, `GET /host/family-plans?forSale=true`. The roster list and detail now carry
+`primaryName`; the detail also carries a top-level `allowedActions`. Still Planned and unchanged: add/remove/replace, renew, freeze, cancel, refund quote, report, complete-desk-identity.

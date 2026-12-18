@@ -104,7 +104,7 @@ export function FamilySalePanel() {
       ...(draftId ? { familyId: draftId } : {}),
       familyPlanId: planId, pricingOptionId: plan!.pricingOptionId, branchId, primaryMemberId: primary.id, members: rows.map(toMember),
       ...(concession ? { concession } : {}),
-      ...(waiver ? { waiveJoiningFee: true, reason: waiver } : {}),
+      ...(waiver ? { waiveJoiningFee: true, waiverReason: waiver } : {}),
     }),
     onSuccess: (res) => { setNotReady([]); setQuote(res.data ?? null); if (res.data?.familyId) setDraftId(res.data.familyId) },
     onError: (err) => {

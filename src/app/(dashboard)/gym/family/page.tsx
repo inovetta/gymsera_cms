@@ -5,7 +5,6 @@ import Link from 'next/link'
 import { useQuery } from '@tanstack/react-query'
 import { Plus } from 'lucide-react'
 import { FamilyShell } from '@/components/features/family/family-shell'
-import { NotAvailableYet } from '@/components/features/family/not-available'
 import { SELECT_CLASS } from '@/components/features/family/select-class'
 import { EmptyState } from '@/components/features/empty-state'
 import { ErrorState } from '@/components/features/error-state'
@@ -33,7 +32,7 @@ export default function FamiliesPage() {
     enabled: access.view,
     retry: false,
   })
-  const data = query.data && query.data.available ? query.data.data.data : undefined
+  const data = query.data?.data
   const families = data?.families ?? []
   const total = data?.pagination?.total ?? families.length
   return (
@@ -53,7 +52,6 @@ export default function FamiliesPage() {
       </div>
       {query.isLoading ? <Skeleton className="h-40 rounded-lg" /> :
         query.error ? <ErrorState error={query.error} what="the families" onRetry={() => query.refetch()} messageOverride={familyErrorMessage(query.error, 'The families could not be loaded.')} /> :
-        query.data && !query.data.available ? <NotAvailableYet title="Families are not available yet" /> :
         families.length === 0 ? <EmptyState title="No families yet" description="Families you sell will appear here." /> : (
           <>
             <Table data-testid="families-table">
