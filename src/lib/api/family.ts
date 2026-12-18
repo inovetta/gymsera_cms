@@ -1,4 +1,4 @@
-import { isAxiosError, type AxiosResponse } from 'axios'
+import type { AxiosResponse } from 'axios'
 import apiClient from './client'
 import type { ApiResponse } from '@/types'
 import type { Concession, DurationUnit, PriceLine } from '@/lib/pricing/types'
@@ -8,10 +8,7 @@ import type { Concession, DurationUnit, PriceLine } from '@/lib/pricing/types'
  * The server decides every price, proration, delta, capacity, audience check and who may do what. Nothing here
  * adds, divides, prorates or rounds money: `lines[]`, `amountDelta` and `total` are shown as sent.
  *
- * Reads the server does not have yet (plans detail aside, the report) go through `unavailableOn404`; the roster list,
- * roster detail and print card are Implemented (99a5c13) and called directly:
- * a bare 404 (a route the server does not have yet) is "not available yet", never an error screen; a coded 404
- * (`family_not_found`, `family_plan_not_found`, ...) is a real answer for that id and is thrown.
+ * Every family route is Implemented (ec1c03c) and called directly: a 404 is a real answer for that id, never "not available yet".
  */
 
 export const FAMILY_VIEW = 'family.view'
@@ -23,7 +20,7 @@ export const MEMBERS_PII = 'members.pii.view'
 export type FamilyPricingMethod = 'PERCENT_BY_SIZE' | 'FIXED_PACKAGE_BY_SIZE_AND_DURATION' | 'PRIMARY_PLUS_PER_ADDITIONAL'
 export type FamilyPlanStatus = 'DRAFT' | 'ACTIVE' | 'INACTIVE'
 export type FamilyStatus = 'PENDING' | 'ACTIVE' | 'FROZEN' | 'EXPIRED' | 'CANCELLED'
-export type SlotState = 'INVITED' | 'ACCEPTED' | 'DECLINED' | 'EXPIRED' | 'DESK_CONSENTED' | 'ACTIVE' | 'REMOVED' | 'REPLACED'
+export type SlotState = 'INVITED' | 'ACCEPTED' | 'DECLINED' | 'EXPIRED' | 'DESK_CONSENTED' | 'NEEDS_DESK_COMPLETION' | 'ACTIVE' | 'REMOVED' | 'REPLACED'
 
 export interface PercentRule { minMembers: number; maxMembers: number; percent: number }
 export interface FixedRule { memberCount: number; durationUnit: DurationUnit; durationValue: number; amount: number }
@@ -192,6 +189,16 @@ export interface AddMemberResult {
   bankInstructions?: Record<string, string>
 }
 
+export interface CompleteDeskIdentityBody {
+  identity: { memberCode: string }
+  deskConsent: { method: 'IN_PERSON'; scope: 'FAMILY_MEMBERSHIP'; textVersion: string; evidenceReference?: string }
+  fingerprintEnrollmentRequested: boolean
+}
+export interface CompleteDeskIdentityResult {
+  familyId: string; familyMemberId: string; memberId: string; slotNumber: number; state: string; replayed?: boolean
+  fingerprintEnrollment?: { requested: boolean; separateBiometricConsentRequired: boolean; templateWritten: boolean }
+}
+
 export interface PrintCard {
   memberId: string
   memberName?: string | null
@@ -240,20 +247,6 @@ export interface FamilyReport {
 
 export interface Pagination { page: number; limit: number; total: number }
 
-export type Maybe<T> = { available: true; data: T } | { available: false }
-
-const status = (err: unknown): number | undefined =>
-  isAxiosError(err) ? err.response?.status : (err as { response?: { status?: number } })?.response?.status
-const codeOf = (err: unknown): string | undefined => (err as { response?: { data?: { code?: string } } })?.response?.data?.code
-
-async function unavailableOn404<T>(call: () => Promise<T>): Promise<Maybe<T>> {
-  try {
-    return { available: true, data: await call() }
-  } catch (err) {
-    if (status(err) === 404 && !codeOf(err)?.startsWith('family_')) return { available: false }
-    throw err
-  }
-}
 
 type NotReadyBody = { slots?: unknown; familyId?: unknown; details?: { slots?: unknown; familyId?: unknown }; error?: { slots?: unknown; familyId?: unknown; details?: { slots?: unknown; familyId?: unknown } } }
 const notReadyBody = (error: unknown) => (error as { response?: { data?: NotReadyBody } })?.response?.data
@@ -282,9 +275,9 @@ export const familyApi = {
   // --- plans (§2)
   /** `forSale` is the desk picker: allowed with members.create or family.view. */
   listPlans: (params: { branchId?: string; status?: FamilyPlanStatus; forSale?: boolean }) =>
-    unavailableOn404(() => get<{ plans: FamilyPlan[] }>('/host/family-plans', params)),
+    get<{ plans: FamilyPlan[] }>('/host/family-plans', params),
   getPlan: (planId: string) =>
-    unavailableOn404(() => get<{ plan: FamilyPlan & { allowedActions?: FamilyActions }; pricingOptions?: { id: string; durationLabel?: string | null; displayName?: string | null }[]; branch?: { id: string; name: string } }>(`/host/family-plans/${planId}`)),
+    get<{ plan: FamilyPlan & { allowedActions?: FamilyActions }; pricingOptions?: { id: string; durationLabel?: string | null; displayName?: string | null }[]; branch?: { id: string; name: string } }>(`/host/family-plans/${planId}`),
   createPlan: (body: FamilyPlanBody) => post<{ plan: FamilyPlan; allowedActions?: FamilyActions }>('/host/family-plans', body),
   updatePlan: async (planId: string, body: Partial<Omit<FamilyPlanBody, 'branchId'>>) =>
     (await apiClient.patch<ApiResponse<{ plan: FamilyPlan; allowedActions?: FamilyActions }>>(`/host/family-plans/${planId}`, body)).data,
@@ -325,7 +318,7 @@ export const familyApi = {
   add: (familyId: string, body: { quoteId: string; idempotencyKey: string }): Promise<AxiosResponse> => apiClient.post(`/host/families/${familyId}/members/add`, body),
   removePreview: (familyId: string, memberId: string) => post<ChangePreview>(`/host/families/${familyId}/members/${memberId}/remove-preview`),
   remove: (familyId: string, memberId: string, body: { reason: string; idempotencyKey: string }): Promise<AxiosResponse> => apiClient.post(`/host/families/${familyId}/members/${memberId}/remove`, body),
-  replacePreview: (familyId: string, memberId: string, body: { replacement: { identityType: Identity; email?: string; contactlessMember?: ContactlessMember; deskConsent?: DeskConsent }; relationship: Relationship }) =>
+  replacePreview: (familyId: string, memberId: string, body: { replacement: { identityType: Identity; email?: string; contactlessMember?: { memberCode: string } }; relationship: Relationship }) =>
     post<ChangePreview>(`/host/families/${familyId}/members/${memberId}/replace-preview`, body),
   replace: (familyId: string, memberId: string, body: { quoteId: string; reason: string; idempotencyKey: string }): Promise<AxiosResponse> => apiClient.post(`/host/families/${familyId}/members/${memberId}/replace`, body),
 
@@ -336,6 +329,14 @@ export const familyApi = {
   /** Request tier of a renewal: POST /actions/subscriptions.create (§5). */
   requestRenew: (branchId: string, payload: { subscriptionId: string; familySubscriptionId: string; quoteId: string }, idempotencyKey: string): Promise<AxiosResponse> =>
     apiClient.post('/actions/subscriptions.create', { branchId, payload, idempotencyKey }),
+  /** Request tier of a replace: `POST /actions/members.create`; 202 PENDING, or 200 EXECUTED when direct. */
+  requestReplace: (branchId: string, familyMemberReplaceQuoteId: string, reason: string, idempotencyKey: string): Promise<AxiosResponse> =>
+    apiClient.post('/actions/members.create', { branchId, payload: { familyMemberReplaceQuoteId, reason }, idempotencyKey }),
+  /** Request tier of a freeze: the ordinary `subscriptions.pause` action with the family context. */
+  requestFreeze: (branchId: string, p: { subscriptionId: string; familySubscriptionId: string; familyMemberId: string; freezeFrom: string; freezeTo: string; reason: string }, idempotencyKey: string): Promise<AxiosResponse> =>
+    apiClient.post('/actions/subscriptions.pause', { branchId, payload: p, idempotencyKey }),
+  completeDeskIdentity: (familyId: string, memberId: string, body: CompleteDeskIdentityBody) =>
+    post<CompleteDeskIdentityResult>(`/host/families/${familyId}/members/${memberId}/complete-desk-identity`, body),
   /** Freeze and cancel follow the person's existing request/approval tier: the whole response is returned, a 202 is "sent for approval". */
   freeze: (familyId: string, memberId: string, body: { freezeFrom: string; freezeTo: string; reason: string }): Promise<AxiosResponse> => apiClient.post(`/host/families/${familyId}/members/${memberId}/freeze`, body),
   cancel: (familyId: string, body: { reason: string }): Promise<AxiosResponse> => apiClient.post(`/host/families/${familyId}/cancel`, body),
@@ -343,5 +344,5 @@ export const familyApi = {
 
   // --- report (§6)
   report: (params: { branchId: string; from: string; to: string; groupBy: 'plan' | 'status' }) =>
-    unavailableOn404(() => get<FamilyReport>('/host/reports/families', params)),
+    get<FamilyReport>('/host/reports/families', params),
 }

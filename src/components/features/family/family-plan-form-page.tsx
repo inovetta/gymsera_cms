@@ -38,7 +38,7 @@ export function FamilyPlanFormPage({ planId }: { planId?: string }) {
   const editing = !!planId
 
   const existing = useQuery({ queryKey: ['family-plan', planId], queryFn: () => familyApi.getPlan(planId as string), enabled: editing, retry: false })
-  const plan = existing.data && existing.data.available ? existing.data.data.data?.plan : undefined
+  const plan = existing.data?.data?.plan
 
   const [branchId, setBranchId] = useState('')
   const [name, setName] = useState('')
@@ -98,7 +98,6 @@ export function FamilyPlanFormPage({ planId }: { planId?: string }) {
     <FamilyShell title={editing ? 'Edit family plan' : 'New family plan'} description="Changes apply to future sales only. Families already sold keep their prices." tabs={false}
       action={<Link href="/gym/family/plans" className={buttonVariants({ variant: 'ghost', size: 'sm' })}><ArrowLeft className="mr-1 h-4 w-4" />Plans</Link>}>
       {editing && existing.isLoading ? <Skeleton className="h-64 rounded-lg" /> :
-        editing && existing.data && !existing.data.available ? <Alert><AlertDescription>Family plans are not available on this server yet.</AlertDescription></Alert> :
         editing && existing.error ? <Alert variant="destructive" role="alert"><AlertDescription>{familyErrorMessage(existing.error, 'The family plan could not be loaded.')}</AlertDescription></Alert> :
         !mayManage ? <Alert><AlertDescription>You need the permission to manage family plans at this branch.</AlertDescription></Alert> : (
         <form className="mx-auto max-w-3xl space-y-6" onSubmit={(e) => { e.preventDefault(); if (ready) save.mutate() }}>

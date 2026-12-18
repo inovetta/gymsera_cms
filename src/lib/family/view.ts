@@ -14,7 +14,7 @@ export const PLAN_STATUS_LABEL = { DRAFT: 'Draft', ACTIVE: 'Active', INACTIVE: '
 export const FAMILY_STATUS_LABEL: Record<string, string> = { PENDING: 'Pending', ACTIVE: 'Active', FROZEN: 'Frozen', EXPIRED: 'Expired', CANCELLED: 'Cancelled' }
 export const SLOT_STATE_LABEL: Record<string, string> = {
   INVITED: 'Invited, waiting', ACCEPTED: 'Accepted', DECLINED: 'Declined', EXPIRED: 'Invitation expired',
-  DESK_CONSENTED: 'Added at the desk', ACTIVE: 'Active', REMOVED: 'Removed', REPLACED: 'Replaced',
+  DESK_CONSENTED: 'Added at the desk', NEEDS_DESK_COMPLETION: 'Needs desk details', ACTIVE: 'Active', REMOVED: 'Removed', REPLACED: 'Replaced',
 }
 export const DURATION_UNITS = [
   { value: 'DAY', label: 'Days' }, { value: 'WEEK', label: 'Weeks' }, { value: 'MONTH', label: 'Months' }, { value: 'YEAR', label: 'Years' },

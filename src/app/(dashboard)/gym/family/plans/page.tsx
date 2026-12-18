@@ -5,7 +5,6 @@ import Link from 'next/link'
 import { useQuery } from '@tanstack/react-query'
 import { Plus } from 'lucide-react'
 import { FamilyShell } from '@/components/features/family/family-shell'
-import { NotAvailableYet } from '@/components/features/family/not-available'
 import { SELECT_CLASS } from '@/components/features/family/select-class'
 import { EmptyState } from '@/components/features/empty-state'
 import { ErrorState } from '@/components/features/error-state'
@@ -30,7 +29,7 @@ export default function FamilyPlansPage() {
     retry: false,
   })
   const branchName = (id: string) => access.organization?.branches.find((b) => b.id === id)?.name ?? ''
-  const plans = query.data && query.data.available ? query.data.data.data?.plans ?? [] : []
+  const plans = query.data?.data?.plans ?? []
   return (
     <FamilyShell title="Family plans" description="How a family is priced, and how many people it holds."
       action={access.anyManage ? <Link href="/gym/family/plans/new" className={buttonVariants()}><Plus className="mr-1 h-4 w-4" />New family plan</Link> : undefined}>
@@ -48,7 +47,6 @@ export default function FamilyPlansPage() {
       </div>
       {query.isLoading ? <Skeleton className="h-40 rounded-lg" /> :
         query.error ? <ErrorState error={query.error} what="the family plans" onRetry={() => query.refetch()} messageOverride={familyErrorMessage(query.error, 'The family plans could not be loaded.')} /> :
-        query.data && !query.data.available ? <NotAvailableYet title="Family plans are not available yet" /> :
         plans.length === 0 ? <EmptyState title="No family plans yet" description={access.anyManage ? 'Create one to start selling family memberships.' : 'A manager can create one.'} /> : (
           <div className="grid gap-3" data-testid="family-plans">
             {plans.map((p) => (

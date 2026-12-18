@@ -36,7 +36,7 @@ describe('Add a member', () => {
     expect(await screen.findByTestId('amount-delta')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Add to family' }))
     await waitFor(() => expect(add).toHaveBeenCalledWith('fam-1', { quoteId: 'q-1', idempotencyKey: expect.any(String) }))
-    await waitFor(() => expect(onDone).toHaveBeenCalledWith({ pending: false, summary: null, requestId: null }))
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith({ pending: false, summary: null, requestId: null, bankInstructions: null }))
   })
 
   it('a desk-consented person is quoted with the stored consent shape and no contact fields', async () => {
@@ -101,7 +101,7 @@ describe('Prepare a desk member', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save consent' }))
     await waitFor(() => expect(req).toHaveBeenCalledWith('branch-1', 'fam-1', expect.objectContaining({ slotNumber: 4 }), expect.any(String)))
     expect(direct).not.toHaveBeenCalled()
-    await waitFor(() => expect(onDone).toHaveBeenCalledWith({ pending: true, summary: null, requestId: 'req-77' }))
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith({ pending: true, summary: null, requestId: 'req-77', bankInstructions: null }))
   })
 
   it('a repeat for a taken slot says so in words and reloads the roster', async () => {

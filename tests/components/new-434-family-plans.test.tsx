@@ -29,7 +29,7 @@ vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast }) }))
 vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: { id: 'me', role: 'MEMBER' }, isPlatformAdmin: false, isGymHost: false }) }))
 
 const apiError = (status: number, code: string, extra: Record<string, unknown> = {}) => ({ response: { status, data: { code, message: 'raw server text', ...extra } } })
-const av = <T,>(data: T) => ({ available: true as const, data: ok(data) })
+const av = <T,>(data: T) => ok(data)
 const PLAN: FamilyPlan = {
   id: 'fp1', branchId: 'branch-1', name: 'Family of 4', pricingOptionId: 'po1', pricingMethod: 'PERCENT_BY_SIZE',
   pricingRules: [{ minMembers: 2, maxMembers: 4, percent: 80 }], capacity: 4, minMembers: 2, maxMembers: 4, allowUnderfilledActivation: true, status: 'ACTIVE',
@@ -101,11 +101,6 @@ describe('NEW-434: family plan list and detail', () => {
     mount(<FamilyPlansPage />, frontDeskContext)
     await waitFor(() => expect(screen.getByText(/View family memberships/i)).toBeInTheDocument())
     expect(list).not.toHaveBeenCalled()
-  })
-  it('a route the server does not have yet is a calm empty state', async () => {
-    vi.spyOn(familyApi, 'listPlans').mockResolvedValue({ available: false })
-    mount(<FamilyPlansPage />)
-    expect(await screen.findByText('Family plans are not available yet')).toBeInTheDocument()
   })
   it('shows the rules as the server sent them', async () => {
     vi.spyOn(familyApi, 'getPlan').mockResolvedValue(av({ plan: PLAN, branch: { id: 'branch-1', name: 'Uptown' }, pricingOptions: [{ id: 'po1', displayName: 'Family 1 month' }] }) as never)

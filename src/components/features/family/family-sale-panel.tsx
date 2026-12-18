@@ -90,7 +90,7 @@ export function FamilySalePanel() {
   const attempt = useRef<{ fingerprint: string; key: string } | null>(null)
 
   const plans = useQuery({ queryKey: ['family-sale-plans', branchId], queryFn: () => familyApi.listPlans({ branchId, status: 'ACTIVE', forSale: true }), enabled: !!branchId, retry: false })
-  const planList = plans.data && plans.data.available ? plans.data.data.data?.plans ?? [] : []
+  const planList = plans.data?.data?.plans ?? []
   const plan = planList.find((p) => p.id === planId)
   const tiers = useQuery({ queryKey: ['family-tier', branchId], queryFn: () => actionsApi.available(branchId), enabled: !!branchId, staleTime: 60_000, retry: false })
 
@@ -171,7 +171,6 @@ export function FamilySalePanel() {
               <option value="">Choose a plan</option>
               {planList.map((p) => <option key={p.id} value={p.id}>{p.name} (up to {p.capacity})</option>)}
             </select>
-            {plans.data && !plans.data.available && <p className="text-xs text-muted-foreground">Family plans are not available on this server yet.</p>}
           </div>
           <div className="md:col-span-2">
             <MemberPicker id="fs-primary" value={primary.id} onChange={(id, name) => { setPrimary({ id, name }); setQuote(null); setDraftId(undefined) }} />

@@ -4,7 +4,9 @@ import { useState } from 'react'
 import { useParams } from 'next/navigation'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { FamilyShell } from '@/components/features/family/family-shell'
-import { AddMemberDialog, CancelFamilyDialog, PrepareDeskMemberDialog, FreezeDialog, PrintCardDialog, RefundQuoteDialog, RemoveMemberDialog, RenewDialog, ReplaceMemberDialog, type Outcome } from '@/components/features/family/roster-dialogs'
+import { BankInstructionsNotice } from '@/components/features/family/bank-instructions-notice'
+import type { BankInstructions } from '@/lib/family/outcome'
+import { AddMemberDialog, CancelFamilyDialog, CompleteDeskIdentityDialog, PrepareDeskMemberDialog, FreezeDialog, PrintCardDialog, RefundQuoteDialog, RemoveMemberDialog, RenewDialog, ReplaceMemberDialog, type Outcome } from '@/components/features/family/roster-dialogs'
 import { SubmittedForApprovalNotice } from '@/components/features/approvals/submitted-for-approval-notice'
 import { ErrorState } from '@/components/features/error-state'
 import { Badge } from '@/components/ui/badge'
@@ -20,7 +22,7 @@ import { useToast } from '@/hooks/use-toast'
 
 type Dialog =
   | { kind: 'add' | 'prepare' | 'renew' | 'cancel' | 'refund' }
-  | { kind: 'remove' | 'replace' | 'freeze' | 'card'; member: FamilyMemberRow }
+  | { kind: 'remove' | 'replace' | 'freeze' | 'card' | 'complete'; member: FamilyMemberRow }
 
 export default function FamilyDetailPage() {
   const { id } = useParams<{ id: string }>()
@@ -28,6 +30,7 @@ export default function FamilyDetailPage() {
   const { toast } = useToast()
   const queryClient = useQueryClient()
   const [dialog, setDialog] = useState<Dialog | null>(null)
+  const [bank, setBank] = useState<BankInstructions | null>(null)
   const [pending, setPending] = useState<{ summary: string | null; requestId: string | null } | undefined>(undefined)
   const query = useQuery({ queryKey: ['family', id], queryFn: () => familyApi.getFamily(id), enabled: access.view, retry: false })
   const found = query.data?.data
@@ -40,7 +43,7 @@ export default function FamilyDetailPage() {
 
   const close = () => setDialog(null)
   const changed = (message?: string) => () => { close(); queryClient.invalidateQueries({ queryKey: ['family', id] }); queryClient.invalidateQueries({ queryKey: ['families'] }); if (message) toast({ title: message }) }
-  const outcome = (message: string) => (o: Outcome) => { changed(o.pending ? undefined : message)(); if (o.pending) setPending({ summary: o.summary ?? null, requestId: o.requestId ?? null }) }
+  const outcome = (message: string) => (o: Outcome) => { changed(o.pending ? undefined : message)(); if (o.pending) setPending({ summary: o.summary ?? null, requestId: o.requestId ?? null }); setBank(o.bankInstructions ?? null) }
 
   /** A button is offered unless the server said not allowed; a refused one stays visible, off, with the reason. */
   const Btn = ({ k, label, onClick, needs = manage, variant = 'outline' }: { k: FamilyActionKey; label: string; onClick: () => void; needs?: boolean; variant?: 'outline' | 'ghost' }) => {
@@ -56,6 +59,7 @@ export default function FamilyDetailPage() {
 
   return (
     <FamilyShell title={family ? (payer ?? 'Family') : 'Family'} tabs={false}>
+      {bank && <div className="mb-4"><BankInstructionsNotice instructions={bank} /></div>}
       {pending !== undefined && <div className="mb-4"><SubmittedForApprovalNotice summary={pending.summary} requestId={pending.requestId} /></div>}
       {query.isLoading ? <Skeleton className="h-48 rounded-lg" /> :
         query.error ? <ErrorState error={query.error} what="this family" onRetry={() => query.refetch()} messageOverride={familyErrorMessage(query.error, 'The family could not be loaded.')} /> :
@@ -82,6 +86,7 @@ export default function FamilyDetailPage() {
                     <TableCell>{SLOT_STATE_LABEL[m.state] ?? m.state}</TableCell>
                     <TableCell>{m.status ? FAMILY_STATUS_LABEL[m.status] ?? m.status : '—'}</TableCell>
                     <TableCell className="space-x-1 text-right">
+                      {m.state === 'NEEDS_DESK_COMPLETION' && manage && access.createAt(family.branchId) && <Button size="sm" variant="ghost" onClick={() => setDialog({ kind: 'complete', member: m })}>Finish desk details</Button>}
                       <MemberBtn m={m} k="freeze" label="Freeze" onClick={() => setDialog({ kind: 'freeze', member: m })} />
                       <MemberBtn m={m} k="replace" label="Replace" onClick={() => setDialog({ kind: 'replace', member: m })} />
                       <MemberBtn m={m} k="remove" label="Remove" onClick={() => setDialog({ kind: 'remove', member: m })} />
@@ -95,6 +100,7 @@ export default function FamilyDetailPage() {
         )}
       {family && dialog?.kind === 'add' && <AddMemberDialog family={family} members={members} onClose={close} onDone={outcome('Member added')} />}
       {family && dialog?.kind === 'prepare' && <PrepareDeskMemberDialog family={family} members={members} onClose={close} onDone={outcome('Place prepared')} onStale={() => queryClient.invalidateQueries({ queryKey: ['family', id] })} />}
+      {family && dialog?.kind === 'complete' && <CompleteDeskIdentityDialog family={family} member={dialog.member} onClose={close} onDone={outcome('Desk details saved')} />}
       {family && dialog?.kind === 'remove' && <RemoveMemberDialog family={family} member={dialog.member} onClose={close} onDone={outcome('Member removed')} />}
       {family && dialog?.kind === 'replace' && <ReplaceMemberDialog family={family} member={dialog.member} onClose={close} onDone={outcome('Member replaced')} />}
       {family && dialog?.kind === 'freeze' && <FreezeDialog family={family} member={dialog.member} onClose={close} onDone={outcome('Freeze recorded')} />}

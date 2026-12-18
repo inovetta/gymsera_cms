@@ -3,7 +3,6 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { FamilyShell } from '@/components/features/family/family-shell'
-import { NotAvailableYet } from '@/components/features/family/not-available'
 import { SELECT_CLASS } from '@/components/features/family/select-class'
 import { EmptyState } from '@/components/features/empty-state'
 import { ErrorState } from '@/components/features/error-state'
@@ -27,7 +26,7 @@ export default function FamilyReportPage() {
   const [groupBy, setGroupBy] = useState<'plan' | 'status'>('plan')
   const ready = !!branchId && !!from && !!to && from <= to
   const query = useQuery({ queryKey: ['family-report', branchId, from, to, groupBy], queryFn: () => familyApi.report({ branchId, from, to, groupBy }), enabled: ready, retry: false })
-  const report = query.data && query.data.available ? query.data.data.data : undefined
+  const report = query.data?.data
   const money = (v: number | string | undefined) => (v === undefined ? '—' : formatCurrency(Number(v)))
   return (
     <FamilyShell title="Family report" description="One family counts as one subscription and one payment. People are counted separately and never repeat the revenue.">
@@ -46,7 +45,6 @@ export default function FamilyReportPage() {
           {!ready ? <EmptyState title="Choose the dates" description="Pick a branch and a range to see the report." /> :
             query.isLoading ? <Skeleton className="h-40 rounded-lg" /> :
             query.error ? <ErrorState error={query.error} what="the family report" onRetry={() => query.refetch()} messageOverride={familyErrorMessage(query.error, 'The report could not be loaded.')} /> :
-            query.data && !query.data.available ? <NotAvailableYet title="The family report is not available yet" /> :
             report && (
               <div className="space-y-4" data-testid="family-report">
                 <div className="grid gap-3 md:grid-cols-5">

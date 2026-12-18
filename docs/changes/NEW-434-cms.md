@@ -79,3 +79,26 @@ Contract gaps, for the owner:
 - Request-tier 202 `{status:"PENDING",requestId}` (family add and desk member, via `POST /actions/members.create`): the CMS reads `requestId` (flat or enveloped) and shows "Submitted for approval" with the request id. A direct call answers 200 `{status:"EXECUTED",requestId:null,result}`.
 - The desk-member dialog picks direct or request from the `members.create` tier; the request payload is `{familyDraftId (the family id), slotNumber, relationship, fullName, dateOfBirth?, gender?, noContact:true, deskConsent}`.
 - Staff-side invitations: no route, by decision. Payers invite in the app; staff add accepted or desk-consented members.
+
+## Contract ec1c03c: everything is real (nothing is mocked any more)
+
+Every family route is **Implemented** and the CMS calls it directly. The 404-means-"not available yet" fallback (`unavailableOn404`, the `NotAvailableYet` screens) is gone: a 404 is a real answer for that id.
+
+| Area | Route | In the CMS |
+|---|---|---|
+| Replace | `POST .../members/:memberId/replace-preview`, `.../replace`; request tier `POST /actions/members.create` `{familyMemberReplaceQuoteId, reason}` | Existing account by verified `email`; a desk person by their printed **member code** (`contactlessMember:{memberCode}`). Quote's `allowedActions.apply/request` picks direct (200, payment/invoice, bank instructions) or request (202 with request id). Reason 10-500, key from `newIdempotencyKey`. |
+| Renew | `POST .../renew-quote`, `.../renew`; request tier `POST /actions/subscriptions.create` `{subscriptionId:primarySubscriptionId, familySubscriptionId:familyId, quoteId}` | Tier from `subscriptions.create`. After a direct renew the page shows `bankInstructions` and says members are only extended once the payment is verified. |
+| Freeze | `POST .../members/:memberId/freeze`; request tier `POST /actions/subscriptions.pause` with `{subscriptionId, familySubscriptionId, familyMemberId, freezeFrom, freezeTo, reason}` | Tier from `subscriptions.pause`. |
+| Cancel | `POST /host/families/:id/cancel` | One route for both tiers: 200 `{status:"EXECUTED"}` or 202 `{status:"PENDING",requestId}`. The dialog says collected payments are kept and no refund is made. |
+| Refund | `GET .../refund-quote`, then `POST /payments/:paymentId/refund` | Quote dialog, then "Go to Payments" (the existing refund screen). A full primary refund cancels the family (server). |
+| Remove | `POST .../remove-preview`, `.../remove` | Preview first, as before. |
+| Complete desk identity | `POST .../members/:memberId/complete-desk-identity` | "Finish desk details" on a `NEEDS_DESK_COMPLETION` place (needs `family.manage` + `members.create`): member code (`M-` + 6-9 digits), in-person consent tick, optional reference, fingerprint-intent tick. The result says nothing was enrolled and biometric consent is separate. |
+| Report | `GET /host/reports/families` | Direct; `family.reports.view`. |
+| Notifications | `/host/families/:id` | Opens `/gym/family/:id` (already mapped). |
+
+Every button still follows the server's `allowedActions {allowed, reasonCode}`; "Finish desk details" has no action key in the contract, so it follows the place state and the permissions.
+
+For the owner to confirm:
+1. **`textVersion`** for complete-desk-identity: the contract requires it but does not say what it is. The CMS sends the constant `family-desk-consent-v1` and shows no consent text of its own beyond the tick sentence. Give me the real version string if there is one.
+2. **Replace, desk person:** the doc says the person is identified "by its printable `memberCode`" but does not name the field. The CMS sends `replacement.contactlessMember.memberCode`.
+3. Freeze request tier path `POST /actions/subscriptions.pause` is taken from the permissions table; the body is `{branchId, payload, idempotencyKey}` like the other action routes.

@@ -5,7 +5,6 @@ import { useParams } from 'next/navigation'
 import { useQuery } from '@tanstack/react-query'
 import { Pencil } from 'lucide-react'
 import { FamilyShell } from '@/components/features/family/family-shell'
-import { NotAvailableYet } from '@/components/features/family/not-available'
 import { ErrorState } from '@/components/features/error-state'
 import { Badge } from '@/components/ui/badge'
 import { buttonVariants } from '@/components/ui/button'
@@ -30,7 +29,7 @@ export default function FamilyPlanDetailPage() {
   const { id } = useParams<{ id: string }>()
   const access = useFamilyAccess()
   const query = useQuery({ queryKey: ['family-plan', id], queryFn: () => familyApi.getPlan(id), enabled: access.view, retry: false })
-  const found = query.data && query.data.available ? query.data.data.data : undefined
+  const found = query.data?.data
   const plan = found?.plan
   const mayEdit = !!plan && access.manageAt(plan.branchId)
   return (
@@ -38,7 +37,6 @@ export default function FamilyPlanDetailPage() {
       action={mayEdit ? <Link href={`/gym/family/plans/${id}/edit`} className={buttonVariants({ variant: 'outline' })}><Pencil className="mr-1 h-4 w-4" />Edit</Link> : undefined}>
       {query.isLoading ? <Skeleton className="h-48 rounded-lg" /> :
         query.error ? <ErrorState error={query.error} what="this family plan" onRetry={() => query.refetch()} messageOverride={familyErrorMessage(query.error, 'The family plan could not be loaded.')} /> :
-        query.data && !query.data.available ? <NotAvailableYet title="Family plans are not available yet" /> :
         plan && (
           <div className="space-y-4" data-testid="family-plan-detail">
             <Card><CardHeader><CardTitle className="flex items-center gap-2">{plan.name}<Badge variant="outline">{PLAN_STATUS_LABEL[plan.status] ?? plan.status}</Badge></CardTitle></CardHeader>

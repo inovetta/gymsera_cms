@@ -14,9 +14,10 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { ScrollDialog, ScrollDialogBody, ScrollDialogDescription, ScrollDialogFooter, ScrollDialogHeader, ScrollDialogTitle } from '@/components/ui/scroll-dialog'
-import { readApprovalOutcome } from '@/lib/api/approvals'
+import { outcomeOf, type ActionOutcome } from '@/lib/family/outcome'
 import { newIdempotencyKey } from '@/lib/api/idempotency'
-import { familyApi, type FamilyMemberRow, type FamilyQuote, type FamilySummary, type Relationship } from '@/lib/api/family'
+import { MEMBER_CODE } from '@/components/features/family/identity-fields'
+import { familyApi, type FamilyMemberRow, type FamilyQuote, type CompleteDeskIdentityResult, type FamilySummary, type Relationship } from '@/lib/api/family'
 import { serverCode } from '@/lib/api/request-errors'
 import { actionsApi, routeFor } from '@/lib/pricing/approval-tier'
 import { familyErrorMessage, isFamilyRequote } from '@/lib/family/errors'
@@ -24,7 +25,7 @@ import { REASON_MIN } from '@/lib/family/view'
 import { useFamilyOptions } from '@/hooks/use-family-options'
 import { formatCurrency } from '@/lib/utils'
 
-export type Outcome = { pending: boolean; summary?: string | null; requestId?: string | null }
+export type Outcome = ActionOutcome
 
 /** Places that can take a new person now: an accepted invitation (existing account) or desk consent (no contact details). */
 const READY_STATE = { EXISTING_USER: 'ACCEPTED', CONTACTLESS: 'DESK_CONSENTED' } as const
@@ -80,8 +81,7 @@ export function PrepareDeskMemberDialog({ family, members, onClose, onDone, onSt
       // The direct route has no idempotency key: a repeat answers 409 family_slot_occupied. The request tier does take one.
       if (direct) { await familyApi.contactless(family.id, body); return { pending: false } }
       attempt.current = attempt.current ?? newIdempotencyKey()
-      const o = readApprovalOutcome(await familyApi.requestContactless(family.branchId, family.id, body, attempt.current))
-      return { pending: o.pending, summary: o.summary, requestId: o.requestId }
+      return outcomeOf(await familyApi.requestContactless(family.branchId, family.id, body, attempt.current))
     },
     onSuccess: (o) => { attempt.current = null; onDone(o) },
     // Already taken (a repeat, or someone else): nothing was created, so reload the roster and say so.
@@ -115,11 +115,15 @@ export function RemoveMemberDialog({ family, member, onClose, onDone }: { family
 export function ReplaceMemberDialog({ family, member, onClose, onDone }: { family: FamilySummary; member: FamilyMemberRow; onClose: () => void; onDone: (o: Outcome) => void }) {
   const [who, setWho] = useState(emptyIdentity())
   return (
-    <ChangeFlow title={`Replace ${member.displayName ?? 'this member'}`} description="The new person gets a membership for the rest of the term. The old one is cancelled."
-      inputsValid={identityValid(who)} needsReason confirmLabel="Replace" onClose={onClose} onDone={onDone}
-      fetchPreview={async () => (await familyApi.replacePreview(family.id, member.familyMemberId, { replacement: identityBody(who), relationship: who.relationship as Relationship })).data}
-      apply={(p, key, reason) => familyApi.replace(family.id, member.familyMemberId, { quoteId: p.quoteId as string, reason, idempotencyKey: key })}>
-      <IdentityFields idPrefix="replace" value={who} onChange={setWho} />
+    <ChangeFlow title={`Replace ${member.displayName ?? 'this member'}`} description="The new person gets a membership for the rest of the term. The old one stays active until the payment, if any, is verified."
+      inputsValid={identityValid(who, true)} needsReason confirmLabel="Replace" onClose={onClose} onDone={onDone}
+      fetchPreview={async () => (await familyApi.replacePreview(family.id, member.familyMemberId, { replacement: identityBody(who, true), relationship: who.relationship as Relationship })).data}
+      apply={(p, key, reason) => {
+        const quoteId = p.quoteId as string
+        if (p.allowedActions?.apply?.allowed === false && p.allowedActions?.request?.allowed) return familyApi.requestReplace(family.branchId, quoteId, reason, key)
+        return familyApi.replace(family.id, member.familyMemberId, { quoteId, reason, idempotencyKey: key })
+      }}>
+      <IdentityFields idPrefix="replace" value={who} onChange={setWho} byCode />
     </ChangeFlow>
   )
 }
@@ -128,11 +132,19 @@ export function FreezeDialog({ family, member, onClose, onDone }: { family: Fami
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
   const [reason, setReason] = useState('')
+  const tiers = useQuery({ queryKey: ['family-tier', family.branchId], queryFn: () => actionsApi.available(family.branchId), staleTime: 60_000, retry: false })
+  const direct = tiers.data?.data?.actions?.find((a) => a.actionKey === 'subscriptions.pause')?.tier === 'DIRECT'
+  const attempt = useRef<string | null>(null)
   const freeze = useMutation({
-    mutationFn: () => familyApi.freeze(family.id, member.familyMemberId, { freezeFrom: from, freezeTo: to, reason: reason.trim() }),
-    onSuccess: (res) => { const o = readApprovalOutcome(res); onDone({ pending: o.pending, summary: o.summary, requestId: o.requestId }) },
+    mutationFn: () => {
+      const body = { freezeFrom: from, freezeTo: to, reason: reason.trim() }
+      if (direct) return familyApi.freeze(family.id, member.familyMemberId, body)
+      attempt.current = attempt.current ?? newIdempotencyKey()
+      return familyApi.requestFreeze(family.branchId, { subscriptionId: member.memberSubscriptionId as string, familySubscriptionId: family.id, familyMemberId: member.familyMemberId, ...body }, attempt.current)
+    },
+    onSuccess: (res) => { attempt.current = null; onDone(outcomeOf(res)) },
   })
-  const ok = !!from && !!to && to >= from && reason.trim().length >= REASON_MIN
+  const ok = !!from && !!to && to >= from && reason.trim().length >= REASON_MIN && !tiers.isLoading && (direct || !!member.memberSubscriptionId)
   return (
     <ScrollDialog open onOpenChange={(o) => !o && onClose()} size="sm">
       <ScrollDialogHeader><ScrollDialogTitle>Freeze {member.displayName ?? 'this member'}</ScrollDialogTitle>
@@ -189,7 +201,7 @@ export function RenewDialog({ family, onClose, onDone }: { family: FamilySummary
       if (route === 'direct') return familyApi.renew(family.id, { quoteId: q.quoteId, idempotencyKey: key })
       return familyApi.requestRenew(family.branchId, { subscriptionId: family.primarySubscriptionId as string, familySubscriptionId: family.id, quoteId: q.quoteId }, key)
     },
-    onSuccess: (res) => { attempt.current = null; const o = readApprovalOutcome(res); onDone({ pending: o.pending, summary: o.summary, requestId: o.requestId }) },
+    onSuccess: (res) => { attempt.current = null; onDone(outcomeOf(res)) },
     onError: (err) => { if (isFamilyRequote(err)) { attempt.current = null; quoteIt.mutate() } },
   })
   const cannotRequest = route === 'approval' && !family.primarySubscriptionId
@@ -219,10 +231,10 @@ export function RenewDialog({ family, onClose, onDone }: { family: FamilySummary
 }
 
 export function CancelFamilyDialog({ family, onClose, onDone }: { family: FamilySummary; onClose: () => void; onDone: (o: Outcome) => void }) {
-  const cancel = useMutation({ mutationFn: (reason: string) => familyApi.cancel(family.id, { reason }), onSuccess: (res) => { const o = readApprovalOutcome(res); onDone({ pending: o.pending, summary: o.summary, requestId: o.requestId }) } })
+  const cancel = useMutation({ mutationFn: (reason: string) => familyApi.cancel(family.id, { reason }), onSuccess: (res) => { onDone(outcomeOf(res)) } })
   return (
     <ReasonDialog open onOpenChange={(o) => !o && onClose()} title="Cancel this family?"
-      description="The payer's membership and every member's membership stop. Money already taken is not returned automatically: check the refund quote and refund from Payments."
+      description="The payer's membership and every member's membership stop. Money already collected is kept and no refund is made automatically: check the refund quote and refund from Payments."
       confirmLabel="Cancel family" pending={cancel.isPending} minLength={REASON_MIN}
       error={cancel.error ? familyErrorMessage(cancel.error, 'The family could not be cancelled.') : null}
       onConfirm={(reason) => cancel.mutate(reason)} />
@@ -252,6 +264,55 @@ export function RefundQuoteDialog({ family, onClose }: { family: FamilySummary; 
       </ScrollDialogBody>
       <ScrollDialogFooter><Button variant="outline" onClick={onClose}>Close</Button>
         {r?.paymentId && <Link href="/gym/payments" className={buttonVariants()}>Go to Payments</Link>}</ScrollDialogFooter>
+    </ScrollDialog>
+  )
+}
+
+/** What staff confirm before a desk member is linked. Only its version is sent; the server stores the hash of that version. */
+export const DESK_CONSENT_TEXT_VERSION = 'family-desk-consent-v1'
+
+/** Link a prepared desk place to the person's contactless identity by the code printed on their card (ec1c03c). */
+export function CompleteDeskIdentityDialog({ family, member, onClose, onDone }: { family: FamilySummary; member: FamilyMemberRow; onClose: () => void; onDone: (o: Outcome) => void }) {
+  const [code, setCode] = useState('')
+  const [agreed, setAgreed] = useState(false)
+  const [evidence, setEvidence] = useState('')
+  const [fingerprint, setFingerprint] = useState(false)
+  const [done, setDone] = useState<CompleteDeskIdentityResult | null>(null)
+  const complete = useMutation({
+    mutationFn: async () => (await familyApi.completeDeskIdentity(family.id, member.familyMemberId, {
+      identity: { memberCode: code.trim() },
+      deskConsent: { method: 'IN_PERSON', scope: 'FAMILY_MEMBERSHIP', textVersion: DESK_CONSENT_TEXT_VERSION, ...(evidence.trim() ? { evidenceReference: evidence.trim() } : {}) },
+      fingerprintEnrollmentRequested: fingerprint,
+    })).data,
+    onSuccess: (r) => setDone(r ?? null),
+  })
+  const ok = MEMBER_CODE.test(code.trim()) && agreed && evidence.trim().length <= 191
+  return (
+    <ScrollDialog open onOpenChange={(o) => !o && onClose()} size="sm">
+      <ScrollDialogHeader><ScrollDialogTitle>Finish desk details for {member.displayName ?? 'this member'}</ScrollDialogTitle>
+        <ScrollDialogDescription>Links this place to the person&apos;s account without a phone or email, using the code printed on their card.</ScrollDialogDescription></ScrollDialogHeader>
+      <ScrollDialogBody className="space-y-3">
+        {done ? (
+          <div className="space-y-2 text-sm" data-testid="desk-identity-done">
+            <p>{done.replayed ? 'Already linked. Nothing was changed.' : 'The place is linked and desk consent is recorded.'}</p>
+            {done.fingerprintEnrollment?.requested && <p className="text-muted-foreground" data-testid="fingerprint-note">Fingerprint enrolment was noted, but nothing was enrolled. Record their biometric consent and enrol the finger from Devices.</p>}
+          </div>
+        ) : (
+          <>
+            <div className="space-y-1.5"><Label htmlFor="cdi-code">Member code *</Label><Input id="cdi-code" placeholder="M-123456" value={code} onChange={(e) => setCode(e.target.value)} /></div>
+            <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />
+              <span>This person is here in person and agrees to be part of this family membership.</span></label>
+            <div className="space-y-1.5"><Label htmlFor="cdi-evidence">Reference (optional)</Label><Input id="cdi-evidence" maxLength={191} value={evidence} onChange={(e) => setEvidence(e.target.value)} /></div>
+            <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={fingerprint} onChange={(e) => setFingerprint(e.target.checked)} />
+              <span>They want to enrol a fingerprint (their biometric consent is recorded separately).</span></label>
+            {complete.error && <p role="alert" className="text-sm text-destructive" data-testid="cdi-error">{familyErrorMessage(complete.error, 'The details could not be completed.')}</p>}
+          </>
+        )}
+      </ScrollDialogBody>
+      <ScrollDialogFooter>
+        {done ? <Button onClick={() => onDone({ pending: false })}>Done</Button> : <><Button variant="outline" onClick={onClose}>Cancel</Button>
+          <Button loading={complete.isPending} disabled={!ok} onClick={() => complete.mutate()}>Link and save consent</Button></>}
+      </ScrollDialogFooter>
     </ScrollDialog>
   )
 }
