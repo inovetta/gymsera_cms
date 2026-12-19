@@ -38,6 +38,9 @@ export function resolveNotificationPath(
   if (purchase) return `/gym/services/purchases/${purchase[1]}`
   const service = /^\/host\/services\/([^/]+)$/.exec(path)
   if (service) return `/gym/services/${service[1]}`
+  // NEW-434: staff family notifications link to the family. The traveller family routes have no CMS page.
+  const family = /^\/host\/families\/([^/]+)$/.exec(path)
+  if (family) return `/gym/family/${family[1]}`
   if (path === '/notifications') return '/notifications'
   // `/admin/organizations/<organizationId>` is filled in by the server; the id is a path segment.
   if (/^\/admin\/organizations\/[^/]+$/.test(path)) return path
