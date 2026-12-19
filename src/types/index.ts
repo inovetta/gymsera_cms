@@ -386,6 +386,37 @@ export interface Payment extends PricingRowFields {
   createdAt: string
   user?: User
   branch?: Branch
+  /** NEW-433 (52e7c3f): on a SERVICE payment row and detail, the purchase and invoice it paid; null when the links do not match. */
+  servicePurchase?: {
+    id: string
+    branchId?: string
+    serviceId?: string
+    optionId?: string
+    serviceName?: string | null
+    optionName?: string | null
+    trainerId?: string | null
+    trainerName?: string | null
+    status?: string
+    amount?: number | string
+    currency?: string | null
+    remainingSessions?: number | null
+    periodStart?: string | null
+    periodEnd?: string | null
+  } | null
+  invoice?: {
+    id: string
+    invoiceNo?: string
+    invoiceType?: string
+    status?: string
+    subtotal?: number | string
+    discountAmount?: number | string
+    taxAmount?: number | string
+    totalAmount?: number | string
+    dueDate?: string | null
+    paidAt?: string | null
+    currency?: string | null
+    lines?: PriceLine[] | null
+  } | null
 }
 
 export interface Invoice {

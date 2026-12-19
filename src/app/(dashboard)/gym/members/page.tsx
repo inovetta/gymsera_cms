@@ -13,7 +13,9 @@ import { DataTable, Column } from '@/components/features/data-table'
 import { StatusBadge } from '@/components/features/status-badge'
 import { MembershipStatusBadge, MEMBERSHIP_STATUS_OPTIONS, formatPlanDay } from '@/components/features/membership-status-badge'
 import { Input } from '@/components/ui/input'
-import { Button } from '@/components/ui/button'
+import Link from 'next/link'
+import { Button, buttonVariants } from '@/components/ui/button'
+import { useFamilyAccess } from '@/hooks/use-family-access'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
@@ -88,6 +90,8 @@ export default function MembersPage() {
 
   const debouncedSearch = useDebounce(search, 400)
   const { organization } = useGymAccess()
+  // NEW-434: reception sells a family plan from here with members.create (the sidebar item needs family.view).
+  const canSellFamily = useFamilyAccess().createBranches.length > 0
   // NEW-407: the waiver belongs to the plan, branch and person it was switched on for.
   const [waiveFor, setWaiveFor] = useState<string | null>(null)
   // NEW-423b: an Add Member sent for approval, whose money may already be in hand.
@@ -382,10 +386,18 @@ export default function MembersPage() {
           title="Members"
           description={`${pagination?.total ?? 0} total members`}
           action={
-            <Button onClick={() => { resetEnrollDialog(); setEnrollOpen(true) }}>
-              <UserPlus className="h-4 w-4 mr-2" />
-              Add Member
-            </Button>
+            <div className="flex gap-2">
+              {canSellFamily && (
+                <Link href="/gym/family/sell" className={buttonVariants({ variant: 'outline' })} data-testid="sell-family-plan">
+                  <Users className="h-4 w-4 mr-2" />
+                  Sell family plan
+                </Link>
+              )}
+              <Button onClick={() => { resetEnrollDialog(); setEnrollOpen(true) }}>
+                <UserPlus className="h-4 w-4 mr-2" />
+                Add Member
+              </Button>
+            </div>
           }
         />
 

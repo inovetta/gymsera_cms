@@ -40,8 +40,8 @@ const GYM_PAGES = [
   'Subscriptions', 'Attendance', 'Access devices', 'Payments', 'Invoices', 'Ledger', 'Payouts', 'Trainers', 'Reports',
 ]
 
-// NEW-435: the owner holds every key, so Referrals sits after Members; the Org Admin fixture holds no referrals key.
-const OWNER_PAGES = GYM_PAGES.flatMap((t) => (t === 'Members' ? [t, 'Referrals'] : [t]))
+// The owner holds every key: Services (NEW-433), Family (NEW-434) and Referrals (NEW-435) sit after Members, in that order. The Org Admin fixture holds none of those keys.
+const OWNER_PAGES = GYM_PAGES.flatMap((t) => (t === 'Members' ? [t, 'Services', 'Family', 'Referrals'] : [t]))
 
 let getContext: ReturnType<typeof vi.spyOn>
 let getMine: ReturnType<typeof vi.spyOn>
@@ -104,6 +104,23 @@ describe('Sidebar — menu follows effective permissions, not the account role (
     ])
     // No org-wide approvals.view: the inbox would answer 403, so it is not asked.
     expect(listApprovals).not.toHaveBeenCalled()
+  })
+
+  it('Services follows services.view and Family follows family.view: each gate is separate', async () => {
+    renderSidebar(withPermissions(branchManagerContext, ['members.view', 'services.view']))
+    let titles = await menu()
+    expect(titles).toContain('Services')
+    expect(titles).not.toContain('Family')
+    cleanup()
+    renderSidebar(withPermissions(branchManagerContext, ['members.view', 'family.view']))
+    titles = await menu()
+    expect(titles).toContain('Family')
+    expect(titles).not.toContain('Services')
+    cleanup()
+    renderSidebar(withPermissions(branchManagerContext, ['members.view']))
+    titles = await menu()
+    expect(titles).not.toContain('Family')
+    expect(titles).not.toContain('Services')
   })
 
   it('an account role of BRANCH_MANAGER or GYM_HOST opens nothing by itself', async () => {

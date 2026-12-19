@@ -33,6 +33,14 @@ export function resolveNotificationPath(
   if (path === '/host/committees') return '/gym/committee'
   const committee = /^\/host\/committees\/([^/]+)$/.exec(path)
   if (committee) return `/gym/committee/${committee[1]}`
+  // NEW-433: a cancelled service purchase opens that purchase; an option change opens the service.
+  const purchase = /^\/host\/services\/purchases\/([^/]+)$/.exec(path)
+  if (purchase) return `/gym/services/purchases/${purchase[1]}`
+  const service = /^\/host\/services\/([^/]+)$/.exec(path)
+  if (service) return `/gym/services/${service[1]}`
+  // NEW-434: staff family notifications link to the family. The traveller family routes have no CMS page.
+  const family = /^\/host\/families\/([^/]+)$/.exec(path)
+  if (family) return `/gym/family/${family[1]}`
   // NEW-435: the partner notifications (added, suspended, joined, limit nearly reached) open that partner.
   const partner = /^\/host\/referrals\/partners\/([^/]+)$/.exec(path)
   if (partner) return `/gym/referrals/partners/${partner[1]}`
