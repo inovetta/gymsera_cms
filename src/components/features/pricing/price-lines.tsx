@@ -13,6 +13,7 @@ interface PriceLinesProps {
 
 const TYPE_LABEL: Record<string, string> = {
   MEMBERSHIP: 'Membership',
+  SERVICE: 'Service',
   JOINING_FEE: 'Joining fee',
   SECURITY_DEPOSIT: 'Security deposit (refundable)',
   DISCOUNT: 'Discount',

@@ -39,6 +39,7 @@ import { useAuth } from '@/hooks/use-auth'
 import { useGymAccess } from '@/hooks/use-gym-access'
 import { holdsAtBranch, holdsPermission } from '@/lib/access/menu'
 import { tierAt } from '@/lib/access/tier'
+import { PaymentForCell } from '@/components/features/services/member-services'
 import { PaymentProofView } from '@/components/features/payment-proof-view'
 import { VerifyPaymentDialog, hasMembershipBreakdown } from '@/components/features/payments/verify-payment-dialog'
 import { RecordCollectionDialog } from '@/components/features/payments/record-collection-dialog'
@@ -315,7 +316,7 @@ export default function PaymentsPage() {
             </Avatar>
             <div>
               <p className="font-medium text-sm">{member.name ?? row.userId}</p>
-              <p className="text-xs text-muted-foreground">{member.subtitle ?? row.paymentFor}</p>
+              {row.paymentFor === 'SERVICE' ? <PaymentForCell payment={row} /> : <p className="text-xs text-muted-foreground">{member.subtitle ?? row.paymentFor}</p>}
               {row.user?.noContact === true && <NoContactBadge />}
             </div>
           </div>

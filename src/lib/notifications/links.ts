@@ -33,6 +33,11 @@ export function resolveNotificationPath(
   if (path === '/host/committees') return '/gym/committee'
   const committee = /^\/host\/committees\/([^/]+)$/.exec(path)
   if (committee) return `/gym/committee/${committee[1]}`
+  // NEW-433: a cancelled service purchase opens that purchase; an option change opens the service.
+  const purchase = /^\/host\/services\/purchases\/([^/]+)$/.exec(path)
+  if (purchase) return `/gym/services/purchases/${purchase[1]}`
+  const service = /^\/host\/services\/([^/]+)$/.exec(path)
+  if (service) return `/gym/services/${service[1]}`
   if (path === '/notifications') return '/notifications'
   // `/admin/organizations/<organizationId>` is filled in by the server; the id is a path segment.
   if (/^\/admin\/organizations\/[^/]+$/.test(path)) return path

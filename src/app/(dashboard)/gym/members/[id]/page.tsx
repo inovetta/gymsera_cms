@@ -43,6 +43,7 @@ import { VerifyPaymentDialog, hasMembershipBreakdown } from '@/components/featur
 import { quotedFrom, readCharge } from '@/lib/payments/charge'
 import { EditGymGenderDialog } from '@/components/features/members/gym-gender'
 import { organizationsApi } from '@/lib/api/organizations'
+import { MemberServicesTab, PaymentForCell, SellServiceButton } from '@/components/features/services/member-services'
 import { AddContactDialog, ClaimState, NoContactBadge } from '@/components/features/members/no-contact'
 import { NO_CONTACT_PROFILE_NOTE } from '@/lib/members/no-contact'
 import { httpStatus } from '@/lib/api/request-errors'
@@ -75,6 +76,7 @@ export default function MemberDetailPage() {
   const scopedAttendanceBranchId = !organization?.isOwner && attendanceBranches.length === 1 ? attendanceBranches[0].id : undefined
   // ZKTeco spec §10.4: the Devices tab for people who may see access devices.
   const mayViewDevices = holdsPermission(organization, 'devices.view', 'branch')
+  const mayViewServices = holdsPermission(organization, 'services.view', 'branch')
 
   const [suspendDialog, setSuspendDialog] = useState(false)
   const [activateDialog, setActivateDialog] = useState(false)
@@ -311,7 +313,7 @@ export default function MemberDetailPage() {
   ]
 
   const paymentsColumns: Column<Payment>[] = [
-    { key: 'for', header: 'For', cell: (row) => <span className="text-sm font-medium">{row.paymentFor}</span> },
+    { key: 'for', header: 'For', cell: (row) => <PaymentForCell payment={row} /> },
     { key: 'amount', header: 'Amount', cell: (row) => <span className="text-sm font-semibold">{formatCurrency(row.amount)}</span> },
     { key: 'method', header: 'Method', cell: (row) => <Badge variant="outline" className="text-xs">{row.method}</Badge> },
     {
@@ -440,6 +442,7 @@ export default function MemberDetailPage() {
                 )}
               </div>
               <div className="flex gap-2 shrink-0">
+                <SellServiceButton memberId={userId} memberName={user.fullName ?? undefined} />
                 {user.noContact === true && (
                   <Button variant="outline" onClick={() => setAddContactOpen(true)}>
                     <Mail className="h-4 w-4 mr-2" />
@@ -501,6 +504,7 @@ export default function MemberDetailPage() {
             <TabsTrigger value="subscriptions">Subscriptions</TabsTrigger>
             <TabsTrigger value="payments">Payments</TabsTrigger>
             <TabsTrigger value="attendance">Attendance</TabsTrigger>
+            {mayViewServices && <TabsTrigger value="services">Services</TabsTrigger>}
             {mayViewDevices && <TabsTrigger value="devices">Devices</TabsTrigger>}
           </TabsList>
 
@@ -543,6 +547,8 @@ export default function MemberDetailPage() {
               </CardContent>
             </Card>
           </TabsContent>
+
+          {mayViewServices && <TabsContent value="services" className="mt-4"><MemberServicesTab memberId={userId} /></TabsContent>}
 
           <TabsContent value="attendance" className="mt-4">
             <Card>
