@@ -79,6 +79,12 @@ export interface StaffFirstQuoteBody {
   /** Needs payments.waive_joining_fee and a reason; the quote then carries a waived JOINING_FEE line. */
   waiveJoiningFee?: boolean
   reason?: string
+  /**
+   * NEW-435 desk attach (needs referrals.attach): both together or neither. The reason is the server's audit
+   * note (at least 10 characters), never shown to the member. The CMS never works out the discount.
+   */
+  referralPartnerId?: string
+  referralReason?: string
 }
 
 /** Lifecycle quotes (§10): every field optional; no client price is authoritative. */

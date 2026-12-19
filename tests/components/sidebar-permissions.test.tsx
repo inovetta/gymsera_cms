@@ -40,6 +40,9 @@ const GYM_PAGES = [
   'Subscriptions', 'Attendance', 'Access devices', 'Payments', 'Invoices', 'Ledger', 'Payouts', 'Trainers', 'Reports',
 ]
 
+// The owner holds every key: Services (NEW-433), Family (NEW-434) and Referrals (NEW-435) sit after Members, in that order. The Org Admin fixture holds none of those keys.
+const OWNER_PAGES = GYM_PAGES.flatMap((t) => (t === 'Members' ? [t, 'Services', 'Family', 'Referrals'] : [t]))
+
 let getContext: ReturnType<typeof vi.spyOn>
 let getMine: ReturnType<typeof vi.spyOn>
 let listApprovals: ReturnType<typeof vi.spyOn>
@@ -142,12 +145,20 @@ describe('Sidebar — menu follows effective permissions, not the account role (
     expect(titles).toContain('Approvals')
   })
 
+  it('NEW-435: Referrals appears with referrals.view at a branch and not without it', async () => {
+    renderSidebar(withPermissions(branchManagerContext, ['referrals.view']))
+    expect(await menu()).toContain('Referrals')
+    cleanup()
+    renderSidebar(branchManagerContext)
+    expect(await menu()).not.toContain('Referrals')
+  })
+
   it('the owner still sees everything, including the account settings', async () => {
     accountRole = 'GYM_HOST'
     getMine.mockResolvedValue(ok({ organization: { status: 'ACTIVE' }, subscription: null }) as never)
     renderSidebar(ownerContext)
 
-    expect(await menu()).toEqual(['Dashboard', 'Businesses', ...GYM_PAGES.flatMap((t) => (t === 'Members' ? [t, 'Services', 'Family'] : [t])), 'My Committee', 'Organization Profile', 'Subscription & Billing'])
+    expect(await menu()).toEqual(['Dashboard', 'Businesses', ...OWNER_PAGES, 'My Committee', 'Organization Profile', 'Subscription & Billing'])
   })
 
   it('an owner whose organization is not active sees the settings but no gym pages (unchanged)', async () => {

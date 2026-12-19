@@ -102,6 +102,8 @@ export interface StaffQuote extends PricingPreview {
   membershipType?: MembershipType
   /** True when the joining fee was waived on this quote. */
   joiningFeeWaived?: boolean
+  /** NEW-435: set when a desk-attached referral partner is on this quote. The DISCOUNT line itself comes in `lines`. */
+  referral?: { partnerId: string; partnerDisplayName?: string | null; source?: 'DESK' | string } | null
   /** Lifecycle quotes name their total `amount`. */
   amount?: number | string
   subscriptionId?: string

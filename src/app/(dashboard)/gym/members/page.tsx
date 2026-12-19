@@ -38,6 +38,7 @@ import { StaffQuotePanel, type QuoteSelection } from '@/components/features/pric
 import { DISCOUNT_APPLY_PERMISSION } from '@/components/features/pricing/concession-dialog'
 import { activeOptions } from '@/lib/pricing/options'
 import { isRequoteError, knownPricingError } from '@/lib/pricing/errors'
+import { REFERRALS_ATTACH } from '@/lib/api/referrals'
 import { WAIVE_JOINING_FEE_PERMISSION } from '@/lib/payments/charge'
 import { GenderSummaryCards, GymGenderSelect } from '@/components/features/members/gym-gender'
 import {
@@ -658,6 +659,8 @@ export default function MembersPage() {
                     newMember={foundUser ? undefined : { fullName: quoteName ?? '', gymGender: isGymGender(enrollGender) && mayManageGenderAt(branchId) ? enrollGender : null }}
                     mayConcede={holdsAtBranch(organization, branchId, DISCOUNT_APPLY_PERMISSION)}
                     mayWaive={holdsAtBranch(organization, branchId, WAIVE_JOINING_FEE_PERMISSION)}
+                    mayAttachReferral={holdsAtBranch(organization, branchId, REFERRALS_ATTACH)}
+                    organizationId={organization?.organizationId ?? null}
                     onChange={setQuoteSel}
                   />
                 )}
