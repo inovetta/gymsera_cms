@@ -1,13 +1,13 @@
 import React from 'react'
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { cleanup, render, screen, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { Sidebar } from '@/components/layout/sidebar'
 import { meApi, MyContext } from '@/lib/api/me'
 import { approvalsApi } from '@/lib/api/approvals'
 import { organizationsApi } from '@/lib/api/organizations'
 import { apiError, ok } from '../fixtures/team'
-import { branchManagerContext, orgAdminContext, ownerContext, plainMemberContext, twoOrgContext } from '../fixtures/context'
+import { branchManagerContext, orgAdminContext, ownerContext, plainMemberContext, twoOrgContext, withPermissions } from '../fixtures/context'
 import { useSelectedOrgStore } from '@/stores/selected-org.store'
 
 vi.mock('next/navigation', () => ({
@@ -103,6 +103,23 @@ describe('Sidebar — menu follows effective permissions, not the account role (
     expect(listApprovals).not.toHaveBeenCalled()
   })
 
+  it('Services follows services.view and Family follows family.view: each gate is separate', async () => {
+    renderSidebar(withPermissions(branchManagerContext, ['members.view', 'services.view']))
+    let titles = await menu()
+    expect(titles).toContain('Services')
+    expect(titles).not.toContain('Family')
+    cleanup()
+    renderSidebar(withPermissions(branchManagerContext, ['members.view', 'family.view']))
+    titles = await menu()
+    expect(titles).toContain('Family')
+    expect(titles).not.toContain('Services')
+    cleanup()
+    renderSidebar(withPermissions(branchManagerContext, ['members.view']))
+    titles = await menu()
+    expect(titles).not.toContain('Family')
+    expect(titles).not.toContain('Services')
+  })
+
   it('an account role of BRANCH_MANAGER or GYM_HOST opens nothing by itself', async () => {
     accountRole = 'BRANCH_MANAGER'
     renderSidebar(plainMemberContext)
@@ -130,7 +147,7 @@ describe('Sidebar — menu follows effective permissions, not the account role (
     getMine.mockResolvedValue(ok({ organization: { status: 'ACTIVE' }, subscription: null }) as never)
     renderSidebar(ownerContext)
 
-    expect(await menu()).toEqual(['Dashboard', 'Businesses', ...GYM_PAGES.flatMap((t) => (t === 'Members' ? [t, 'Family'] : [t])), 'My Committee', 'Organization Profile', 'Subscription & Billing'])
+    expect(await menu()).toEqual(['Dashboard', 'Businesses', ...GYM_PAGES.flatMap((t) => (t === 'Members' ? [t, 'Services', 'Family'] : [t])), 'My Committee', 'Organization Profile', 'Subscription & Billing'])
   })
 
   it('an owner whose organization is not active sees the settings but no gym pages (unchanged)', async () => {

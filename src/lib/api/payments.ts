@@ -27,6 +27,8 @@ export interface RecordPaymentPayload {
   currency?: string
   method: string
   referenceEntityId?: string
+  /** NEW-433: a SERVICE payment names the live single-use quote; the server derives the amount and lines from it. */
+  quoteId?: string
   branchId?: string
   notes?: string
   /** The shift the money was taken in (PAY-06); the server keeps up to 20 characters. */
