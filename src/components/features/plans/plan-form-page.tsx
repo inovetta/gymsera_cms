@@ -182,10 +182,14 @@ export function PlanFormPage({ planId }: { planId?: string }) {
                         <FormItem>
                           <FormLabel className="flex items-center gap-1.5"><GitBranch className="h-3.5 w-3.5" /> Branch</FormLabel>
                           <Select onValueChange={field.onChange} value={field.value ?? ''} disabled={editing}>
-                            <FormControl><SelectTrigger><SelectValue placeholder="Gym-wide (applies to all branches)" /></SelectTrigger></FormControl>
+                            <FormControl><SelectTrigger><SelectValue placeholder={editing ? 'Loading branch…' : 'Gym-wide (applies to all branches)'} /></SelectTrigger></FormControl>
                             <SelectContent>
                               <SelectItem value="gym-wide">Gym-wide (all branches)</SelectItem>
                               {branches.map((b) => <SelectItem key={b.id} value={b.id}>{b.branchName}</SelectItem>)}
+                              {/* A plan's own branch must always be an option (it may be inactive or not loaded yet), or the field shows the placeholder. */}
+                              {plan?.branchId && !branches.some((b) => b.id === plan.branchId) && (
+                                <SelectItem value={plan.branchId}>{plan.branch?.branchName ?? 'Branch-specific'}</SelectItem>
+                              )}
                             </SelectContent>
                           </Select>
                           <p className="text-xs text-muted-foreground">
