@@ -109,6 +109,12 @@ export function PlanFormPage({ planId }: { planId?: string }) {
   const saving = createMutation.isPending || updateMutation.isPending
   const onSubmit = (v: PlanForm) => (editing ? updateMutation.mutate(v) : createMutation.mutate(v))
 
+  // Edit: the plan's branch, read from the plan row (`branchId`; the server sends no nested `branch`).
+  const editBranchLabel = !plan
+    ? 'Loading branch…'
+    : !plan.branchId
+      ? 'Gym-wide (all branches)'
+      : branches.find((b) => b.id === plan.branchId)?.branchName ?? plan.branch?.branchName ?? (branchesData ? 'Branch-specific' : 'Loading branch…')
   const chosenBranchId = form.watch('branchId')
   const chosenAudience = form.watch('audience')
 
@@ -181,17 +187,18 @@ export function PlanFormPage({ planId }: { planId?: string }) {
                       <FormField control={form.control} name="branchId" render={({ field }) => (
                         <FormItem>
                           <FormLabel className="flex items-center gap-1.5"><GitBranch className="h-3.5 w-3.5" /> Branch</FormLabel>
-                          <Select onValueChange={field.onChange} value={field.value ?? ''} disabled={editing}>
-                            <FormControl><SelectTrigger><SelectValue placeholder={editing ? 'Loading branch…' : 'Gym-wide (applies to all branches)'} /></SelectTrigger></FormControl>
+                          {editing ? (
+                            /* Read-only on edit: the label comes straight from the plan row, not from a Select value that can be reset to '' (Radix's hidden native select does that when its options lag the value). */
+                            <FormControl><Input readOnly disabled value={editBranchLabel} data-testid="plan-branch-readonly" /></FormControl>
+                          ) : (
+                          <Select onValueChange={field.onChange} value={field.value ?? ''}>
+                            <FormControl><SelectTrigger><SelectValue placeholder="Gym-wide (applies to all branches)" /></SelectTrigger></FormControl>
                             <SelectContent>
                               <SelectItem value="gym-wide">Gym-wide (all branches)</SelectItem>
                               {branches.map((b) => <SelectItem key={b.id} value={b.id}>{b.branchName}</SelectItem>)}
-                              {/* A plan's own branch must always be an option (it may be inactive or not loaded yet), or the field shows the placeholder. */}
-                              {plan?.branchId && !branches.some((b) => b.id === plan.branchId) && (
-                                <SelectItem value={plan.branchId}>{plan.branch?.branchName ?? 'Branch-specific'}</SelectItem>
-                              )}
                             </SelectContent>
                           </Select>
+                          )}
                           <p className="text-xs text-muted-foreground">
                             {editing ? 'A plan keeps its branch. Create a new plan for another branch.' : 'Gym-wide plans are shown to all members regardless of branch.'}
                           </p>

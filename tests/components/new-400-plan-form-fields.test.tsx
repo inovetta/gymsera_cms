@@ -88,7 +88,10 @@ describe('NEW-400: the plan form sends only what the route declares', () => {
 
   it('does not offer to change the branch of an existing plan', async () => {
     await mount('p1')
-    expect(screen.getByRole('combobox', { name: /branch/i })).toBeDisabled()
+    expect(screen.queryByRole('combobox', { name: /branch/i })).toBeNull()
+    const field = screen.getByLabelText(/^\s*branch/i)
+    expect(field).toBeDisabled()
+    expect(field).toHaveAttribute('readonly')
   })
 
   it('creates a plan with an empty visit limit: none is sent', async () => {

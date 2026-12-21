@@ -40,8 +40,8 @@ describe('Edit Plan: branch display', () => {
   it('a branch plan shows its branch name, disabled', async () => {
     plans = [{ ...base, branchId: 'b1' }]
     wrap(<PlanFormPage planId="p1" />)
-    await waitFor(() => expect(branchField()).toHaveTextContent('Uptown'))
-    expect(branchField()).not.toHaveTextContent(/gym-wide/i)
+    await waitFor(() => expect(branchField()).toHaveValue('Uptown'))
+    expect((branchField() as HTMLInputElement).value).not.toMatch(/gym-wide/i)
     expect(branchField()).toBeDisabled()
   })
 
@@ -49,21 +49,21 @@ describe('Edit Plan: branch display', () => {
     branches = []
     plans = [{ ...base, branchId: 'b9', branch: { id: 'b9', branchName: 'Old Town' } }]
     wrap(<PlanFormPage planId="p1" />)
-    await waitFor(() => expect(branchField()).toHaveTextContent('Old Town'))
-    expect(branchField()).not.toHaveTextContent(/gym-wide/i)
+    await waitFor(() => expect(branchField()).toHaveValue('Old Town'))
+    expect((branchField() as HTMLInputElement).value).not.toMatch(/gym-wide/i)
   })
 
   it('a gym-wide plan shows Gym-wide', async () => {
     plans = [{ ...base, branchId: null }]
     wrap(<PlanFormPage planId="p1" />)
-    await waitFor(() => expect(branchField()).toHaveTextContent(/gym-wide/i))
+    await waitFor(() => expect((branchField() as HTMLInputElement).value).toMatch(/gym-wide/i))
   })
 
   it('saving a branch plan never sends branchId', async () => {
     plans = [{ ...base, branchId: 'b1' }]
     const update = vi.spyOn(plansApi, 'updatePlan').mockResolvedValue(ok({ plan: base }) as never)
     wrap(<PlanFormPage planId="p1" />)
-    await waitFor(() => expect(branchField()).toHaveTextContent('Uptown'))
+    await waitFor(() => expect(branchField()).toHaveValue('Uptown'))
     fireEvent.click(screen.getByRole('button', { name: /save changes/i }))
     await waitFor(() => expect(update).toHaveBeenCalled())
     expect(update.mock.calls[0][1]).not.toHaveProperty('branchId')
