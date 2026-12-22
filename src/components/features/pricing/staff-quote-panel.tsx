@@ -29,13 +29,15 @@ export interface QuoteSelection {
  * The CMS prices nothing: it sends who, which plan and option, and an optional concession, and shows the
  * lines the server returns. The quote id goes back on the enrol call, which uses it (10 minutes, once).
  */
-export function StaffQuotePanel({ planId, branchId, options, currency, memberId, newMember, mayConcede, mayWaive, mayAttachReferral, organizationId, onChange }: {
+export function StaffQuotePanel({ accountManaged, planId, branchId, options, currency, memberId, newMember, mayConcede, mayWaive, mayAttachReferral, organizationId, onChange }: {
   planId: string
   branchId: string
   options: PricingOption[]
   currency?: string | null
   /** An existing member; otherwise `newMember` (name needed before a quote can be made). */
   memberId?: string
+  /** The API's `genderManagedByAccount` for the found member (only an exact true changes the wording). */
+  accountManaged?: boolean
   newMember?: { fullName: string; gymGender?: 'MALE' | 'FEMALE' | null }
   mayConcede: boolean
   /** Holds payments.waive_joining_fee at the branch. */
@@ -76,7 +78,7 @@ export function StaffQuotePanel({ planId, branchId, options, currency, memberId,
   const quote = referralIncomplete ? undefined : query.data?.data
   // A referral refusal is shown with the referral fields it is about; everything else under the price.
   const referralFailure = referral && query.error ? knownReferralError(query.error) : null
-  const failure = query.error && !referralFailure ? pricingErrorMessage(query.error, 'The price could not be worked out.') : null
+  const failure = query.error && !referralFailure ? pricingErrorMessage(query.error, 'The price could not be worked out.', { accountManaged }) : null
 
   useEffect(() => {
     onChange(quote?.quoteId && option ? { pricingOptionId: option.id, membershipType: option.membershipType, quoteId: quote.quoteId, ...(waiver && quote.joiningFeeWaived ? { waiverReason: waiver } : {}) } : null)

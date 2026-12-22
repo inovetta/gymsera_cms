@@ -222,7 +222,7 @@ export interface LookupSubscription {
 
 export interface BranchMemberLookup {
   exists: boolean
-  user?: { id: string; fullName: string; email: string }
+  user?: { id: string; fullName: string; email: string; genderManagedByAccount?: boolean }
   subscriptions?: LookupSubscription[]
 }
 

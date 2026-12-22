@@ -185,7 +185,7 @@ test.describe('NEW-426 Add member', () => {
     const dialog = await openAddMember(page);
     const field = dialog.getByLabel(/^Gender/);
     await expect(field).toHaveValue('');
-    await expect(dialog.getByTestId('gym-gender-field')).toContainText("Separate from the gender on the member's profile");
+    await expect(dialog.getByTestId('gym-gender-field')).toContainText("Your gym's own record. A member with an app account also has a gender on that account");
     await field.selectOption('FEMALE');
     await dialog.getByRole('button', { name: 'Enroll Member' }).click();
     await expect.poll(() => calls.enrolls.length).toBe(1);
@@ -400,7 +400,7 @@ test.describe('NEW-426 Team permissions screen', () => {
     const panel = page.getByRole('complementary', { name: 'Team member access' });
     await expect(panel.getByText('See member gender (gym record)')).toBeVisible();
     await expect(panel.getByText('Set or change member gender (gym record)')).toBeVisible();
-    await expect(panel.getByText(/This is the gym's own record, not the member's profile/)).toBeVisible();
-    await expect(panel.getByText(/Does not change the member's profile/)).toBeVisible();
+    await expect(panel.getByText(/This is the gym's own record\. A member with an app account also has a gender on that account/)).toBeVisible();
+    await expect(panel.getByText(/Changes only the gym's record, not the gender on the member's app account/)).toBeVisible();
   });
 });

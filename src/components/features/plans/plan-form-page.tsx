@@ -21,7 +21,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { plansApi } from '@/lib/api/plans'
 import { organizationsApi } from '@/lib/api/organizations'
 import { ERROR_COPY_FALLBACK } from '@/lib/api/error-copy'
-import { AUDIENCE_CHANGE_WARNING, audienceChoices, scopeFromPlanList } from '@/lib/pricing/audience'
+import { AUDIENCE_CHANGE_WARNING, AUDIENCE_HINT, audienceChoices, scopeFromPlanList } from '@/lib/pricing/audience'
 import { NOT_FOUND_COPY, isNotFound, pricingErrorMessage } from '@/lib/pricing/errors'
 import { isLastVisiblePlan } from '@/lib/plans/plan-display'
 import { EMPTY_PLAN_FORM, PlanForm, createPayload, planSchema, updatePayload } from '@/lib/plans/plan-form'
@@ -341,6 +341,7 @@ export function PlanFormPage({ planId }: { planId?: string }) {
                               ))}
                             </SelectContent>
                           </Select>
+                          <p className="text-xs text-muted-foreground" data-testid="audience-hint">{AUDIENCE_HINT}</p>
                           <FormMessage />
                         </FormItem>
                       )} />

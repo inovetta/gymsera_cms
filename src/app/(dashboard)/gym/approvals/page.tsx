@@ -24,6 +24,7 @@ import { MemberRefundRequests } from '@/components/features/refunds/member-refun
 import { UnverifiedBlockDialog } from '@/components/features/ledger/unverified-block-dialog'
 import { ledgerApi, readUnverifiedBlock, UnverifiedBlock } from '@/lib/api/ledger'
 import { organizationsApi } from '@/lib/api/organizations'
+import { knownPricingError } from '@/lib/pricing/errors'
 import { GymGenderSelect } from '@/components/features/members/gym-gender'
 import { genderAccessFrom, genderErrorMessage, genderForCreate, genderScopeFrom, type GymGenderChoice } from '@/lib/members/gym-gender'
 
@@ -108,7 +109,7 @@ function ApprovalsPageContent() {
       // decided, the approver may have lost the right, or the requester may be gone.
       // Say why, and reload so a card that can no longer be decided is not left behind.
       setRejectTarget(null)
-      setDecisionError(genderErrorMessage(err) ?? teamErrorMessage(err).message)
+      setDecisionError(genderErrorMessage(err) ?? knownPricingError(err) ?? teamErrorMessage(err).message)
       refresh()
     },
   })

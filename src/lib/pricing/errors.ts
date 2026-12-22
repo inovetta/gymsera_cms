@@ -5,9 +5,18 @@ import { httpStatus, plainRequestError, serverCode } from '@/lib/api/request-err
  * server's `code`, so the sentence is clear even when the reply carries no message. Anything else
  * falls back to the page's own sentence through the shared reader.
  */
-export const PRICING_ERROR_COPY: Record<string, string> = {
-  plan_audience_mismatch: "This member doesn't match who the plan is for. Pick a plan that suits them, or change the plan's audience.",
+/** Plan eligibility refusals (ACCOUNT-GENDER): shared by the quote, activation, collection and family screens. */
+export const ELIGIBILITY_ERROR_COPY: Record<string, string> = {
+  plan_audience_mismatch: "This member doesn't match who the plan is for. Pick a plan that suits them.",
   profile_gender_required: "This plan is for one gender and the member's gender isn't recorded. Set the member's gender, then try again.",
+  gender_lookup_unavailable: "We couldn't check this member's gender just now, so nothing was changed. Please try again in a moment.",
+}
+
+/** `profile_gender_required` for a member whose gender is kept on their app account (the server says so). */
+export const ACCOUNT_GENDER_REQUIRED_COPY = "This plan is for one gender and this member's gender isn't set on their account. Ask them to add it in the app."
+
+export const PRICING_ERROR_COPY: Record<string, string> = {
+  ...ELIGIBILITY_ERROR_COPY,
   plan_audience_incompatible_with_gym_gender: "This plan's audience doesn't fit the gym's gender setting. A women-only gym can't have a men-only plan, and a men-only gym can't have a women-only plan.",
   stale_quote: 'The price changed since it was worked out. It has been calculated again; check it and confirm.',
   quote_already_used: 'This price quote was already used. It has been calculated again; check it and confirm.',
@@ -31,11 +40,16 @@ export const isNotFound = (error: unknown): boolean => httpStatus(error) === 404
 export const NOT_FOUND_COPY = 'Not found. It may have been deleted, or it is outside what you manage.'
 
 /** The copy for a known pricing code, or null when the refusal is about something else. */
-export const knownPricingError = (error: unknown): string | null => PRICING_ERROR_COPY[serverCode(error) ?? ''] ?? null
+export function knownPricingError(error: unknown, { accountManaged = false }: { accountManaged?: boolean } = {}): string | null {
+  const code = serverCode(error) ?? ''
+  // Only an explicit `true` from the server changes the wording; absent or false keeps the default.
+  if (code === 'profile_gender_required' && accountManaged === true) return ACCOUNT_GENDER_REQUIRED_COPY
+  return PRICING_ERROR_COPY[code] ?? null
+}
 
-export function pricingErrorMessage(error: unknown, fallback: string): string {
-  const code = serverCode(error)
-  if (code && PRICING_ERROR_COPY[code]) return PRICING_ERROR_COPY[code]
+export function pricingErrorMessage(error: unknown, fallback: string, opts: { accountManaged?: boolean } = {}): string {
+  const known = knownPricingError(error, opts)
+  if (known) return known
   if (isNotFound(error)) return NOT_FOUND_COPY
   return plainRequestError(error, fallback)
 }

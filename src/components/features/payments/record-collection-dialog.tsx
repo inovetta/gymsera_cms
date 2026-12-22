@@ -11,6 +11,7 @@ import { LedgerDayView, ledgerApi } from '@/lib/api/ledger'
 import { paymentsApi } from '@/lib/api/payments'
 import { subscriptionsApi } from '@/lib/api/subscriptions'
 import { describeRequestError } from '@/lib/api/request-errors'
+import { knownPricingError } from '@/lib/pricing/errors'
 import { holdsAtBranch } from '@/lib/access/menu'
 import { useGymAccess } from '@/hooks/use-gym-access'
 import { useToast } from '@/hooks/use-toast'
@@ -254,7 +255,7 @@ function Body({ payment, branchId, approvalExtras, onClose }: { payment: Payment
         await paymentsApi.paymentAction(payment.id, { action: 'verify', ...approvalExtras })
         return { verified: true, refused: null }
       } catch (error) {
-        return { verified: false, refused: (approvalExtras?.gymGender ? genderErrorMessage(error) : null) ?? describeRequestError(error, 'Try verifying it again.') }
+        return { verified: false, refused: (approvalExtras?.gymGender ? genderErrorMessage(error) : null) ?? knownPricingError(error) ?? describeRequestError(error, 'Try verifying it again.') }
       }
     },
     onSuccess: ({ verified, refused }) => {
@@ -297,7 +298,7 @@ function Body({ payment, branchId, approvalExtras, onClose }: { payment: Payment
       </p>
       {mutation.isError && (
         <p className="text-sm font-medium text-destructive" role="alert">
-          {describeRequestError(mutation.error, 'The collection was not recorded. Reload and try again.')}
+          {knownPricingError(mutation.error) ?? describeRequestError(mutation.error, 'The collection was not recorded. Reload and try again.')}
         </p>
       )}
       <DialogFooter>

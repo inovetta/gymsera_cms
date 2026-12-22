@@ -12,6 +12,7 @@ import {
   GENDER_FIELD_LABEL,
   GENDER_RECORD_NOTE,
   GENDER_SUMMARY_NOTE,
+  LINKED_ACCOUNT_NOTE,
   NOT_SET_LABEL,
   genderErrorMessage,
   genderForEdit,
@@ -91,6 +92,8 @@ interface EditTarget {
   memberName?: string | null
   current: unknown
   scope?: GenderScope
+  /** The API's `genderManagedByAccount`, only when exactly true. */
+  accountManaged?: boolean
 }
 
 /** Set, change or clear the gym's record for one member at one branch. */
@@ -105,6 +108,7 @@ export function EditGymGenderDialog({ target, onClose }: { target: EditTarget | 
             {target?.branchName ? ` at ${target.branchName}` : ''}. Now: {genderLabel(target?.current)}.
           </DialogDescription>
         </DialogHeader>
+        {target?.accountManaged === true && <p className="text-xs text-muted-foreground" data-testid="linked-account-note">{LINKED_ACCOUNT_NOTE}</p>}
         {target && <EditBody key={`${target.userId}|${target.branchId}`} target={target} onClose={onClose} />}
       </DialogContent>
     </Dialog>
