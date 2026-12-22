@@ -13,7 +13,7 @@ export type RuleDraft = Record<string, string>
 
 const FIELDS: Record<FamilyPricingMethod, { key: string; label: string; unit?: boolean; money?: boolean }[]> = {
   PERCENT_BY_SIZE: [
-    { key: 'minMembers', label: 'From members' }, { key: 'maxMembers', label: 'To members' }, { key: 'percent', label: 'Percent of the option price' },
+    { key: 'minMembers', label: 'From members' }, { key: 'maxMembers', label: 'To members' }, { key: 'percent', label: 'Discount percent' },
   ],
   FIXED_PACKAGE_BY_SIZE_AND_DURATION: [
     { key: 'memberCount', label: 'Members' }, { key: 'durationValue', label: 'Duration' }, { key: 'durationUnit', label: 'Unit', unit: true }, { key: 'amount', label: 'Amount', money: true },

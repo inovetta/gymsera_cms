@@ -6,7 +6,7 @@ export const METHOD_LABEL: Record<FamilyPricingMethod, string> = {
   PRIMARY_PLUS_PER_ADDITIONAL: 'Primary plus a price per additional member',
 }
 export const METHOD_HELP: Record<FamilyPricingMethod, string> = {
-  PERCENT_BY_SIZE: 'The percent of the pricing option price that the whole family pays, for each range of family sizes.',
+  PERCENT_BY_SIZE: 'Discount percent off the regular price (members x option price), for each range of family sizes. For example 10 means the family pays 90%. 100 means free.',
   FIXED_PACKAGE_BY_SIZE_AND_DURATION: 'One fixed amount for each family size and duration.',
   PRIMARY_PLUS_PER_ADDITIONAL: 'A price for the payer and a price for each additional member, for each duration.',
 }
