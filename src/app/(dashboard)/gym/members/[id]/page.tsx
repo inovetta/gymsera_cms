@@ -41,6 +41,7 @@ import { activateErrorMessage, ACTIVATE_WITHOUT_PAYMENT_PERMISSION } from '@/lib
 import { ChargeBreakdown } from '@/components/features/payments/charge-breakdown'
 import { VerifyPaymentDialog, hasMembershipBreakdown } from '@/components/features/payments/verify-payment-dialog'
 import { quotedFrom, readCharge } from '@/lib/payments/charge'
+import { knownPricingError } from '@/lib/pricing/errors'
 import { EditGymGenderDialog } from '@/components/features/members/gym-gender'
 import { organizationsApi } from '@/lib/api/organizations'
 import { MemberServicesTab, PaymentForCell, SellServiceButton } from '@/components/features/services/member-services'
@@ -50,6 +51,8 @@ import { httpStatus } from '@/lib/api/request-errors'
 import {
   GENDER_FIELD_LABEL,
   GENDER_RECORD_NOTE,
+  LINKED_ACCOUNT_NOTE,
+  isAccountManaged,
   branchGenderRecord,
   genderLabel,
   liveBranches,
@@ -162,7 +165,7 @@ export default function MemberDetailPage() {
       setVerifyTarget(null)
       toast({ title: vars.action === 'verify' ? 'Payment verified — subscription activated' : 'Payment rejected' })
     },
-    onError: (err: any) => toast({ title: 'Error', description: err?.response?.data?.message ?? 'Failed', variant: 'destructive' }),
+    onError: (err: any) => toast({ title: 'Error', description: knownPricingError(err, { accountManaged: isAccountManaged(user) }) ?? err?.response?.data?.message ?? 'Failed', variant: 'destructive' }),
   })
 
   // POST /payments needs an Idempotency-Key. Same key for a retry of this request; a new one once it succeeded.
@@ -193,7 +196,7 @@ export default function MemberDetailPage() {
       recordPaymentForm.reset()
       toast({ title: 'Payment recorded' })
     },
-    onError: (err: any) => toast({ title: 'Error', description: err?.response?.data?.message ?? 'Failed', variant: 'destructive' }),
+    onError: (err: any) => toast({ title: 'Error', description: knownPricingError(err, { accountManaged: isAccountManaged(user) }) ?? err?.response?.data?.message ?? 'Failed', variant: 'destructive' }),
   })
 
   const user = userData?.data?.user
@@ -478,6 +481,7 @@ export default function MemberDetailPage() {
             <CardHeader className="pb-2">
               <CardTitle className="text-base">Gym record</CardTitle>
               <p className="text-xs text-muted-foreground">{GENDER_RECORD_NOTE}</p>
+              {isAccountManaged(user) && <p className="text-xs text-muted-foreground" data-testid="linked-account-note">{LINKED_ACCOUNT_NOTE}</p>}
             </CardHeader>
             <CardContent className="space-y-2">
               {genderRecords.map((r) => (
@@ -662,7 +666,7 @@ export default function MemberDetailPage() {
       </div>
       <AddContactDialog userId={userId} memberName={user.fullName} open={addContactOpen} onClose={() => setAddContactOpen(false)} />
       <EditGymGenderDialog
-        target={genderEdit ? { userId, branchId: genderEdit.branchId, branchName: genderEdit.branchName, memberName: user.fullName, current: genderEdit.gymGender, scope: genderEdit.scope } : null}
+        target={genderEdit ? { userId, branchId: genderEdit.branchId, branchName: genderEdit.branchName, memberName: user.fullName, current: genderEdit.gymGender, scope: genderEdit.scope, accountManaged: isAccountManaged(user) } : null}
         onClose={() => setGenderEdit(null)}
       />
     </>

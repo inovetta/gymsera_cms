@@ -193,7 +193,7 @@ describe('NEW-426 Add member', () => {
     const dialog = await openForm()
     const field = (await within(dialog).findByLabelText(/Gender/)) as HTMLSelectElement
     expect(field.value).toBe('')
-    expect(within(dialog).getByTestId('gym-gender-field')).toHaveTextContent(/Separate from the gender on the member's profile/)
+    expect(within(dialog).getByTestId('gym-gender-field')).toHaveTextContent(/Your gym's own record\. A member with an app account also has a gender on that account, which is used for plan eligibility in the app and website\./)
     submit(dialog)
     await waitFor(() => expect(enroll).toHaveBeenCalled())
     expect(enroll.mock.calls[0][0]).not.toHaveProperty('gymGender')
@@ -252,7 +252,7 @@ describe('NEW-426 Member detail', () => {
     const card = await screen.findByTestId('member-gym-record')
     expect(getMembers).toHaveBeenCalledWith({ branchId: 'branch-1', q: 'u1@example.com', limit: 20 })
     expect(within(card).getByTestId('member-detail-gender')).toHaveTextContent('Not set')
-    expect(card).toHaveTextContent(/Separate from the gender on the member's profile/)
+    expect(card).toHaveTextContent(/Your gym's own record\. A member with an app account also has a gender on that account, which is used for plan eligibility in the app and website\./)
 
     fireEvent.click(within(card).getByRole('button', { name: 'Edit gender' }))
     let dialog = await screen.findByRole('dialog', { name: 'Edit gender' })
@@ -294,6 +294,37 @@ describe('NEW-426 Member detail', () => {
     expect(within(card).getByTestId('member-detail-gender')).toHaveTextContent('Female')
     expect(within(card).queryByRole('button', { name: 'Edit gender' })).not.toBeInTheDocument()
   })
+
+  /** ACCOUNT-GENDER: the hint appears only when the API sends genderManagedByAccount exactly true. */
+  const LINKED = /This member has an app account\. Their account gender is used for plan eligibility when they buy in the app or website\./
+  const withFlag = (flag: Record<string, unknown>) =>
+    vi.spyOn(usersApi, 'getUser').mockResolvedValue(ok({ user: { id: 'u1', fullName: 'Ali Raza', email: 'u1@example.com', status: 'ACTIVE', memberSince: '2026-01-01', ...flag } }) as never)
+
+  it('linked hint: shown in the card and the edit dialog when genderManagedByAccount is true; Edit gender stays', async () => {
+    detailGender = 'FEMALE'
+    withFlag({ genderManagedByAccount: true })
+    mount(<MemberDetailPage />, 'manager')
+    const card = await screen.findByTestId('member-gym-record')
+    expect(within(card).getByTestId('linked-account-note')).toHaveTextContent(LINKED)
+    expect(card).not.toHaveTextContent(/cannot decide|can't decide/i)
+    fireEvent.click(within(card).getByRole('button', { name: 'Edit gender' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Edit gender' })
+    expect(within(dialog).getByTestId('linked-account-note')).toHaveTextContent(LINKED)
+  })
+
+  for (const [label, flag] of [['absent', {}], ['false', { genderManagedByAccount: false }], ['the string "true"', { genderManagedByAccount: 'true' }], ['null', { genderManagedByAccount: null }]] as const) {
+    it(`linked hint: not shown when genderManagedByAccount is ${label}, and nothing breaks`, async () => {
+      detailGender = 'FEMALE'
+      withFlag(flag)
+      mount(<MemberDetailPage />, 'manager')
+      const card = await screen.findByTestId('member-gym-record')
+      expect(within(card).getByTestId('member-detail-gender')).toHaveTextContent('Female')
+      expect(within(card).queryByTestId('linked-account-note')).not.toBeInTheDocument()
+      fireEvent.click(within(card).getByRole('button', { name: 'Edit gender' }))
+      const dialog = await screen.findByRole('dialog', { name: 'Edit gender' })
+      expect(within(dialog).queryByTestId('linked-account-note')).not.toBeInTheDocument()
+    })
+  }
 
   for (const as of ['manageOnly', 'neither', 'old'] as const) {
     it(`${as}: no Gym record card`, async () => {

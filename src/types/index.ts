@@ -22,6 +22,8 @@ export interface User {
   profileImageUrl?: string
   lastLoginAt?: string
   createdAt: string
+  /** ACCOUNT-GENDER: true when the member is linked to an app account whose gender is used for plan eligibility. Absent until the API sends it. */
+  genderManagedByAccount?: boolean
   /** NEW-424: a member with no mobile and no email; the server sends `email: null` and never its internal address. */
   noContact?: boolean
   /** NEW-424: the gym's member code, shown on a receipt in place of an email. */

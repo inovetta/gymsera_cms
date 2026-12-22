@@ -38,18 +38,22 @@ export const NOT_SET_LABEL = 'Not set'
 
 /** Field label and the note that says whose record it is. */
 export const GENDER_FIELD_LABEL = 'Gender'
-export const GENDER_RECORD_NOTE = "Your gym's own record. Separate from the gender on the member's profile."
+export const GENDER_RECORD_NOTE = "Your gym's own record. A member with an app account also has a gender on that account, which is used for plan eligibility in the app and website."
 export const GENDER_SUMMARY_NOTE = "Counted from your gym's own gender record, not from members' profiles."
+/** Shown only when the API says `genderManagedByAccount` is exactly true (absent on an older server: nothing shows). */
+export const LINKED_ACCOUNT_NOTE = 'This member has an app account. Their account gender is used for plan eligibility when they buy in the app or website.'
+export const isAccountManaged = (record: unknown): boolean =>
+  !!record && typeof record === 'object' && (record as { genderManagedByAccount?: unknown }).genderManagedByAccount === true
 
 /** The Team screen's words for the two permissions (the server's label is the fallback). */
 export const GENDER_PERMISSION_COPY: Record<string, { label: string; hint: string }> = {
   [GENDER_VIEW_PERMISSION]: {
     label: 'See member gender (gym record)',
-    hint: "Shows the Gender column and the Male / Female / Not set counts. This is the gym's own record, not the member's profile.",
+    hint: "Shows the Gender column and the Male / Female / Not set counts. This is the gym's own record. A member with an app account also has a gender on that account, used for plan eligibility in the app and website.",
   },
   [GENDER_MANAGE_PERMISSION]: {
     label: 'Set or change member gender (gym record)',
-    hint: "Set, change or clear Gender when adding a member, approving a request or editing a member. Does not change the member's profile.",
+    hint: "Set, change or clear Gender when adding a member, approving a request or editing a member. Changes only the gym's record, not the gender on the member's app account.",
   },
 }
 

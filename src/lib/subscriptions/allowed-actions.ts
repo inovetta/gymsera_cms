@@ -1,4 +1,5 @@
 import { serverCode } from '@/lib/api/request-errors'
+import { knownPricingError } from '@/lib/pricing/errors'
 
 /**
  * NEW-425 (API contract A13): the server says, for the person asking, which actions a membership
@@ -115,5 +116,5 @@ export const START_DATE_ERROR_COPY: Record<string, string> = {
 /** The plain message for one of the codes above, else null (the caller falls back to the server's text). */
 export function actionErrorMessage(error: unknown): string | null {
   const code = serverCode(error)
-  return code ? START_DATE_ERROR_COPY[code] ?? null : null
+  return (code ? START_DATE_ERROR_COPY[code] : null) ?? knownPricingError(error)
 }

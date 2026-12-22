@@ -1,9 +1,10 @@
 import { httpStatus, plainRequestError, serverCode } from '@/lib/api/request-errors'
-import { REQUOTE_CODES } from '@/lib/pricing/errors'
+import { ELIGIBILITY_ERROR_COPY, REQUOTE_CODES } from '@/lib/pricing/errors'
 import { scopeErrorMessage } from '@/lib/members/no-contact'
 
 /** NEW-434 §7: the stable family codes in plain words, matched on `code` (never on the server's sentence). */
 export const FAMILY_ERROR_COPY: Record<string, string> = {
+  ...ELIGIBILITY_ERROR_COPY,
   family_not_found: 'This family was not found. It may have been removed, or it is outside the branches and members you manage.',
   family_member_not_found: 'This family member was not found. They may have been removed, or are outside what you manage.',
   family_plan_not_found: 'This family plan was not found. It may have been removed, or it is outside the branches you manage.',

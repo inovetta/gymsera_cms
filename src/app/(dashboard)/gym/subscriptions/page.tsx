@@ -26,6 +26,7 @@ import { isOpenPayment, paymentActions, paymentState } from '@/lib/payments/stat
 import { CollectionMode, RecordCollectionDialog } from '@/components/features/payments/record-collection-dialog'
 import { ActivateWithoutPaymentDialog } from '@/components/features/payments/activate-without-payment-dialog'
 import { AUDIENCE_LABEL } from '@/lib/pricing/options'
+import { knownPricingError } from '@/lib/pricing/errors'
 import { LifecycleQuoteDialog, type LifecycleKind } from '@/components/features/pricing/lifecycle-quote-dialog'
 import { ACTION_LABELS, actionErrorMessage, isAllowed, readAllowedActions } from '@/lib/subscriptions/allowed-actions'
 import { subscriptionsApi, staffActionToast } from '@/lib/api/subscriptions'
@@ -204,7 +205,7 @@ export default function SubscriptionsPage() {
       recordPaymentForm.reset()
       toast({ title: 'Payment recorded' })
     },
-    onError: (err: any) => toast({ title: 'Error', description: err?.response?.data?.message ?? 'Failed', variant: 'destructive' }),
+    onError: (err: any) => toast({ title: 'Error', description: knownPricingError(err) ?? err?.response?.data?.message ?? 'Failed', variant: 'destructive' }),
   })
 
   const detail = detailData?.data
