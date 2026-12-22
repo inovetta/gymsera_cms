@@ -41,9 +41,19 @@ export const GENDER_FIELD_LABEL = 'Gender'
 export const GENDER_RECORD_NOTE = "Your gym's own record. A member with an app account also has a gender on that account, which is used for plan eligibility in the app and website."
 export const GENDER_SUMMARY_NOTE = "Counted from your gym's own gender record, not from members' profiles."
 /** Shown only when the API says `genderManagedByAccount` is exactly true (absent on an older server: nothing shows). */
-export const LINKED_ACCOUNT_NOTE = 'This member has an app account. Their account gender is used for plan eligibility when they buy in the app or website.'
+export const LINKED_ACCOUNT_NOTE = 'This member has an app account. Their account gender decides which plans they can buy, in the app, the website and at the desk. The gym record only applies to members without an account.'
+
+/**
+ * Where the API puts the flag (gymsera_be feat/gender-managed-flag, 216733ce):
+ * - GET /users/:id               -> data.user.profile.genderManagedByAccount   (`isAccountManagedProfile`)
+ * - GET /host/branches/:b/members/lookup -> data.user.genderManagedByAccount   (`isAccountManaged`)
+ * - GET /host/branches/:b/members rows   -> data.users[].genderManagedByAccount (`isAccountManaged`)
+ * Only an exact `true` counts; absent, false, null or a string mean "no hint".
+ */
 export const isAccountManaged = (record: unknown): boolean =>
   !!record && typeof record === 'object' && (record as { genderManagedByAccount?: unknown }).genderManagedByAccount === true
+export const isAccountManagedProfile = (user: unknown): boolean =>
+  !!user && typeof user === 'object' && isAccountManaged((user as { profile?: unknown }).profile)
 
 /** The Team screen's words for the two permissions (the server's label is the fallback). */
 export const GENDER_PERMISSION_COPY: Record<string, { label: string; hint: string }> = {
@@ -59,9 +69,14 @@ export const GENDER_PERMISSION_COPY: Record<string, { label: string; hint: strin
 
 export const isGymGender = (value: unknown): value is GymGender => value === 'MALE' || value === 'FEMALE'
 
-/** "Male", "Female" or "Not set" for whatever the server sent. */
+export const OTHER_GENDER_LABEL = 'Prefer not to say'
+
+/**
+ * "Male", "Female", "Prefer not to say" (the server can send OTHER in staff-visible fields) or "Not set".
+ * OTHER is display-only: the gym record itself still accepts only MALE, FEMALE or null.
+ */
 export const genderLabel = (value: unknown): string =>
-  GYM_GENDER_OPTIONS.find((o) => o.value === value)?.label ?? NOT_SET_LABEL
+  value === 'OTHER' ? OTHER_GENDER_LABEL : GYM_GENDER_OPTIONS.find((o) => o.value === value)?.label ?? NOT_SET_LABEL
 
 /** A picker's start value from the server's value. */
 export const toChoice = (value: unknown): GymGenderChoice => (isGymGender(value) ? value : '')
@@ -233,7 +248,7 @@ export const genderAccessFrom = (response: unknown): GenderAccess =>
 export interface BranchGenderRecord {
   branchId: string
   branchName: string | null
-  gymGender: GymGender | null
+  gymGender: GymGender | 'OTHER' | null
   access: GenderAccess
   scope?: GenderScope
 }
@@ -261,5 +276,6 @@ export function branchGenderRecord(
   const flags = readGenderAccess(serverGenderFlags(row))
   if (!flags) return null
   const value = (row as { gymGender?: unknown }).gymGender
-  return { ...branch, gymGender: flags.view && isGymGender(value) ? value : null, access: flags }
+  // OTHER ("Prefer not to say") is shown, never written: the record's own picker has no OTHER.
+  return { ...branch, gymGender: flags.view && (isGymGender(value) || value === 'OTHER') ? (value as GymGender | 'OTHER') : null, access: flags }
 }

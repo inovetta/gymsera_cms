@@ -82,7 +82,7 @@ const member = (id: string, name: string, gymGender: 'MALE' | 'FEMALE' | null) =
   }),
 })
 /** One page of a bigger list: the counts must come from the server, not from these rows. */
-let detailGender: 'MALE' | 'FEMALE' | null = 'MALE'
+let detailGender: 'MALE' | 'FEMALE' | 'OTHER' | null = 'MALE'
 const listRows = () => [member('u1', 'Ali Raza', detailGender), member('u2', 'Sara Khan', null)]
 const SUMMARY = { male: 40, female: 35, notSet: 25, total: 100 }
 
@@ -138,6 +138,13 @@ describe('NEW-426 Members list', () => {
     await waitFor(() => expect(getMembers).toHaveBeenLastCalledWith(expect.objectContaining({ gymGender: 'NOT_SET', page: 1 })))
     fireEvent.change(selectWith(document.body, 'All genders'), { target: { value: 'FEMALE' } })
     await waitFor(() => expect(getMembers).toHaveBeenLastCalledWith(expect.objectContaining({ gymGender: 'FEMALE' })))
+  })
+
+  it('a member whose gender is OTHER reads "Prefer not to say" in the Gender column, not "Not set"', async () => {
+    detailGender = 'OTHER'
+    mount(<MembersPage />, 'owner')
+    await screen.findByText('Ali Raza')
+    expect(screen.getAllByTestId('member-gender').map((c) => c.textContent)).toEqual(['Prefer not to say', 'Not set'])
   })
 
   it('front desk (view only): column and counts for their branch', async () => {
@@ -295,14 +302,14 @@ describe('NEW-426 Member detail', () => {
     expect(within(card).queryByRole('button', { name: 'Edit gender' })).not.toBeInTheDocument()
   })
 
-  /** ACCOUNT-GENDER: the hint appears only when the API sends genderManagedByAccount exactly true. */
-  const LINKED = /This member has an app account\. Their account gender is used for plan eligibility when they buy in the app or website\./
-  const withFlag = (flag: Record<string, unknown>) =>
-    vi.spyOn(usersApi, 'getUser').mockResolvedValue(ok({ user: { id: 'u1', fullName: 'Ali Raza', email: 'u1@example.com', status: 'ACTIVE', memberSince: '2026-01-01', ...flag } }) as never)
+  /** ACCOUNT-GENDER: GET /users/:id sends the flag INSIDE `profile`; the hint appears only for an exact true there. */
+  const LINKED = /This member has an app account\. Their account gender decides which plans they can buy, in the app, the website and at the desk\. The gym record only applies to members without an account\./
+  const withProfile = (profile: Record<string, unknown> | null | undefined) =>
+    vi.spyOn(usersApi, 'getUser').mockResolvedValue(ok({ user: { id: 'u1', fullName: 'Ali Raza', email: 'u1@example.com', status: 'ACTIVE', memberSince: '2026-01-01', ...(profile === undefined ? {} : { profile }) } }) as never)
 
   it('linked hint: shown in the card and the edit dialog when genderManagedByAccount is true; Edit gender stays', async () => {
     detailGender = 'FEMALE'
-    withFlag({ genderManagedByAccount: true })
+    withProfile({ gender: 'FEMALE', genderManagedByAccount: true })
     mount(<MemberDetailPage />, 'manager')
     const card = await screen.findByTestId('member-gym-record')
     expect(within(card).getByTestId('linked-account-note')).toHaveTextContent(LINKED)
@@ -312,10 +319,17 @@ describe('NEW-426 Member detail', () => {
     expect(within(dialog).getByTestId('linked-account-note')).toHaveTextContent(LINKED)
   })
 
-  for (const [label, flag] of [['absent', {}], ['false', { genderManagedByAccount: false }], ['the string "true"', { genderManagedByAccount: 'true' }], ['null', { genderManagedByAccount: null }]] as const) {
+  for (const [label, profile] of [
+    ['absent (no profile key)', undefined],
+    ['absent (profile null)', null],
+    ['absent (profile without the field)', { gender: 'FEMALE' }],
+    ['false', { genderManagedByAccount: false }],
+    ['the string "true"', { genderManagedByAccount: 'true' }],
+    ['null', { genderManagedByAccount: null }],
+  ] as const) {
     it(`linked hint: not shown when genderManagedByAccount is ${label}, and nothing breaks`, async () => {
       detailGender = 'FEMALE'
-      withFlag(flag)
+      withProfile(profile as never)
       mount(<MemberDetailPage />, 'manager')
       const card = await screen.findByTestId('member-gym-record')
       expect(within(card).getByTestId('member-detail-gender')).toHaveTextContent('Female')
@@ -325,6 +339,26 @@ describe('NEW-426 Member detail', () => {
       expect(within(dialog).queryByTestId('linked-account-note')).not.toBeInTheDocument()
     })
   }
+
+  it('linked hint: a flag at the top level of the user (not inside profile) is ignored', async () => {
+    detailGender = 'FEMALE'
+    vi.spyOn(usersApi, 'getUser').mockResolvedValue(ok({ user: { id: 'u1', fullName: 'Ali Raza', email: 'u1@example.com', status: 'ACTIVE', memberSince: '2026-01-01', genderManagedByAccount: true } }) as never)
+    mount(<MemberDetailPage />, 'manager')
+    const card = await screen.findByTestId('member-gym-record')
+    expect(within(card).queryByTestId('linked-account-note')).not.toBeInTheDocument()
+  })
+
+  it('OTHER shows "Prefer not to say" on the card and in the dialog; the picker offers no OTHER', async () => {
+    detailGender = 'OTHER'
+    mount(<MemberDetailPage />, 'manager')
+    const card = await screen.findByTestId('member-gym-record')
+    expect(within(card).getByTestId('member-detail-gender')).toHaveTextContent('Prefer not to say')
+    fireEvent.click(within(card).getByRole('button', { name: 'Edit gender' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Edit gender' })
+    expect(dialog).toHaveTextContent('Now: Prefer not to say.')
+    const options = within(dialog).getAllByRole('option').map((o) => o.textContent)
+    expect(options).toEqual(['Not set', 'Male', 'Female'])
+  })
 
   for (const as of ['manageOnly', 'neither', 'old'] as const) {
     it(`${as}: no Gym record card`, async () => {

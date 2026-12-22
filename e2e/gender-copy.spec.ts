@@ -43,11 +43,11 @@ for (const vp of VIEWPORTS) {
     });
 
     test('member detail: genderManagedByAccount true shows the hint and keeps Edit gender', async ({ page }) => {
-      await serve(page, { genderManagedByAccount: true });
+      await serve(page, { profile: { gender: 'FEMALE', genderManagedByAccount: true } });
       await page.goto(`/gym/members/${USER_ID}`);
       const card = page.getByTestId('member-gym-record');
       await expect(card).toContainText("Your gym's own record. A member with an app account also has a gender on that account, which is used for plan eligibility in the app and website.");
-      await expect(card.getByTestId('linked-account-note')).toHaveText('This member has an app account. Their account gender is used for plan eligibility when they buy in the app or website.');
+      await expect(card.getByTestId('linked-account-note')).toHaveText('This member has an app account. Their account gender decides which plans they can buy, in the app, the website and at the desk. The gym record only applies to members without an account.');
       await noOverflow(page);
       await shot(page, `member-linked-${vp.name}`);
       await card.getByRole('button', { name: 'Edit gender' }).click();

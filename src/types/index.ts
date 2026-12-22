@@ -22,8 +22,10 @@ export interface User {
   profileImageUrl?: string
   lastLoginAt?: string
   createdAt: string
-  /** ACCOUNT-GENDER: true when the member is linked to an app account whose gender is used for plan eligibility. Absent until the API sends it. */
+  /** ACCOUNT-GENDER: on a member LOOKUP result (GET /host/branches/:b/members/lookup `data.user`) and branch member list rows; true when the app account's gender decides plan eligibility. Absent until the API sends it. */
   genderManagedByAccount?: boolean
+  /** GET /users/:id: the flag lives inside `profile` (null when the member has no tenant profile). `gender` may be OTHER. */
+  profile?: { gender?: 'MALE' | 'FEMALE' | 'OTHER' | null; genderManagedByAccount?: boolean } | null
   /** NEW-424: a member with no mobile and no email; the server sends `email: null` and never its internal address. */
   noContact?: boolean
   /** NEW-424: the gym's member code, shown on a receipt in place of an email. */
@@ -48,7 +50,7 @@ export interface OrganizationMember extends Omit<User, 'role' | 'isVerified'> {
   endDate?: string | null
   branchName?: string | null
   /** NEW-426: the gym's record. Left out by the server for someone without members.gender.view. */
-  gymGender?: 'MALE' | 'FEMALE' | null
+  gymGender?: 'MALE' | 'FEMALE' | 'OTHER' | null
   /** NEW-426: this person's rights over the record at the row's branch. */
   canViewGender?: boolean
   canEditGender?: boolean
@@ -306,7 +308,7 @@ export interface MembershipPlan {
 export interface MemberSubscription extends PricingRowFields {
   id: string
   /** NEW-426: the gym's own record of the member's gender; absent on an older server or without members.gender.view. */
-  gymGender?: 'MALE' | 'FEMALE' | null
+  gymGender?: 'MALE' | 'FEMALE' | 'OTHER' | null
   /** BUG-31: who created it (MEMBER = a request that starts on approval) and a scheduled plan change. */
   createdByRole?: string | null
   /** NEW-420: a member's own request before their first activation at the branch (server decides). */
