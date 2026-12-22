@@ -44,16 +44,12 @@ export const GENDER_SUMMARY_NOTE = "Counted from your gym's own gender record, n
 export const LINKED_ACCOUNT_NOTE = 'This member has an app account. Their account gender decides which plans they can buy, in the app, the website and at the desk. The gym record only applies to members without an account.'
 
 /**
- * Where the API puts the flag (gymsera_be feat/gender-managed-flag, 216733ce):
- * - GET /users/:id               -> data.user.profile.genderManagedByAccount   (`isAccountManagedProfile`)
- * - GET /host/branches/:b/members/lookup -> data.user.genderManagedByAccount   (`isAccountManaged`)
- * - GET /host/branches/:b/members rows   -> data.users[].genderManagedByAccount (`isAccountManaged`)
- * Only an exact `true` counts; absent, false, null or a string mean "no hint".
+ * ONE path: `genderManagedByAccount` at the top level of the user object, on GET /users/:id (even when
+ * `profile` is null), GET /organizations/me/members/search (Add member), the host member lookup and the
+ * branch member rows. Only an exact `true` counts; absent, false, null or a string mean "no hint".
  */
-export const isAccountManaged = (record: unknown): boolean =>
-  !!record && typeof record === 'object' && (record as { genderManagedByAccount?: unknown }).genderManagedByAccount === true
-export const isAccountManagedProfile = (user: unknown): boolean =>
-  !!user && typeof user === 'object' && isAccountManaged((user as { profile?: unknown }).profile)
+export const isAccountManaged = (user: unknown): boolean =>
+  !!user && typeof user === 'object' && (user as { genderManagedByAccount?: unknown }).genderManagedByAccount === true
 
 /** The Team screen's words for the two permissions (the server's label is the fallback). */
 export const GENDER_PERMISSION_COPY: Record<string, { label: string; hint: string }> = {

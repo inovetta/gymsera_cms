@@ -50,6 +50,7 @@ import {
   genderErrorMessage,
   genderForCreate,
   genderLabel,
+  isAccountManaged,
   type GenderFilter,
   type GymGenderChoice,
 } from '@/lib/members/gym-gender'
@@ -192,7 +193,7 @@ export default function MembersPage() {
       if (isRequoteError(err)) queryClient.invalidateQueries({ queryKey: ['staff-quote'] })
       toast({
         title: 'Enrollment failed',
-        description: scopeErrorMessage(err) ?? knownPricingError(err, { accountManaged: foundUser?.genderManagedByAccount === true }) ?? (sentGender ? genderErrorMessage(err) : null) ?? err?.response?.data?.message ?? 'An error occurred',
+        description: scopeErrorMessage(err) ?? knownPricingError(err, { accountManaged: isAccountManaged(foundUser) }) ?? (sentGender ? genderErrorMessage(err) : null) ?? err?.response?.data?.message ?? 'An error occurred',
         variant: 'destructive',
       })
     },
@@ -656,7 +657,7 @@ export default function MembersPage() {
                     options={quoteOptions}
                     currency={activePlans.find((p) => p.id === planId)?.currency}
                     memberId={foundUser?.id}
-                    accountManaged={foundUser?.genderManagedByAccount === true}
+                    accountManaged={isAccountManaged(foundUser)}
                     newMember={foundUser ? undefined : { fullName: quoteName ?? '', gymGender: isGymGender(enrollGender) && mayManageGenderAt(branchId) ? enrollGender : null }}
                     mayConcede={holdsAtBranch(organization, branchId, DISCOUNT_APPLY_PERMISSION)}
                     mayWaive={holdsAtBranch(organization, branchId, WAIVE_JOINING_FEE_PERMISSION)}

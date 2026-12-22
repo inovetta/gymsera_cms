@@ -43,7 +43,7 @@ for (const vp of VIEWPORTS) {
     });
 
     test('member detail: genderManagedByAccount true shows the hint and keeps Edit gender', async ({ page }) => {
-      await serve(page, { profile: { gender: 'FEMALE', genderManagedByAccount: true } });
+      await serve(page, { genderManagedByAccount: true, profile: null });
       await page.goto(`/gym/members/${USER_ID}`);
       const card = page.getByTestId('member-gym-record');
       await expect(card).toContainText("Your gym's own record. A member with an app account also has a gender on that account, which is used for plan eligibility in the app and website.");

@@ -52,7 +52,7 @@ import {
   GENDER_FIELD_LABEL,
   GENDER_RECORD_NOTE,
   LINKED_ACCOUNT_NOTE,
-  isAccountManagedProfile,
+  isAccountManaged,
   branchGenderRecord,
   genderLabel,
   liveBranches,
@@ -165,7 +165,7 @@ export default function MemberDetailPage() {
       setVerifyTarget(null)
       toast({ title: vars.action === 'verify' ? 'Payment verified — subscription activated' : 'Payment rejected' })
     },
-    onError: (err: any) => toast({ title: 'Error', description: knownPricingError(err, { accountManaged: isAccountManagedProfile(user) }) ?? err?.response?.data?.message ?? 'Failed', variant: 'destructive' }),
+    onError: (err: any) => toast({ title: 'Error', description: knownPricingError(err, { accountManaged: isAccountManaged(user) }) ?? err?.response?.data?.message ?? 'Failed', variant: 'destructive' }),
   })
 
   // POST /payments needs an Idempotency-Key. Same key for a retry of this request; a new one once it succeeded.
@@ -196,7 +196,7 @@ export default function MemberDetailPage() {
       recordPaymentForm.reset()
       toast({ title: 'Payment recorded' })
     },
-    onError: (err: any) => toast({ title: 'Error', description: knownPricingError(err, { accountManaged: isAccountManagedProfile(user) }) ?? err?.response?.data?.message ?? 'Failed', variant: 'destructive' }),
+    onError: (err: any) => toast({ title: 'Error', description: knownPricingError(err, { accountManaged: isAccountManaged(user) }) ?? err?.response?.data?.message ?? 'Failed', variant: 'destructive' }),
   })
 
   const user = userData?.data?.user
@@ -481,7 +481,7 @@ export default function MemberDetailPage() {
             <CardHeader className="pb-2">
               <CardTitle className="text-base">Gym record</CardTitle>
               <p className="text-xs text-muted-foreground">{GENDER_RECORD_NOTE}</p>
-              {isAccountManagedProfile(user) && <p className="text-xs text-muted-foreground" data-testid="linked-account-note">{LINKED_ACCOUNT_NOTE}</p>}
+              {isAccountManaged(user) && <p className="text-xs text-muted-foreground" data-testid="linked-account-note">{LINKED_ACCOUNT_NOTE}</p>}
             </CardHeader>
             <CardContent className="space-y-2">
               {genderRecords.map((r) => (
@@ -666,7 +666,7 @@ export default function MemberDetailPage() {
       </div>
       <AddContactDialog userId={userId} memberName={user.fullName} open={addContactOpen} onClose={() => setAddContactOpen(false)} />
       <EditGymGenderDialog
-        target={genderEdit ? { userId, branchId: genderEdit.branchId, branchName: genderEdit.branchName, memberName: user.fullName, current: genderEdit.gymGender, scope: genderEdit.scope, accountManaged: isAccountManagedProfile(user) } : null}
+        target={genderEdit ? { userId, branchId: genderEdit.branchId, branchName: genderEdit.branchName, memberName: user.fullName, current: genderEdit.gymGender, scope: genderEdit.scope, accountManaged: isAccountManaged(user) } : null}
         onClose={() => setGenderEdit(null)}
       />
     </>

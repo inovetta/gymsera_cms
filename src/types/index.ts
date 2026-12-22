@@ -22,10 +22,8 @@ export interface User {
   profileImageUrl?: string
   lastLoginAt?: string
   createdAt: string
-  /** ACCOUNT-GENDER: on a member LOOKUP result (GET /host/branches/:b/members/lookup `data.user`) and branch member list rows; true when the app account's gender decides plan eligibility. Absent until the API sends it. */
+  /** ACCOUNT-GENDER: top level of the user on GET /users/:id, member search and lookup, and branch member rows. True when the app account's gender decides plan eligibility. Absent on an older server. */
   genderManagedByAccount?: boolean
-  /** GET /users/:id: the flag lives inside `profile` (null when the member has no tenant profile). `gender` may be OTHER. */
-  profile?: { gender?: 'MALE' | 'FEMALE' | 'OTHER' | null; genderManagedByAccount?: boolean } | null
   /** NEW-424: a member with no mobile and no email; the server sends `email: null` and never its internal address. */
   noContact?: boolean
   /** NEW-424: the gym's member code, shown on a receipt in place of an email. */
