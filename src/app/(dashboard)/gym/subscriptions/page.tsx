@@ -28,7 +28,7 @@ import { ActivateWithoutPaymentDialog } from '@/components/features/payments/act
 import { AUDIENCE_LABEL } from '@/lib/pricing/options'
 import { knownPricingError } from '@/lib/pricing/errors'
 import { LifecycleQuoteDialog, type LifecycleKind } from '@/components/features/pricing/lifecycle-quote-dialog'
-import { ACTION_LABELS, actionErrorMessage, isAllowed, readAllowedActions } from '@/lib/subscriptions/allowed-actions'
+import { ACTION_LABELS, actionErrorMessage, isAllowed, readAllowedActions, reasonError } from '@/lib/subscriptions/allowed-actions'
 import { subscriptionsApi, staffActionToast } from '@/lib/api/subscriptions'
 import { paymentsApi } from '@/lib/api/payments'
 import { newIdempotencyKey } from '@/lib/api/idempotency'
@@ -110,6 +110,8 @@ export default function SubscriptionsPage() {
   const scopedSubscriptionBranchId = !organization?.isOwner && subscriptionBranches.length === 1 ? subscriptionBranches[0].id : undefined
   // NEW-407: the payment the joining fee is waived on; another payment starts with it off.
   const [waiveForPayment, setWaiveForPayment] = useState<string | null>(null)
+  // The reason for that waiver (10 to 500 characters); the server refuses a waiver without it.
+  const [waiveReason, setWaiveReason] = useState('')
   // NEW-408: the chosen start date belongs to the subscription it was typed on.
   const [startChoice, setStartChoice] = useState<{ id: string; date: string } | null>(null)
   // NEW-426: the gender the reviewer chose, for the request it was chosen on.
@@ -160,7 +162,7 @@ export default function SubscriptionsPage() {
         action,
         ...(rejectedReason ? { rejectedReason } : {}),
         ...(startDate ? { startDate } : {}),
-        ...(action === 'verify' && waiveForPayment === id ? { waiveJoiningFee: true } : {}),
+        ...(action === 'verify' && waiveForPayment === id ? { waiveJoiningFee: true, reason: waiveReason.trim() } : {}),
         ...(action === 'verify' ? approvalExtras : {}),
       }),
     onSuccess: (_, vars) => {
@@ -435,7 +437,7 @@ export default function SubscriptionsPage() {
       </div>
 
       {/* Subscription Detail Dialog */}
-      <Dialog open={detailOpen} onOpenChange={(open) => { setDetailOpen(open); if (!open) { setWaiveForPayment(null); setStartChoice(null) } }}>
+      <Dialog open={detailOpen} onOpenChange={(open) => { setDetailOpen(open); if (!open) { setWaiveForPayment(null); setWaiveReason(''); setStartChoice(null) } }}>
         <DialogContent className="max-w-2xl max-h-[calc(100dvh-2rem)] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Subscription Detail</DialogTitle>
@@ -617,7 +619,9 @@ export default function SubscriptionsPage() {
                   quoted={quotedFrom(detail.subscription, openPayment)}
                   mayWaive={mayWaiveOnVerify}
                   waive={waiveForPayment === openPayment.id}
-                  onWaiveChange={(on) => setWaiveForPayment(on ? openPayment.id : null)}
+                  onWaiveChange={(on) => { setWaiveForPayment(on ? openPayment.id : null); if (!on) setWaiveReason('') }}
+                  reason={waiveReason}
+                  onReasonChange={setWaiveReason}
                 />
               )}
 
@@ -674,7 +678,7 @@ export default function SubscriptionsPage() {
                 {openPayment && mayVerify && (
                     <Button
                       size="sm"
-                      disabled={startInvalid}
+                      disabled={startInvalid || (waiveForPayment === openPayment.id && !!reasonError(waiveReason))}
                       onClick={() => verifyMutation.mutate({ id: openPayment.id, action: 'verify', startDate: startDate || undefined })}
                       loading={verifyMutation.isPending && (verifyMutation.variables as any)?.action === 'verify'}
                     >

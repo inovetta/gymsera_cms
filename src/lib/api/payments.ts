@@ -97,8 +97,15 @@ export const paymentsApi = {
   },
 
   /** Batch staff collection — marks multiple PENDING payments as STAFF_COLLECTED */
-  batchCollect: async (paymentIds: string[]): Promise<ApiResponse<{ collected: number }>> => {
-    const { data } = await apiClient.post('/payments/collection-action', { paymentIds })
+  batchCollect: async (
+    paymentIds: string[],
+    /** One reason covers the whole batch. Sent only for a waiver; without `waiveJoiningFee: true` nothing extra is sent. */
+    waiver?: { waiveJoiningFee?: boolean; reason?: string }
+  ): Promise<ApiResponse<{ collected: number }>> => {
+    const { data } = await apiClient.post('/payments/collection-action', {
+      paymentIds,
+      ...(waiver?.waiveJoiningFee === true ? { waiveJoiningFee: true, reason: (waiver.reason ?? '').trim() } : {}),
+    })
     return data
   },
 

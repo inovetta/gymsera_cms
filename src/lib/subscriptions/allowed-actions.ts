@@ -49,6 +49,8 @@ export interface CollectionPreview {
   /** NEW-432: set for an option-priced pending payment: the frozen total and its lines. Use these, not the old rows. */
   quotedTotal?: number | string
   quotedLines?: import('@/lib/pricing/types').PriceLine[]
+  /** On a waiver: the server says the joining fee was waived. */
+  joiningFeeWaived?: boolean
 }
 
 export interface CollectionPreviewPayload {
@@ -111,6 +113,12 @@ export const START_DATE_ERROR_COPY: Record<string, string> = {
   reason_required: `A reason of at least ${MIN_REASON_LENGTH} characters is required.`,
   payment_already_collected: 'This payment has already been collected. Verify or reject it instead.',
   subscription_not_collectable: 'This membership can no longer be collected.',
+  // Waiving the joining fee on a payment that already has an invoice.
+  joining_fee_waiver_reason_required: `Say why the joining fee is waived: a reason of ${MIN_REASON_LENGTH} to ${MAX_REASON_LENGTH} characters is required.`,
+  joining_fee_not_owed: 'There is no joining fee to waive on this payment. The membership price and the deposit cannot be waived.',
+  family_quote_required: 'A family membership’s joining fee is waived when the family is priced, not here.',
+  joining_fee_invoice_unavailable: 'The joining fee could not be waived because this payment has no open invoice to change. Nothing was changed.',
+  joining_fee_waiver_audit_failed: 'The waiver could not be recorded just now, so nothing was changed. Please try again in a moment.',
 }
 
 /** The plain message for one of the codes above, else null (the caller falls back to the server's text). */
