@@ -61,6 +61,7 @@ import {
   ENROLL_MAX_DAYS_BACK, START_REASON_MAX, branchToday, earliestEnrollStart, isBackdatedStart, startReasonProblem, tooOldStart,
 } from '@/lib/subscriptions/start-date'
 import { enrollStartDateError } from '@/lib/subscriptions/allowed-actions'
+import { SET_START_DATE_PERMISSION } from '@/lib/subscriptions/start-date'
 
 const enrollSchema = z.object({
   // NEW-424: the email is checked on submit (not needed for a member with no mobile / no email).
@@ -170,7 +171,9 @@ export default function MembersPage() {
     mutationFn: (values: EnrollForm) => {
       // Who the member is comes from ONE helper, shared with the price quote: the server binds the quote to it.
       const who = enrollIdentity({ fullName: values.fullName, phone: values.phone, email: values.email, noContact })
-      const backdated = isBackdatedStart(values.startDate ?? '', branchTimeZone)
+      // A start date other than today is for people who hold subscriptions.set_start_date at this branch.
+      const chosenStart = chosenStartDate(values)
+      const backdated = isBackdatedStart(chosenStart, branchTimeZone)
       return organizationsApi.enrollMember({
       ...noContactBody(noContact, who.email ?? ''),
       fullName: who.fullName,
@@ -178,7 +181,7 @@ export default function MembersPage() {
       phone: who.phone,
       planId: values.planId,
       branchId: values.branchId,
-      startDate: values.startDate || undefined,
+      startDate: chosenStart || undefined,
       ...genderForCreate(enrollGender, mayManageGenderAt(values.branchId)),
       // On the quote path the server's quote is the price. `reason` is one field on the server: the reason for
       // a start date before the branch's today when there is one (it covers a waiver too), else the waiver's.
@@ -251,10 +254,10 @@ export default function MembersPage() {
         if (hits.length) { setDupes(hits); return }
       } catch { /* a failed check never blocks adding the member */ }
     }
-    if (tooOldStart(values.startDate ?? '', branchTimeZone)) {
+    if (tooOldStart(chosenStartDate(values), branchTimeZone)) {
       form.setError('startDate', { message: `The start date can be at most ${ENROLL_MAX_DAYS_BACK} days back.` }); return
     }
-    if (isBackdatedStart(values.startDate ?? '', branchTimeZone) && startReasonProblem(startReason)) return
+    if (isBackdatedStart(chosenStartDate(values), branchTimeZone) && startReasonProblem(startReason)) return
     if (identityPending) {
       toast({ title: 'Updating the price', description: 'The price is being worked out again for the details you entered. Wait a moment, then add the member.', variant: 'destructive' })
       return
@@ -306,8 +309,19 @@ export default function MembersPage() {
   const branchId = form.watch('branchId')
   // The branch's own clock decides what "today" is (Asia/Karachi when the branch has no zone), never UTC.
   const branchTimeZone = branches.find((b) => b.id === branchId)?.timezone || undefined
-  const startDateValue = form.watch('startDate') ?? ''
+  // Backdating is allowed only where the person holds subscriptions.set_start_date (the server enforces it too).
+  const maySetStartDate = !!branchId && holdsAtBranch(organization, branchId, SET_START_DATE_PERMISSION)
+  const chosenStartDate = (values: { startDate?: string; branchId: string }) =>
+    values.branchId && holdsAtBranch(organization, values.branchId, SET_START_DATE_PERMISSION) ? (values.startDate ?? '') : ''
+  const startDateValue = maySetStartDate ? (form.watch('startDate') ?? '') : ''
   const backdated = isBackdatedStart(startDateValue, branchTimeZone)
+  // Changing to a branch where the person may not set dates puts the date back to today and drops its reason.
+  useEffect(() => {
+    if (!maySetStartDate) {
+      if (form.getValues('startDate')) form.setValue('startDate', '')
+      setStartReason('')
+    }
+  }, [maySetStartDate, branchId, form])
 
   // NEW-426: Add Member asks the server for this person's gender flags at the chosen branch.
   const { data: enrollCaps } = useQuery({
@@ -666,6 +680,7 @@ export default function MembersPage() {
                   />
                 </div>
 
+                {maySetStartDate ? (
                 <FormField
                   control={form.control}
                   name="startDate"
@@ -685,6 +700,13 @@ export default function MembersPage() {
                     </FormItem>
                   )}
                 />
+                ) : (
+                  branchId ? (
+                    <p className="text-xs text-muted-foreground" data-testid="start-today-note">
+                      This membership starts today ({branchToday(branchTimeZone)}). Choosing another start date needs the permission to set start dates.
+                    </p>
+                  ) : null
+                )}
 
                 {backdated && (
                   <div className="space-y-1.5" data-testid="start-reason">

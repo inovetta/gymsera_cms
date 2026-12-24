@@ -89,6 +89,7 @@ async function openForm(opts: { phone?: string; name?: string } = {}) {
   fireEvent.change(within(dialog).getByPlaceholderText('+92 300 0000000'), { target: { value: opts.phone ?? ' 0300 1234567 ' } })
   await waitFor(() => expect(within(dialog).getByRole('option', { name: 'Monthly' })).toBeInTheDocument())
   fireEvent.change(selectWith(dialog, 'Monthly'), { target: { value: 'p1' } })
+  await waitFor(() => expect(within(dialog).getByRole('option', { name: 'Uptown' })).toBeInTheDocument())
   fireEvent.change(selectWith(dialog, 'Uptown'), { target: { value: 'branch-1' } })
   return dialog
 }
@@ -108,7 +109,8 @@ describe('(a) one identity for the quote and the enrol call', () => {
   it('the quote request and the enrol request carry the same name, phone and email', async () => {
     mount()
     const dialog = await openForm()
-    await waitFor(() => expect(quote).toHaveBeenCalled(), { timeout: 4000 })
+    // The quote settles on the full identity (name, phone and email), after the debounce.
+    await waitFor(() => expect(quote.mock.calls.at(-1)![0]).toMatchObject({ newMember: { phone: '0300 1234567' } }), { timeout: 4000 })
     await screen.findByTestId('charge-breakdown')
     const sent = quote.mock.calls.at(-1)![0] as { newMember: Record<string, string> }
     // Phone and email are in the quote, not only the name.
@@ -185,6 +187,8 @@ describe('(b) start date: empty by default, the branch\'s own today', () => {
     fireEvent.change(within(again).getByPlaceholderText('member@example.com'), { target: { value: 'next@example.com' } })
     fireEvent.click(within(again).getByRole('button', { name: 'Lookup' }))
     await within(again).findByText(/a new one will be created/)
+    await waitFor(() => expect(within(again).getByRole('option', { name: 'Uptown' })).toBeInTheDocument())
+    fireEvent.change(selectWith(again, 'Uptown'), { target: { value: 'branch-1' } })
     expect(startField(again).value).toBe('')
   }, 15000)
 })
@@ -288,19 +292,82 @@ describe('(c) the reason box', () => {
   })
 })
 
-describe('(d) the start date needs no extra permission on enrolment', () => {
-  // gymsera_be gyms.controller.js enrollMember checks members.gender.manage and payments.waive_joining_fee,
-  // not subscriptions.set_start_date (that one guards approval, collection and activation routes).
-  it('a role with members.create only still sees and can use the date field', async () => {
-    mount(withPermissions(frontDeskContext, ['members.view', 'members.create']))
+describe('(d) a start date other than today needs subscriptions.set_start_date at the chosen branch', () => {
+  const SET = 'subscriptions.set_start_date'
+  const ENROL = ['members.view', 'members.create']
+
+  it('without it: no date field, no reason box, a note, and no startDate is sent', async () => {
+    mount(withPermissions(frontDeskContext, ENROL))
+    const dialog = await openForm()
+    expect(startField(dialog)).toBeNull()
+    expect(within(dialog).queryByTestId('start-reason')).not.toBeInTheDocument()
+    expect(within(dialog).getByTestId('start-today-note')).toHaveTextContent(/starts today.*permission to set start dates/)
+    await screen.findByTestId('charge-breakdown', undefined, { timeout: 4000 })
+    submit(dialog)
+    await waitFor(() => expect(enroll).toHaveBeenCalled())
+    const body = enroll.mock.calls[0][0] as { startDate?: string; reason?: string }
+    expect(body.startDate).toBeUndefined()
+    expect(body.reason).toBeUndefined()
+  }, 15000)
+
+  it('with it at this branch: the field and the reason box work', async () => {
+    mount(withPermissions(frontDeskContext, [...ENROL, SET]))
     const dialog = await openForm()
     expect(startField(dialog)).toBeEnabled()
-    await screen.findByTestId('charge-breakdown', undefined, { timeout: 4000 })
+    expect(within(dialog).queryByTestId('start-today-note')).not.toBeInTheDocument()
     fireEvent.change(startField(dialog), { target: { value: '2999-01-01' } })
+    await screen.findByTestId('charge-breakdown', undefined, { timeout: 4000 })
     submit(dialog)
     await waitFor(() => expect(enroll).toHaveBeenCalled())
     expect(enroll.mock.calls[0][0]).toMatchObject({ startDate: '2999-01-01' })
   }, 15000)
+
+  it('the owner has it', async () => {
+    mount(ownerContext)
+    const dialog = await openForm()
+    expect(startField(dialog)).toBeEnabled()
+  }, 15000)
+
+  it('changing the branch follows the grant: the date and its reason are dropped where it is not held', async () => {
+    const two: MyContext = {
+      ...frontDeskContext,
+      organizations: frontDeskContext.organizations.map((o) => ({
+        ...o,
+        branches: [
+          { id: 'branch-1', name: 'Uptown', permissions: [...ENROL, SET] },
+          { id: 'branch-2', name: 'Downtown', permissions: [...ENROL] },
+        ],
+      })),
+    }
+    vi.spyOn(organizationsApi, 'getBranches').mockResolvedValue(ok({ branches: [
+      { id: 'branch-1', branchName: 'Uptown', timezone: 'Asia/Karachi' }, { id: 'branch-2', branchName: 'Downtown', timezone: 'Asia/Karachi' },
+    ] }) as never)
+    vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-12-22T20:00:00Z'))
+    mount(two)
+    const dialog = await openForm()
+    expect(startField(dialog)).toBeEnabled()
+    fireEvent.change(startField(dialog), { target: { value: '2026-12-20' } })
+    fireEvent.change(within(dialog).getByLabelText(/Reason for the earlier start date/), { target: { value: 'Joined on the 20th, paid late' } })
+    // To a branch without the grant: the field and the reason box go, and nothing of them is kept.
+    fireEvent.change(selectWith(dialog, 'Downtown'), { target: { value: 'branch-2' } })
+    await waitFor(() => expect(startField(dialog)).toBeNull())
+    expect(within(dialog).queryByTestId('start-reason')).not.toBeInTheDocument()
+    expect(within(dialog).getByTestId('start-today-note')).toBeInTheDocument()
+    // Back to the branch that has it: the field is empty again, so no old date comes back.
+    fireEvent.change(selectWith(dialog, 'Uptown'), { target: { value: 'branch-1' } })
+    await waitFor(() => expect(startField(dialog)).not.toBeNull())
+    expect(startField(dialog).value).toBe('')
+    expect(within(dialog).queryByTestId('start-reason')).not.toBeInTheDocument()
+    // And enrolling at the branch without the grant sends neither a date nor a reason.
+    fireEvent.change(selectWith(dialog, 'Downtown'), { target: { value: 'branch-2' } })
+    await waitFor(() => expect(startField(dialog)).toBeNull())
+    await screen.findByTestId('charge-breakdown', undefined, { timeout: 4000 })
+    submit(dialog)
+    await waitFor(() => expect(enroll).toHaveBeenCalled())
+    expect((enroll.mock.calls[0][0] as { startDate?: string }).startDate).toBeUndefined()
+    expect((enroll.mock.calls[0][0] as { reason?: string }).reason).toBeUndefined()
+    expect(enroll.mock.calls[0][0]).toMatchObject({ branchId: 'branch-2' })
+  }, 25000)
 })
 
 describe('(e) plain messages', () => {
@@ -333,6 +400,17 @@ describe('(e) plain messages', () => {
     enroll.mockRejectedValueOnce(apiError(422, code, 'raw developer text'))
     submit(dialog)
     await waitFor(() => expect(toast).toHaveBeenCalledWith(expect.objectContaining({ description: START_DATE_ERROR_COPY[code] })))
+  }, 20000)
+})
+
+describe('an unknown refusal shows the server\'s own plain message', () => {
+  it('a 409 with a code the CMS does not know: the server message, not a generic one', async () => {
+    mount()
+    const dialog = await openForm()
+    await screen.findByTestId('charge-breakdown', undefined, { timeout: 4000 })
+    enroll.mockRejectedValueOnce(apiError(409, 'some_new_server_code', 'This plan is full at the Uptown branch.'))
+    submit(dialog)
+    await waitFor(() => expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: 'Enrollment failed', description: 'This plan is full at the Uptown branch.' })))
   }, 20000)
 })
 
