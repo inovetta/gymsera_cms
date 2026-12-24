@@ -412,7 +412,7 @@ describe('NEW-432: joining-fee waiver on a quoted purchase', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Waive the fee' }))
     await waitFor(() => expect(quote).toHaveBeenCalledTimes(2))
     expect(quote.mock.calls[1][0]).toMatchObject({ waiveJoiningFee: true, reason: 'Returning member, fee waived' })
-    await waitFor(() => expect(onChange).toHaveBeenLastCalledWith({ pricingOptionId: 'o1', membershipType: 'INDIVIDUAL', quoteId: 'q-2', waiverReason: 'Returning member, fee waived' }))
+    await waitFor(() => expect(onChange).toHaveBeenLastCalledWith({ pricingOptionId: 'o1', membershipType: 'INDIVIDUAL', quoteId: 'q-2', waiverReason: 'Returning member, fee waived', reason: 'Returning member, fee waived' }))
   })
 
   it('is not offered without the permission', async () => {

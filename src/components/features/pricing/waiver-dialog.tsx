@@ -14,17 +14,19 @@ const MAX_REASON = 500
  * NEW-432: waive the joining fee on a quoted purchase. Needs `payments.waive_joining_fee`; the reason is
  * required and audited. The server re-prices the quote without the fee, so the total shown afterwards is its own.
  */
-export function WaiverDialog({ open, onOpenChange, current, error, onApply, onRemove }: {
+export function WaiverDialog({ open, onOpenChange, current, prefill, error, onApply, onRemove }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   current?: string | null
+  /** Shown when there is no waiver yet (a reason already typed elsewhere on the screen). */
+  prefill?: string
   error?: string | null
   onApply: (reason: string) => void
   onRemove?: () => void
 }) {
   const [reason, setReason] = useState('')
   const [touched, setTouched] = useState(false)
-  useEffect(() => { if (open) { setReason(current ?? ''); setTouched(false) } }, [open, current])
+  useEffect(() => { if (open) { setReason(current ?? prefill ?? ''); setTouched(false) } }, [open, current]) // eslint-disable-line react-hooks/exhaustive-deps
   const ok = reason.trim().length >= WAIVER_REASON_MIN
   return (
     <ScrollDialog open={open} onOpenChange={onOpenChange} size="sm">

@@ -225,6 +225,9 @@ describe('(c) the reason box', () => {
     expect(within(dialog).getByRole('button', { name: /Enroll Member/ })).toBeDisabled()
     fireEvent.change(box, { target: { value: '  Joined on the 20th, paid late  ' } })
     expect(within(dialog).getByRole('button', { name: /Enroll Member/ })).toBeEnabled()
+    // The price is asked for again with the same date and reason once typing settles; Enroll uses that quote.
+    await waitFor(() => expect(quote.mock.calls.at(-1)![0]).toMatchObject({ startDate: '2026-12-20', reason: 'Joined on the 20th, paid late' }))
+    await screen.findByTestId('charge-breakdown')
     submit(dialog)
     await waitFor(() => expect(enroll).toHaveBeenCalled())
     expect(enroll.mock.calls[0][0]).toMatchObject({ startDate: '2026-12-20', reason: 'Joined on the 20th, paid late' })
@@ -251,24 +254,78 @@ describe('(c) the reason box', () => {
     expect(enroll).not.toHaveBeenCalled()
   }, 15000)
 
-  it('one box covers the earlier date and a waived joining fee, and its text is the one `reason` sent', async () => {
+  it('ONE reason: the waiver dialog and the start-date box edit the same value, and the quote and the enrol call send that text', async () => {
     withToday(); mount()
     const dialog = await openForm()
     await screen.findByTestId('charge-breakdown', undefined, { timeout: 4000 })
-    fireEvent.click(await within(dialog).findByTestId('waive-button'))
-    const waiver = await screen.findAllByRole('dialog')
-    const reasonField = within(waiver.at(-1)!).getByLabelText(/Reason/)
-    fireEvent.change(reasonField, { target: { value: 'Returning member, fee waived' } })
-    fireEvent.click(within(waiver.at(-1)!).getByRole('button', { name: 'Waive the fee' }))
-    await waitFor(() => expect(within(dialog).getByTestId('waiver-summary')).toBeInTheDocument())
+    const waive = async (text: string) => {
+      fireEvent.click(await within(dialog).findByTestId('waive-button'))
+      const waiver = await screen.findAllByRole('dialog')
+      const field = within(waiver.at(-1)!).getByLabelText(/Reason/) as HTMLTextAreaElement
+      fireEvent.change(field, { target: { value: text } })
+      fireEvent.click(within(waiver.at(-1)!).getByRole('button', { name: 'Waive the fee' }))
+    }
+    await waive('Returning member, fee waived')
     await waitFor(() => expect(quote.mock.calls.at(-1)![0]).toMatchObject({ waiveJoiningFee: true, reason: 'Returning member, fee waived' }))
+    expect(quote.mock.calls.at(-1)![0]).not.toHaveProperty('startDate')
+
+    // The date moves back: the SAME text is now in the one box, labelled for both.
     fireEvent.change(startField(dialog), { target: { value: '2026-12-20' } })
-    expect(within(dialog).getAllByLabelText(/Reason for the earlier start date and the waived joining fee/)).toHaveLength(1)
-    fireEvent.change(within(dialog).getByLabelText(/Reason for the earlier start date and the waived joining fee/), { target: { value: 'Back-dated and waived by the owner' } })
-    await waitFor(() => expect(within(dialog).getByRole('button', { name: /Enroll Member/ })).toBeEnabled())
+    const box = within(dialog).getByLabelText(/Reason for the earlier start date and the waived joining fee/) as HTMLTextAreaElement
+    expect(within(dialog).getAllByLabelText(/Reason for the earlier start date/)).toHaveLength(1)
+    expect(box.value).toBe('Returning member, fee waived')
+    await waitFor(() => expect(quote.mock.calls.at(-1)![0]).toMatchObject({ startDate: '2026-12-20', waiveJoiningFee: true, reason: 'Returning member, fee waived' }))
+
+    // Editing the box changes the value the waiver dialog shows, and refreshes the quote.
+    fireEvent.change(box, { target: { value: 'Back-dated and waived by the owner' } })
+    await waitFor(() => expect(quote.mock.calls.at(-1)![0]).toMatchObject({ startDate: '2026-12-20', waiveJoiningFee: true, reason: 'Back-dated and waived by the owner' }))
+    fireEvent.click(await within(dialog).findByTestId('waive-button'))
+    const reopened = (await screen.findAllByRole('dialog')).at(-1)!
+    expect((within(reopened).getByLabelText(/Reason/) as HTMLTextAreaElement).value).toBe('Back-dated and waived by the owner')
+    // Editing in the dialog changes the box.
+    fireEvent.change(within(reopened).getByLabelText(/Reason/), { target: { value: 'Edited in the waiver dialog' } })
+    fireEvent.click(within(reopened).getByRole('button', { name: 'Waive the fee' }))
+    await waitFor(() => expect((within(dialog).getByLabelText(/Reason for the earlier start date and the waived joining fee/) as HTMLTextAreaElement).value).toBe('Edited in the waiver dialog'))
+    await waitFor(() => expect(quote.mock.calls.at(-1)![0]).toMatchObject({ reason: 'Edited in the waiver dialog' }))
+    await waitFor(() => expect(within(dialog).getByTestId('quote-line-JOINING_FEE-waived')).toBeInTheDocument())
     submit(dialog)
     await waitFor(() => expect(enroll).toHaveBeenCalled())
-    expect(enroll.mock.calls[0][0]).toMatchObject({ waiveJoiningFee: true, reason: 'Back-dated and waived by the owner', quoteId: 'q-w' })
+    const quoted = quote.mock.calls.at(-1)![0] as { reason: string; startDate: string }
+    const sent = enroll.mock.calls[0][0] as { reason: string; startDate: string; waiveJoiningFee: boolean; quoteId: string }
+    expect(sent).toMatchObject({ waiveJoiningFee: true, quoteId: 'q-w' })
+    expect(sent.reason).toBe(quoted.reason)
+    expect(sent.startDate).toBe(quoted.startDate)
+  }, 30000)
+
+  it('a short reason holds the price back: no quote is asked for until it has 10 characters', async () => {
+    withToday(); mount()
+    const dialog = await openForm()
+    await screen.findByTestId('charge-breakdown', undefined, { timeout: 4000 })
+    fireEvent.change(startField(dialog), { target: { value: '2026-12-20' } })
+    expect(await within(dialog).findByTestId('reason-pending')).toBeInTheDocument()
+    expect(within(dialog).queryByTestId('charge-breakdown')).not.toBeInTheDocument()
+    expect(quote.mock.calls.some((c) => (c[0] as { startDate?: string }).startDate)).toBe(false)
+    expect(within(dialog).getByRole('button', { name: /Enroll Member/ })).toBeDisabled()
+  }, 15000)
+
+  it('Enroll is held while the price is for another reason than the one on screen', async () => {
+    withToday(); mount()
+    const dialog = await openForm()
+    await screen.findByTestId('charge-breakdown', undefined, { timeout: 4000 })
+    fireEvent.change(startField(dialog), { target: { value: '2026-12-20' } })
+    const box = within(dialog).getByLabelText(/Reason for the earlier start date/)
+    fireEvent.change(box, { target: { value: 'First reason for the date' } })
+    await waitFor(() => expect(quote.mock.calls.at(-1)![0]).toMatchObject({ reason: 'First reason for the date' }))
+    await screen.findByTestId('charge-breakdown')
+    fireEvent.change(box, { target: { value: 'A different reason now' } })
+    submit(dialog)
+    await waitFor(() => expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: 'Updating the price' })))
+    expect(enroll).not.toHaveBeenCalled()
+    await waitFor(() => expect(quote.mock.calls.at(-1)![0]).toMatchObject({ reason: 'A different reason now' }))
+    await screen.findByTestId('charge-breakdown')
+    submit(dialog)
+    await waitFor(() => expect(enroll).toHaveBeenCalled())
+    expect(enroll.mock.calls[0][0]).toMatchObject({ reason: 'A different reason now' })
   }, 20000)
 
   it('a waiver on a start date of today still sends the waiver\'s own reason', async () => {

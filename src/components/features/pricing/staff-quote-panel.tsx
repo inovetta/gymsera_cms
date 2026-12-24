@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { useDebounce } from '@/hooks/use-debounce'
 import { useQuery } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
@@ -11,10 +12,15 @@ import { PriceLines } from '@/components/features/pricing/price-lines'
 import { DeskReferralFields, deskReferralBody } from '@/components/features/referrals/desk-referral'
 import { knownReferralError } from '@/lib/referrals/errors'
 import { staffQuoteApi } from '@/lib/api/pricing'
+import { enrollStartDateError } from '@/lib/subscriptions/allowed-actions'
+import { START_REASON_MIN, startReasonProblem } from '@/lib/subscriptions/start-date'
+import { serverCode } from '@/lib/api/request-errors'
 import { pricingErrorMessage } from '@/lib/pricing/errors'
 import { optionDiscountText, optionTitle } from '@/lib/pricing/options'
 import { formatCurrency, formatDate } from '@/lib/utils'
 import type { Concession, MembershipType, PricingOption } from '@/lib/pricing/types'
+
+const START_DATE_PERMISSION_COPY = "You don't have permission to set a start date in the past at this branch. Ask someone who does, or start the membership today."
 
 export interface QuoteSelection {
   pricingOptionId: string
@@ -22,6 +28,10 @@ export interface QuoteSelection {
   quoteId: string
   /** Set when the joining fee was waived on this quote: enrol sends waiveJoiningFee and this reason. */
   waiverReason?: string
+  /** The one reason this quote was worked out with (waiver and/or earlier start date), trimmed. Enrol sends exactly this. */
+  reason?: string
+  /** The start date this quote was worked out for (empty: today). */
+  startDate?: string
 }
 
 /**
@@ -29,7 +39,7 @@ export interface QuoteSelection {
  * The CMS prices nothing: it sends who, which plan and option, and an optional concession, and shows the
  * lines the server returns. The quote id goes back on the enrol call, which uses it (10 minutes, once).
  */
-export function StaffQuotePanel({ accountManaged, planId, branchId, options, currency, memberId, newMember, mayConcede, mayWaive, mayAttachReferral, organizationId, onChange }: {
+export function StaffQuotePanel({ accountManaged, planId, branchId, options, currency, memberId, newMember, mayConcede, mayWaive, mayAttachReferral, organizationId, startDate = '', pastStart = false, startBlocked = false, reason: reasonProp, onReasonChange: onReasonChangeProp, onWaiverChange, onChange }: {
   planId: string
   branchId: string
   options: PricingOption[]
@@ -47,11 +57,26 @@ export function StaffQuotePanel({ accountManaged, planId, branchId, options, cur
   mayAttachReferral?: boolean
   /** Keys the partner list to the organization the person is acting in. */
   organizationId?: string | null
+  /** The start date to price for: empty, today, or a valid earlier date (then `pastStart` and a valid reason are needed). */
+  startDate?: string
+  /** The date is before the branch's today: the reason is required and travels with the quote. */
+  pastStart?: boolean
+  /** The date is not one the server takes (too far back): no quote is asked for. */
+  startBlocked?: boolean
+  /** The ONE reason: the waiver dialog and the start-date box on the page both read and edit it. */
+  reason?: string
+  onReasonChange?: (reason: string) => void
+  /** Tells the page whether the waiver is switched on (so its reason box can be labelled for both). */
+  onWaiverChange?: (on: boolean) => void
   onChange: (selection: QuoteSelection | null) => void
 }) {
   // A plan's backfilled Default option is preselected; with one option the picker simply shows it.
   const [optionId, setOptionId] = useState((options.find((o) => o.displayName === 'Default') ?? options[0])?.id ?? '')
-  const [waiver, setWaiver] = useState<string | null>(null)
+  // Other screens use the panel on its own: then it keeps the one reason itself.
+  const [ownReason, setOwnReason] = useState('')
+  const reason = reasonProp ?? ownReason
+  const onReasonChange = onReasonChangeProp ?? setOwnReason
+  const [waiverOn, setWaiverOn] = useState(false)
   const [waiverOpen, setWaiverOpen] = useState(false)
   const [concession, setConcession] = useState<Concession | null>(null)
   const [dialogOpen, setDialogOpen] = useState(false)
@@ -63,28 +88,45 @@ export function StaffQuotePanel({ accountManaged, planId, branchId, options, cur
   // (no price to confirm) rather than quietly pricing the member without the referral.
   const referral = mayAttachReferral ? deskReferralBody(desk) : null
   const referralIncomplete = !!mayAttachReferral && !!desk.partnerId && !referral
+  // One reason for the waiver and for an earlier start date. The quote is asked for once typing settles.
+  const reasonNeeded = waiverOn || pastStart
+  const settledReason = useDebounce(reason.trim(), 600)
+  const reasonReady = !reasonNeeded || startReasonProblem(settledReason) === null
+  const sentReason = reasonNeeded ? settledReason : ''
+  const sentStart = startDate
+  const held = referralIncomplete || startBlocked || !reasonReady
 
   const query = useQuery({
-    queryKey: ['staff-quote', planId, branchId, option?.id, option?.membershipType, memberId ?? null, who && 'newMember' in who ? who.newMember : null, concession, waiver, referral],
+    queryKey: ['staff-quote', planId, branchId, option?.id, option?.membershipType, memberId ?? null, who && 'newMember' in who ? who.newMember : null, concession, waiverOn, sentStart, sentReason, referral],
     queryFn: () => staffQuoteApi.firstPayment({
       ...who!, planId, branchId, pricingOptionId: option!.id, membershipType: option!.membershipType, ...(concession ? { concession } : {}),
-      ...(waiver ? { waiveJoiningFee: true, reason: waiver } : {}),
+      ...(sentStart ? { startDate: sentStart } : {}),
+      ...(waiverOn ? { waiveJoiningFee: true } : {}),
+      ...(sentReason ? { reason: sentReason } : {}),
       ...(referral ?? {}),
     }),
-    enabled: !!who && !!option && !referralIncomplete,
+    enabled: !!who && !!option && !held,
     retry: false,
     staleTime: Infinity,
     refetchOnWindowFocus: false,
   })
-  const quote = referralIncomplete ? undefined : query.data?.data
+  const quote = held ? undefined : query.data?.data
   // A referral refusal is shown with the referral fields it is about; everything else under the price.
   const referralFailure = referral && query.error ? knownReferralError(query.error) : null
-  const failure = query.error && !referralFailure ? pricingErrorMessage(query.error, 'The price could not be worked out.', { accountManaged }) : null
+  const failure = query.error && !referralFailure && !held
+    ? (enrollStartDateError(query.error) ?? (pastStart && serverCode(query.error) === 'permission_denied' ? START_DATE_PERMISSION_COPY : null) ?? pricingErrorMessage(query.error, 'The price could not be worked out.', { accountManaged }))
+    : null
 
   useEffect(() => {
-    onChange(quote?.quoteId && option ? { pricingOptionId: option.id, membershipType: option.membershipType, quoteId: quote.quoteId, ...(waiver && quote.joiningFeeWaived ? { waiverReason: waiver } : {}) } : null)
+    onChange(quote?.quoteId && option ? {
+      pricingOptionId: option.id, membershipType: option.membershipType, quoteId: quote.quoteId,
+      ...(sentStart ? { startDate: sentStart } : {}),
+      ...(sentReason ? { reason: sentReason } : {}),
+      ...(waiverOn && quote.joiningFeeWaived && sentReason ? { waiverReason: sentReason } : {}),
+    } : null)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [quote?.quoteId, option?.id, waiver, referralIncomplete])
+  }, [quote?.quoteId, option?.id, waiverOn, sentReason, sentStart, held])
+  useEffect(() => { onWaiverChange?.(waiverOn) }, [waiverOn, onWaiverChange])
 
   return (
     <div className="space-y-3" data-testid="staff-quote-panel">
@@ -103,8 +145,14 @@ export function StaffQuotePanel({ accountManaged, planId, branchId, options, cur
 
       {!who && <p className="text-xs text-muted-foreground">Enter the member&apos;s name to see the price.</p>}
       {referralIncomplete && <p className="text-xs text-muted-foreground" data-testid="referral-pending">Add the reason for the referral to see the price with it.</p>}
-      {who && query.isLoading && <p className="text-xs text-muted-foreground">Working out the amount…</p>}
-      {failure && <p role="alert" className="text-sm text-destructive" data-testid="quote-error">{failure}</p>}
+      {!referralIncomplete && !startBlocked && !reasonReady && who && <p className="text-xs text-muted-foreground" data-testid="reason-pending">Add the reason ({START_REASON_MIN} characters or more) to see the price.</p>}
+      {who && !held && query.isLoading && <p className="text-xs text-muted-foreground" data-testid="quote-loading">Working out the amount…</p>}
+      {failure && (
+        <div className="flex flex-wrap items-center gap-2">
+          <p role="alert" className="text-sm text-destructive" data-testid="quote-error">{failure}</p>
+          <Button type="button" variant="outline" size="sm" onClick={() => query.refetch()} data-testid="quote-retry">Try again</Button>
+        </div>
+      )}
 
       {quote && (
         <div className="space-y-2 rounded-md border bg-muted/40 p-3 text-sm" data-testid="charge-breakdown">
@@ -113,7 +161,7 @@ export function StaffQuotePanel({ accountManaged, planId, branchId, options, cur
             <p className="text-xs text-muted-foreground">{formatDate(quote.period.startDate)} to {formatDate(quote.period.endDate)}</p>
           )}
           {quote.joiningFeeIncluded === false && (
-            quote.joiningFeeWaived || waiver
+            quote.joiningFeeWaived || waiverOn
               ? <p className="text-xs text-muted-foreground" data-testid="fee-note">The joining fee is waived.</p>
               : <p className="text-xs text-muted-foreground" data-testid="fee-note">No joining fee: it is charged on a first membership only.</p>
           )}
@@ -124,12 +172,12 @@ export function StaffQuotePanel({ accountManaged, planId, branchId, options, cur
         <DeskReferralFields branchId={branchId} organizationId={organizationId ?? null} value={desk} onChange={setDesk} error={referralFailure} />
       )}
 
-      {mayWaive && who && (waiver || quote?.joiningFeeIncluded !== false) && (
+      {mayWaive && who && (waiverOn || quote?.joiningFeeIncluded !== false) && (
         <div className="flex items-center gap-2">
           <Button type="button" variant="outline" size="sm" onClick={() => setWaiverOpen(true)} data-testid="waive-button">
-            {waiver ? 'Edit fee waiver' : 'Waive joining fee'}
+            {waiverOn ? 'Edit fee waiver' : 'Waive joining fee'}
           </Button>
-          {waiver && <span className="text-xs text-muted-foreground" data-testid="waiver-summary">Joining fee waived</span>}
+          {waiverOn && <span className="text-xs text-muted-foreground" data-testid="waiver-summary">Joining fee waived</span>}
         </div>
       )}
       {mayConcede && who && (
@@ -147,10 +195,11 @@ export function StaffQuotePanel({ accountManaged, planId, branchId, options, cur
       <WaiverDialog
         open={waiverOpen}
         onOpenChange={setWaiverOpen}
-        current={waiver}
-        error={waiver && failure ? failure : null}
-        onApply={(r) => { setWaiver(r); setWaiverOpen(false) }}
-        onRemove={() => { setWaiver(null); setWaiverOpen(false) }}
+        current={waiverOn ? reason : null}
+        prefill={reason}
+        error={waiverOn && failure ? failure : null}
+        onApply={(r) => { onReasonChange(r); setWaiverOn(true); setWaiverOpen(false) }}
+        onRemove={() => { setWaiverOn(false); if (!pastStart) onReasonChange(''); setWaiverOpen(false) }}
       />
       <ConcessionDialog
         open={dialogOpen}

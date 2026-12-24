@@ -112,7 +112,9 @@ export default function MembersPage() {
   // NEW-432: the option and server quote chosen in the quote panel (null until the server has priced it).
   const [quoteSel, setQuoteSel] = useState<QuoteSelection | null>(null)
   // The reason for a start date before the branch's today. The server reads one `reason` field for it and for a waiver.
+  // The panel's waiver dialog edits this same value; `waiverOn` only changes the box's label.
   const [startReason, setStartReason] = useState('')
+  const [waiverOn, setWaiverOn] = useState(false)
 
   // The list sends contact details only for a named branch (to anyone but the owner). Someone who
   // works at one branch sees the same people either way, so that branch is named.
@@ -190,7 +192,8 @@ export default function MembersPage() {
         ...(quoteSel.waiverReason ? { waiveJoiningFee: true } : {}),
       }
         : waiveFor === chargeKey(values.planId, values.branchId) ? { waiveJoiningFee: true } : {}),
-      ...(backdated ? { reason: startReason.trim() } : quoteSel?.waiverReason ? { reason: quoteSel.waiverReason } : {}),
+      // The quote and this call carry the very same text: the one the price was worked out with.
+      ...(quoteSel ? (quoteSel.reason ? { reason: quoteSel.reason } : {}) : backdated ? { reason: startReason.trim() } : {}),
       // Without these the server records an added member's money as Verified.
       ...enrollCollectionFields(organization, values.branchId, receivedBy),
       })
@@ -226,6 +229,7 @@ export default function MembersPage() {
     setEnrollGender('')
     setQuoteSel(null)
     setStartReason('')
+    setWaiverOn(false)
     setLookupEmail('')
     setFoundUser(undefined)
     setNoContact(false)
@@ -258,7 +262,7 @@ export default function MembersPage() {
       form.setError('startDate', { message: `The start date can be at most ${ENROLL_MAX_DAYS_BACK} days back.` }); return
     }
     if (isBackdatedStart(chosenStartDate(values), branchTimeZone) && startReasonProblem(startReason)) return
-    if (identityPending) {
+    if (identityPending || quoteStale) {
       toast({ title: 'Updating the price', description: 'The price is being worked out again for the details you entered. Wait a moment, then add the member.', variant: 'destructive' })
       return
     }
@@ -316,6 +320,12 @@ export default function MembersPage() {
   const startDateValue = maySetStartDate ? (form.watch('startDate') ?? '') : ''
   // A date that is too far back is refused first; its reason box waits until the date is one the server takes.
   const backdated = isBackdatedStart(startDateValue, branchTimeZone) && !tooOldStart(startDateValue, branchTimeZone)
+  // What the quote must have been worked out with: the date chosen and (when one is needed) the one reason.
+  const pastStart = backdated
+  const startBlocked = tooOldStart(startDateValue, branchTimeZone)
+  const quoteStartDate = startBlocked ? '' : startDateValue
+  // A quote made for another date or another reason than what is on screen is not the price to confirm.
+  const quoteStale = !!quoteSel && ((quoteSel.startDate ?? '') !== quoteStartDate || (quoteSel.reason !== undefined && quoteSel.reason !== startReason.trim()))
   // Changing to a branch where the person may not set dates puts the date back to today and drops its reason.
   useEffect(() => {
     if (!maySetStartDate) {
@@ -712,7 +722,7 @@ export default function MembersPage() {
                 {backdated && (
                   <div className="space-y-1.5" data-testid="start-reason">
                     <label htmlFor="enroll-start-reason" className="text-sm font-medium">
-                      {quoteSel?.waiverReason ? 'Reason for the earlier start date and the waived joining fee *' : 'Reason for the earlier start date *'}
+                      {waiverOn ? 'Reason for the earlier start date and the waived joining fee *' : 'Reason for the earlier start date *'}
                     </label>
                     <Textarea id="enroll-start-reason" rows={2} maxLength={START_REASON_MAX} value={startReason} onChange={(e) => setStartReason(e.target.value)} />
                     <div className="flex justify-between gap-2 text-xs text-muted-foreground">
@@ -740,6 +750,12 @@ export default function MembersPage() {
                     mayWaive={holdsAtBranch(organization, branchId, WAIVE_JOINING_FEE_PERMISSION)}
                     mayAttachReferral={holdsAtBranch(organization, branchId, REFERRALS_ATTACH)}
                     organizationId={organization?.organizationId ?? null}
+                    startDate={quoteStartDate}
+                    pastStart={pastStart}
+                    startBlocked={startBlocked}
+                    reason={startReason}
+                    onReasonChange={setStartReason}
+                    onWaiverChange={setWaiverOn}
                     onChange={setQuoteSel}
                   />
                 )}
