@@ -61,3 +61,11 @@ export const tooOldStart = (startDate: string, timeZone?: string | null, now?: D
 
 export const startReasonProblem = (reason: string): string | null =>
   reason.trim().length < START_REASON_MIN ? `Give a reason of at least ${START_REASON_MIN} characters.` : null
+
+/**
+ * A start date after the branch's today. gymsera_be accepts any future date on a direct enrolment and quote, but
+ * refuses more than 30 days ahead when a request is approved (`start_date_out_of_range`), so the picker stops there.
+ */
+export const latestEnrollStart = (timeZone?: string | null, now?: Date) => shiftDate(branchToday(timeZone, now), MAX_START_DAYS_AHEAD)
+export const tooFarStart = (startDate: string, timeZone?: string | null, now?: Date) =>
+  !!startDate && startDate > latestEnrollStart(timeZone, now)

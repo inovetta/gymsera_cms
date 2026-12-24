@@ -113,6 +113,7 @@ export const waiveBlockedOnline = (actions: AllowedActions | null | undefined) =
 export const START_DATE_ERROR_COPY: Record<string, string> = {
   start_date_too_old: 'That start date is too far back. Choose a date within the allowed range.',
   start_date_overlaps_previous_period: 'That start date overlaps the member’s previous membership period. Choose a later date.',
+  start_date_out_of_range: 'That start date is too far ahead. Choose a date within the next 30 days.',
   period_already_ended: 'With that start date the membership would already have ended. Choose a later date.',
   permission_denied: 'You do not have permission to do this at this branch.',
   reason_required: `A reason of at least ${MIN_REASON_LENGTH} characters is required.`,
@@ -131,7 +132,7 @@ export const START_DATE_ERROR_COPY: Record<string, string> = {
 /** Add Member: only the start-date refusals, so the gender and pricing wording of the same screen is left alone. */
 export function enrollStartDateError(error: unknown): string | null {
   const code = serverCode(error)
-  return code && ['reason_required', 'start_date_too_old', 'period_already_ended'].includes(code) ? START_DATE_ERROR_COPY[code] : null
+  return code && ['reason_required', 'start_date_too_old', 'start_date_out_of_range', 'period_already_ended'].includes(code) ? START_DATE_ERROR_COPY[code] : null
 }
 
 /** The plain message for one of the codes above, else null (the caller falls back to the server's text). */

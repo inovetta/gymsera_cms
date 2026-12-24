@@ -10,6 +10,7 @@ import { staffQuoteApi } from '@/lib/api/pricing'
 import { subscriptionsApi } from '@/lib/api/subscriptions'
 import { ledgerApi } from '@/lib/api/ledger'
 import { meApi, MyContext } from '@/lib/api/me'
+import { quoteIsStale } from '@/lib/members/quote-match'
 import { enrollIdentity, identityKey } from '@/lib/members/enroll-identity'
 import { branchToday, earliestEnrollStart, isBackdatedStart, shiftDate, tooOldStart, startReasonProblem } from '@/lib/subscriptions/start-date'
 import { START_DATE_ERROR_COPY, enrollStartDateError } from '@/lib/subscriptions/allowed-actions'
@@ -528,6 +529,157 @@ describe('(c2) the quote follows the start date', () => {
   })
 })
 
+describe('quoteIsStale', () => {
+  const shown = { startDate: '', reason: '', waiver: false }
+  it('no reason and an empty reason are the same; none against some is different, both ways', () => {
+    expect(quoteIsStale(undefined, shown)).toBe(false)
+    expect(quoteIsStale({ quoteId: 'q' } as never, shown)).toBe(false)
+    expect(quoteIsStale({ reason: '' }, shown)).toBe(false)
+    expect(quoteIsStale({}, { ...shown, reason: 'A waiver reason' })).toBe(true)
+    expect(quoteIsStale({ reason: 'A waiver reason' }, shown)).toBe(true)
+    expect(quoteIsStale({ reason: 'A waiver reason' }, { ...shown, reason: ' A waiver reason ' })).toBe(false)
+  })
+  it('a changed date or waiver is different', () => {
+    expect(quoteIsStale({}, { ...shown, startDate: '2026-12-26' })).toBe(true)
+    expect(quoteIsStale({ startDate: '2026-12-26' }, shown)).toBe(true)
+    expect(quoteIsStale({ startDate: '2026-12-26' }, { ...shown, startDate: '2026-12-26' })).toBe(false)
+    expect(quoteIsStale({}, { ...shown, waiver: true })).toBe(true)
+    expect(quoteIsStale({ waiver: true }, shown)).toBe(true)
+  })
+})
+
+describe('(c3) Enroll sends only the quote that was made for what is on screen', () => {
+  const withToday = () => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-12-22T20:00:00Z')) }
+  /** Quotes answer at once until `hold()`; then they wait for `release()`. */
+  let gate: Promise<void> | null = null
+  let release: () => void = () => {}
+  const hold = () => { gate = new Promise<void>((r) => { release = () => { gate = null; r() } }) }
+  const slowAfterHold = () => quote.mockImplementation((async (body: { waiveJoiningFee?: boolean }) => { if (gate) await gate; return ok(quoteFor(body)) }) as never)
+  const updating = () => toast.mock.calls.some((c) => c[0].title === 'Updating the price')
+  const applyWaiver = async (dialog: HTMLElement, text: string) => {
+    fireEvent.click(await within(dialog).findByTestId('waive-button'))
+    const waiver = await screen.findAllByRole('dialog')
+    fireEvent.change(within(waiver.at(-1)!).getByLabelText(/Reason/), { target: { value: text } })
+    fireEvent.click(within(waiver.at(-1)!).getByRole('button', { name: 'Waive the fee' }))
+  }
+
+  it('a quote made without a reason is not sent after staff add a waiver reason; the new one is', async () => {
+    withToday(); slowAfterHold(); mount()
+    const dialog = await openForm()
+    await screen.findByTestId('charge-breakdown', undefined, { timeout: 4000 })
+    hold()
+    await applyWaiver(dialog, 'Returning member, fee waived')
+    await waitFor(() => expect(within(dialog).getByTestId('waiver-summary')).toBeInTheDocument())
+    submit(dialog)
+    await waitFor(() => expect(updating()).toBe(true))
+    expect(enroll).not.toHaveBeenCalled()
+    release()
+    await waitFor(() => expect(within(dialog).getByTestId('quote-line-JOINING_FEE-waived')).toBeInTheDocument())
+    submit(dialog)
+    await waitFor(() => expect(enroll).toHaveBeenCalled())
+    expect(enroll.mock.calls[0][0]).toMatchObject({ quoteId: 'q-w', waiveJoiningFee: true, reason: 'Returning member, fee waived' })
+  }, 30000)
+
+  it('a changed date: the quote for the old date is not sent', async () => {
+    withToday(); slowAfterHold(); mount()
+    const dialog = await openForm()
+    await screen.findByTestId('charge-breakdown', undefined, { timeout: 4000 })
+    hold()
+    fireEvent.change(startField(dialog), { target: { value: '2026-12-26' } })
+    submit(dialog)
+    await waitFor(() => expect(updating()).toBe(true))
+    expect(enroll).not.toHaveBeenCalled()
+    release()
+    await screen.findByTestId('charge-breakdown')
+    await waitFor(() => expect(quote.mock.calls.at(-1)![0]).toMatchObject({ startDate: '2026-12-26' }))
+    submit(dialog)
+    await waitFor(() => expect(enroll).toHaveBeenCalled())
+    expect(enroll.mock.calls[0][0]).toMatchObject({ startDate: '2026-12-26' })
+  }, 30000)
+
+  it('a toggled waiver: taking it off sends the plain quote with no waiver and no reason, never the waived one', async () => {
+    withToday(); slowAfterHold(); mount()
+    const dialog = await openForm()
+    await screen.findByTestId('charge-breakdown', undefined, { timeout: 4000 })
+    await applyWaiver(dialog, 'Returning member, fee waived')
+    await waitFor(() => expect(within(dialog).getByTestId('quote-line-JOINING_FEE-waived')).toBeInTheDocument())
+    fireEvent.click(within(dialog).getByTestId('waive-button'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Charge the fee' }))
+    await waitFor(() => expect(within(dialog).queryByTestId('quote-line-JOINING_FEE-waived')).not.toBeInTheDocument())
+    await screen.findByTestId('charge-breakdown')
+    submit(dialog)
+    await waitFor(() => expect(enroll).toHaveBeenCalled())
+    expect(enroll.mock.calls[0][0]).toMatchObject({ quoteId: 'q-1' })
+    expect(enroll.mock.calls[0][0]).not.toHaveProperty('waiveJoiningFee')
+    expect(enroll.mock.calls[0][0]).not.toHaveProperty('reason')
+  }, 30000)
+
+  it('a waiver turned on with the first quote still showing: the plain quote is not sent', async () => {
+    withToday(); slowAfterHold(); mount()
+    const dialog = await openForm()
+    await screen.findByTestId('charge-breakdown', undefined, { timeout: 4000 })
+    hold()
+    await applyWaiver(dialog, 'A different waiver reason')
+    submit(dialog)
+    await waitFor(() => expect(updating()).toBe(true))
+    expect(enroll).not.toHaveBeenCalled()
+    release()
+    await waitFor(() => expect(within(dialog).getByTestId('quote-line-JOINING_FEE-waived')).toBeInTheDocument())
+  }, 30000)
+
+  it('a changed reason for the same date: the quote with the old text is not sent', async () => {
+    withToday(); slowAfterHold(); mount()
+    const dialog = await openForm()
+    await screen.findByTestId('charge-breakdown', undefined, { timeout: 4000 })
+    fireEvent.change(startField(dialog), { target: { value: '2026-12-20' } })
+    const box = within(dialog).getByLabelText(/Reason for the earlier start date/)
+    fireEvent.change(box, { target: { value: 'First reason for the date' } })
+    await waitFor(() => expect(quote.mock.calls.at(-1)![0]).toMatchObject({ reason: 'First reason for the date' }))
+    await screen.findByTestId('charge-breakdown', undefined, { timeout: 4000 })
+    hold()
+    fireEvent.change(box, { target: { value: 'Second reason for the date' } })
+    submit(dialog)
+    await waitFor(() => expect(updating()).toBe(true))
+    expect(enroll).not.toHaveBeenCalled()
+    release()
+    await waitFor(() => expect(quote.mock.calls.at(-1)![0]).toMatchObject({ reason: 'Second reason for the date' }))
+    await screen.findByTestId('charge-breakdown')
+    submit(dialog)
+    await waitFor(() => expect(enroll).toHaveBeenCalled())
+    expect(enroll.mock.calls[0][0]).toMatchObject({ reason: 'Second reason for the date', startDate: '2026-12-20' })
+  }, 30000)
+})
+
+describe('(c4) a start date in the future', () => {
+  const withToday = () => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-12-22T20:00:00Z')) }
+  it('goes with the quote and the enrolment, needs no reason, and the returned period is shown', async () => {
+    withToday()
+    quote.mockImplementation(async (body) => ok({ ...quoteFor(body), period: { startDate: (body as { startDate?: string }).startDate ?? '2026-12-23', endDate: '2027-02-04' } }) as never)
+    mount()
+    const dialog = await openForm()
+    await screen.findByTestId('charge-breakdown', undefined, { timeout: 4000 })
+    fireEvent.change(startField(dialog), { target: { value: '2027-01-05' } })
+    expect(within(dialog).queryByTestId('start-reason')).not.toBeInTheDocument()
+    await waitFor(() => expect(quote.mock.calls.at(-1)![0]).toMatchObject({ startDate: '2027-01-05' }))
+    expect(quote.mock.calls.at(-1)![0]).not.toHaveProperty('reason')
+    await waitFor(() => expect(within(dialog).getByTestId('charge-breakdown')).toHaveTextContent('Jan 05, 2027 to Feb 04, 2027'))
+    submit(dialog)
+    await waitFor(() => expect(enroll).toHaveBeenCalled())
+    expect(enroll.mock.calls[0][0]).toMatchObject({ startDate: '2027-01-05' })
+    expect(enroll.mock.calls[0][0]).not.toHaveProperty('reason')
+  }, 20000)
+
+  it('the picker stops 30 days ahead (the server refuses more when a request is approved), and a later date is said plainly', async () => {
+    withToday(); mount()
+    const dialog = await openForm()
+    expect(startField(dialog)).toHaveAttribute('max', '2027-01-22')
+    fireEvent.change(startField(dialog), { target: { value: '2027-03-01' } })
+    expect(await within(dialog).findByTestId('start-too-far')).toHaveTextContent('at most 30 days ahead. The latest is Jan 22, 2027.')
+    expect(within(dialog).getByRole('button', { name: /Enroll Member/ })).toBeDisabled()
+    expect(quote.mock.calls.some((c) => (c[0] as { startDate?: string }).startDate === '2027-03-01')).toBe(false)
+  }, 20000)
+})
+
 describe('(d) a start date other than today needs subscriptions.set_start_date at the chosen branch', () => {
   const SET = 'subscriptions.set_start_date'
   const ENROL = ['members.view', 'members.create']
@@ -551,11 +703,14 @@ describe('(d) a start date other than today needs subscriptions.set_start_date a
     const dialog = await openForm()
     expect(startField(dialog)).toBeEnabled()
     expect(within(dialog).queryByTestId('start-today-note')).not.toBeInTheDocument()
-    fireEvent.change(startField(dialog), { target: { value: '2999-01-01' } })
+    // A few days ahead: the picker stops 30 days out.
+    const soon = shiftDate(branchToday('Asia/Karachi'), 5)
+    fireEvent.change(startField(dialog), { target: { value: soon } })
+    await waitFor(() => expect(quote.mock.calls.at(-1)![0]).toMatchObject({ startDate: soon }), { timeout: 4000 })
     await screen.findByTestId('charge-breakdown', undefined, { timeout: 4000 })
     submit(dialog)
     await waitFor(() => expect(enroll).toHaveBeenCalled())
-    expect(enroll.mock.calls[0][0]).toMatchObject({ startDate: '2999-01-01' })
+    expect(enroll.mock.calls[0][0]).toMatchObject({ startDate: soon })
   }, 15000)
 
   it('the owner has it', async () => {
@@ -632,6 +787,8 @@ describe('(e) plain messages', () => {
   it.each(['reason_required', 'start_date_too_old'])('%s from the server is shown in plain words in the toast', async (code) => {
     mount()
     const dialog = await openForm()
+    // The quote for the whole identity (name, phone, email), not an earlier one while typing settled.
+    await waitFor(() => expect(quote.mock.calls.at(-1)![0]).toMatchObject({ newMember: { phone: '0300 1234567' } }), { timeout: 4000 })
     await screen.findByTestId('charge-breakdown', undefined, { timeout: 4000 })
     enroll.mockRejectedValueOnce(apiError(422, code, 'raw developer text'))
     submit(dialog)

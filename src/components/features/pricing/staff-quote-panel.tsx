@@ -32,6 +32,8 @@ export interface QuoteSelection {
   reason?: string
   /** The start date this quote was worked out for (empty: today). */
   startDate?: string
+  /** True when the joining fee was waived on the request this quote answers. */
+  waiver?: boolean
 }
 
 /**
@@ -39,7 +41,7 @@ export interface QuoteSelection {
  * The CMS prices nothing: it sends who, which plan and option, and an optional concession, and shows the
  * lines the server returns. The quote id goes back on the enrol call, which uses it (10 minutes, once).
  */
-export function StaffQuotePanel({ accountManaged, planId, branchId, options, currency, memberId, newMember, mayConcede, mayWaive, mayAttachReferral, organizationId, startDate = '', pastStart = false, startBlocked = false, reason: reasonProp, onReasonChange: onReasonChangeProp, onWaiverChange, onChange }: {
+export function StaffQuotePanel({ accountManaged, planId, branchId, options, currency, memberId, newMember, mayConcede, mayWaive, mayAttachReferral, organizationId, startDate = '', pastStart = false, startBlocked = false, reason: reasonProp, onReasonChange: onReasonChangeProp, onWaiverChange, onPendingChange, onChange }: {
   planId: string
   branchId: string
   options: PricingOption[]
@@ -68,6 +70,8 @@ export function StaffQuotePanel({ accountManaged, planId, branchId, options, cur
   onReasonChange?: (reason: string) => void
   /** Tells the page whether the waiver is switched on (so its reason box can be labelled for both). */
   onWaiverChange?: (on: boolean) => void
+  /** True while a price is being asked for (so the page can say it is updating, not missing). */
+  onPendingChange?: (pending: boolean) => void
   onChange: (selection: QuoteSelection | null) => void
 }) {
   // A plan's backfilled Default option is preselected; with one option the picker simply shows it.
@@ -125,11 +129,14 @@ export function StaffQuotePanel({ accountManaged, planId, branchId, options, cur
       pricingOptionId: option.id, membershipType: option.membershipType, quoteId: quote.quoteId,
       ...(sentStart ? { startDate: sentStart } : {}),
       ...(sentReason ? { reason: sentReason } : {}),
+      ...(waiverOn ? { waiver: true } : {}),
       ...(waiverOn && quote.joiningFeeWaived && sentReason ? { waiverReason: sentReason } : {}),
     } : null)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [quote?.quoteId, option?.id, waiverOn, sentReason, sentStart, held])
   useEffect(() => { onWaiverChange?.(waiverOn) }, [waiverOn, onWaiverChange])
+  const pending = !!who && !held && query.isFetching
+  useEffect(() => { onPendingChange?.(pending) }, [pending, onPendingChange])
 
   return (
     <div className="space-y-3" data-testid="staff-quote-panel">
