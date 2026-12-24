@@ -141,6 +141,109 @@ describe('(a) one identity for the quote and the enrol call', () => {
   }, 15000)
 })
 
+describe('(a2) who is quoted, in every shape of contact details', () => {
+  const sentNewMember = () => (quote.mock.calls.at(-1)![0] as { newMember: Record<string, string> }).newMember
+  /** A member with no mobile and no email: ticked first, then name, phone, plan and branch. */
+  async function openNoContact(phone: string) {
+    vi.spyOn(organizationsApi, 'checkDuplicateMember').mockResolvedValue(ok({ duplicates: [] }) as never)
+    await screen.findByText('Ali Raza')
+    fireEvent.click(screen.getByRole('button', { name: /Add Member/ }))
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.click(within(dialog).getByTestId('no-contact-tick'))
+    fireEvent.change(within(dialog).getByPlaceholderText('John Doe'), { target: { value: 'Sara Khan' } })
+    if (phone) fireEvent.change(within(dialog).getByPlaceholderText('+92 300 0000000'), { target: { value: phone } })
+    await waitFor(() => expect(within(dialog).getByRole('option', { name: 'Monthly' })).toBeInTheDocument())
+    fireEvent.change(selectWith(dialog, 'Monthly'), { target: { value: 'p1' } })
+    await waitFor(() => expect(within(dialog).getByRole('option', { name: 'Uptown' })).toBeInTheDocument())
+    fireEvent.change(selectWith(dialog, 'Uptown'), { target: { value: 'branch-1' } })
+    return dialog
+  }
+
+  it('email only: the quote and the enrol call carry the email and no phone', async () => {
+    mount()
+    const dialog = await openForm({ phone: '' })
+    await screen.findByTestId('charge-breakdown', undefined, { timeout: 4000 })
+    expect(sentNewMember()).toEqual({ fullName: 'Sara Khan', email: 'New.Person@Example.com' })
+    submit(dialog)
+    await waitFor(() => expect(enroll).toHaveBeenCalled())
+    const body = enroll.mock.calls[0][0] as Record<string, string>
+    expect(body.phone).toBeUndefined()
+    expect(identityKey(body)).toBe(identityKey(sentNewMember()))
+  }, 15000)
+
+  it('phone only (no email): the quote and the enrol call carry the phone and no email', async () => {
+    mount()
+    const dialog = await openNoContact('0300 1234567')
+    await screen.findByTestId('charge-breakdown', undefined, { timeout: 4000 })
+    expect(sentNewMember()).toEqual({ fullName: 'Sara Khan', phone: '0300 1234567' })
+    submit(dialog)
+    await waitFor(() => expect(enroll).toHaveBeenCalled())
+    const body = enroll.mock.calls[0][0] as Record<string, string>
+    expect(body.email).toBeUndefined()
+    expect(identityKey(body)).toBe(identityKey(sentNewMember()))
+  }, 15000)
+
+  it('a phone typed, then "No mobile / no email" ticked: the price is asked again without the email, and Enroll waits for it', async () => {
+    mount()
+    const dialog = await openForm()
+    await screen.findByTestId('charge-breakdown', undefined, { timeout: 4000 })
+    expect(sentNewMember()).toMatchObject({ phone: '0300 1234567', email: 'New.Person@Example.com' })
+    vi.spyOn(organizationsApi, 'checkDuplicateMember').mockResolvedValue(ok({ duplicates: [] }) as never)
+    const calls = quote.mock.calls.length
+    fireEvent.click(within(dialog).getByTestId('no-contact-tick'))
+    submit(dialog)
+    // The price for the old details is gone (or still being replaced): either way nothing is sent.
+    await waitFor(() => expect(toast).toHaveBeenCalledWith(expect.objectContaining({ variant: 'destructive' })))
+    expect(enroll).not.toHaveBeenCalled()
+    await waitFor(() => expect(quote.mock.calls.length).toBeGreaterThan(calls), { timeout: 4000 })
+    expect(sentNewMember()).toEqual({ fullName: 'Sara Khan', phone: '0300 1234567' })
+    await screen.findByTestId('charge-breakdown')
+    submit(dialog)
+    await waitFor(() => expect(enroll).toHaveBeenCalled())
+    const body = enroll.mock.calls[0][0] as Record<string, string>
+    expect(body.email).toBeUndefined()
+    expect(identityKey(body)).toBe(identityKey(sentNewMember()))
+  }, 20000)
+})
+
+describe('(a3) a slow or failed quote', () => {
+  it('slow: nothing is sent while the price is still being worked out; once it shows, Enroll goes with its id', async () => {
+    let release!: (v: unknown) => void
+    quote.mockImplementation(((body: { waiveJoiningFee?: boolean }) => new Promise((resolve) => { release = () => resolve(ok(quoteFor(body))) })) as never)
+    mount()
+    const dialog = await openForm()
+    await within(dialog).findByTestId('quote-loading', undefined, { timeout: 4000 })
+    submit(dialog)
+    await waitFor(() => expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: 'Price not ready' })))
+    expect(enroll).not.toHaveBeenCalled()
+    release(undefined)
+    await screen.findByTestId('charge-breakdown')
+    submit(dialog)
+    await waitFor(() => expect(enroll).toHaveBeenCalled())
+    expect(enroll.mock.calls[0][0]).toMatchObject({ quoteId: 'q-1' })
+  }, 20000)
+
+  it('failed: a plain message and a Try again control; nothing is enrolled without a price, and Try again recovers', async () => {
+    let failing = true
+    quote.mockImplementation((async (body: { waiveJoiningFee?: boolean }) => { if (failing) throw apiError(404, 'plan_not_found'); return ok(quoteFor(body)) }) as never)
+    mount()
+    const dialog = await openForm()
+    const alert = await within(dialog).findByTestId('quote-error', undefined, { timeout: 4000 })
+    expect(alert).toHaveTextContent('This plan was not found. It may have been deleted, or it is outside what you manage.')
+    expect(alert).not.toHaveTextContent('plan_not_found')
+    submit(dialog)
+    await waitFor(() => expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: 'Price not ready' })))
+    expect(enroll).not.toHaveBeenCalled()
+    failing = false
+    fireEvent.click(within(dialog).getByTestId('quote-retry'))
+    await screen.findByTestId('charge-breakdown')
+    expect(within(dialog).queryByTestId('quote-error')).not.toBeInTheDocument()
+    submit(dialog)
+    await waitFor(() => expect(enroll).toHaveBeenCalled())
+    expect(enroll.mock.calls[0][0]).toMatchObject({ quoteId: 'q-1' })
+  }, 20000)
+})
+
 describe('(b) start date: empty by default, the branch\'s own today', () => {
   it('the helpers work on the calendar date in the branch zone, not the UTC date', () => {
     // 20:00 UTC on 22 Dec is already 23 Dec in Karachi (UTC+5) and still 22 Dec in Los Angeles.
