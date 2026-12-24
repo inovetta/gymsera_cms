@@ -20,7 +20,7 @@ const unitLabel = (u: unknown) => DURATION_UNITS.find((d) => d.value === u)?.lab
 /** One rule in words. The numbers are the server's: nothing is added or worked out here. */
 function ruleText(r: FamilyPricingRule): string {
   const x = r as unknown as Record<string, string | number>
-  if ('percent' in x) return `${x.minMembers}–${x.maxMembers} members: ${x.percent}% of the option price`
+  if ('percent' in x) return `${x.minMembers}–${x.maxMembers} members: ${x.percent}% off`
   if ('memberCount' in x) return `${x.memberCount} members, ${x.durationValue} ${unitLabel(x.durationUnit)}: ${x.amount}`
   return `${x.durationValue} ${unitLabel(x.durationUnit)}: payer ${x.primaryAmount}, each additional member ${x.perAdditionalAmount}`
 }
