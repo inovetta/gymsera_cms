@@ -104,6 +104,11 @@ export function rangeError(startDate: string, range: { min: string; max: string 
   return startDate < range.min || startDate > range.max ? `Choose a date from ${range.min} to ${range.max}.` : null
 }
 
+/** Why the switch is missing on an online or gateway payment (`allowedActions.waiveJoiningFee.reason`). */
+export const WAIVE_ONLINE_NOTE = 'The joining fee cannot be waived on an online payment. The member pays the quoted amount through the payment provider.'
+export const waiveBlockedOnline = (actions: AllowedActions | null | undefined) =>
+  actions?.waiveJoiningFee?.allowed === false && actions.waiveJoiningFee.reason === 'joining_fee_waiver_not_allowed_online'
+
 /** The server's refusals of a collection, a start date, a waiver or a reason, worded for the screen. */
 export const START_DATE_ERROR_COPY: Record<string, string> = {
   start_date_too_old: 'That start date is too far back. Choose a date within the allowed range.',
@@ -118,11 +123,21 @@ export const START_DATE_ERROR_COPY: Record<string, string> = {
   joining_fee_not_owed: 'There is no joining fee to waive on this payment. The membership price and the deposit cannot be waived.',
   family_quote_required: 'A family membership’s joining fee is waived when the family is priced, not here.',
   joining_fee_invoice_unavailable: 'The joining fee could not be waived because this payment has no open invoice to change. Nothing was changed.',
+  joining_fee_waiver_not_allowed_online: WAIVE_ONLINE_NOTE,
+  joining_fee_waiver_unavailable: 'The joining fee cannot be waived on this payment. Nothing was changed.',
   joining_fee_waiver_audit_failed: 'The waiver could not be recorded just now, so nothing was changed. Please try again in a moment.',
 }
 
 /** The plain message for one of the codes above, else null (the caller falls back to the server's text). */
 export function actionErrorMessage(error: unknown): string | null {
   const code = serverCode(error)
+  // `validation_failed` is generic: it is worded only when the server names the waiver flag; any other
+  // validation refusal keeps the server's own text. The code is read from the body for any status (a 500 too).
+  if (code === 'validation_failed') {
+    const text = (error as { response?: { data?: { message?: unknown } } })?.response?.data?.message
+    return typeof text === 'string' && text.includes('waiveJoiningFee')
+      ? 'The waiver request was not valid, so nothing was changed. Switch the waiver off and on again, or refresh and try again.'
+      : null
+  }
   return (code ? START_DATE_ERROR_COPY[code] : null) ?? knownPricingError(error)
 }

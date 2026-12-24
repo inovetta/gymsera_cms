@@ -28,7 +28,7 @@ import { ActivateWithoutPaymentDialog } from '@/components/features/payments/act
 import { AUDIENCE_LABEL } from '@/lib/pricing/options'
 import { knownPricingError } from '@/lib/pricing/errors'
 import { LifecycleQuoteDialog, type LifecycleKind } from '@/components/features/pricing/lifecycle-quote-dialog'
-import { ACTION_LABELS, actionErrorMessage, isAllowed, readAllowedActions, reasonError } from '@/lib/subscriptions/allowed-actions'
+import { ACTION_LABELS, actionErrorMessage, isAllowed, readAllowedActions, reasonError, waiveBlockedOnline } from '@/lib/subscriptions/allowed-actions'
 import { subscriptionsApi, staffActionToast } from '@/lib/api/subscriptions'
 import { paymentsApi } from '@/lib/api/payments'
 import { newIdempotencyKey } from '@/lib/api/idempotency'
@@ -620,6 +620,7 @@ export default function SubscriptionsPage() {
                   mayWaive={mayWaiveOnVerify}
                   waive={waiveForPayment === openPayment.id}
                   onWaiveChange={(on) => { setWaiveForPayment(on ? openPayment.id : null); if (!on) setWaiveReason('') }}
+                  onlineNote={waiveBlockedOnline(allowed)}
                   reason={waiveReason}
                   onReasonChange={setWaiveReason}
                 />

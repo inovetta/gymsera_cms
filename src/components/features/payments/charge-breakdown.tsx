@@ -4,7 +4,7 @@ import { useId } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
-import { MAX_REASON_LENGTH, reasonError } from '@/lib/subscriptions/allowed-actions'
+import { MAX_REASON_LENGTH, WAIVE_ONLINE_NOTE, reasonError } from '@/lib/subscriptions/allowed-actions'
 import { subscriptionsApi } from '@/lib/api/subscriptions'
 import { readCharge, type QuotedCharge } from '@/lib/payments/charge'
 import { formatMinor, toMinor } from '@/lib/money'
@@ -27,6 +27,8 @@ interface ChargeBreakdownProps {
   /** Why the fee is waived (10 to 500 characters). Asked for whenever the switch is on; the server refuses a waiver without it. */
   reason?: string
   onReasonChange?: (reason: string) => void
+  /** The server refused the waiver because the payment is online: say so instead of showing the switch. */
+  onlineNote?: boolean
 }
 
 /** The reason box shown under the waiver switch, with its counter. */
@@ -65,7 +67,7 @@ const useCharge = (params: { planId?: string; branchId?: string; userId?: string
  * is offered only when the API says this is a new member with a joining fee to pay.
  */
 export function ChargeBreakdown({
-  planId, branchId, userId, currency, recordedAmount, mayWaive, waive = false, onWaiveChange, quoted, reason = '', onReasonChange,
+  planId, branchId, userId, currency, recordedAmount, mayWaive, waive = false, onWaiveChange, quoted, reason = '', onReasonChange, onlineNote = false,
 }: ChargeBreakdownProps) {
   const switchId = useId()
   const base = useCharge({ planId, branchId, userId, waive: false, enabled: !quoted })
@@ -85,6 +87,7 @@ export function ChargeBreakdown({
     return (
       <div data-testid="charge-breakdown" className="rounded-md border bg-muted/40 p-3 space-y-2 text-sm">
         <PriceLines lines={quoted.lines} total={quoted.total} currency={currency || 'PKR'} testIdPrefix="quoted-line" />
+        {onlineNote && <p className="border-t pt-2 text-xs text-muted-foreground" data-testid="waive-online-note">{WAIVE_ONLINE_NOTE}</p>}
         {offerQuotedWaive && (
           <div className="flex items-center justify-between border-t pt-2">
             <label htmlFor={switchId} className="text-sm">Waive joining fee</label>
@@ -141,6 +144,7 @@ export function ChargeBreakdown({
           <Switch id={switchId} checked={waive} onCheckedChange={onWaiveChange} />
         </div>
       )}
+      {onlineNote && <p className="text-xs text-muted-foreground" data-testid="waive-online-note">{WAIVE_ONLINE_NOTE}</p>}
       {offerWaive && waive && onReasonChange && <WaiverReason id={`${switchId}-reason`} value={reason} onChange={onReasonChange} />}
     </div>
   )

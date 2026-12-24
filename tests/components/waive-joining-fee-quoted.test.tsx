@@ -58,14 +58,15 @@ let action: ReturnType<typeof vi.spyOn>
 const withActions = (a: AllowedActions, lines = LINES) =>
   detail.mockResolvedValue(ok({ subscription: { ...sub, quotedTotal: 4000, quotedLines: lines }, payments: [{ ...payment, quotedLines: lines }], invoice: null, allowedActions: a }) as never)
 
-beforeEach(() => {
+const beforeEachSetup = () => {
   detail = vi.spyOn(subscriptionsApi, 'getStaffSubscription')
   previewSpy = vi.spyOn(subscriptionsApi, 'collectionPreview').mockImplementation(async (_id, body) => ok(preview(body)) as never)
   action = vi.spyOn(paymentsApi, 'paymentAction').mockResolvedValue(ok({}) as never)
   vi.spyOn(organizationsApi, 'getMine').mockResolvedValue(ok({ organization: { status: 'ACTIVE' } }) as never)
   vi.spyOn(organizationsApi, 'getBranches').mockResolvedValue(ok({ branches: [{ id: 'branch-1', timezone: 'Asia/Karachi' }] }) as never)
   vi.spyOn(ledgerApi, 'today').mockResolvedValue(ok({ businessDate: '2026-12-08', ledgerDay: { status: 'OPEN' } }) as never)
-})
+}
+beforeEach(beforeEachSetup)
 afterEach(() => { cleanup(); vi.restoreAllMocks(); toast.mockClear() })
 
 const open = (context: MyContext = ownerContext) => {
@@ -187,12 +188,42 @@ describe('waiver errors in plain words', () => {
   const CODES = [
     'joining_fee_waiver_reason_required', 'permission_denied', 'joining_fee_not_owed', 'payment_already_collected',
     'subscription_not_collectable', 'joining_fee_invoice_unavailable', 'joining_fee_waiver_audit_failed', 'family_quote_required',
+    'joining_fee_waiver_not_allowed_online', 'joining_fee_waiver_unavailable',
   ]
+  const STATUS: Record<string, number> = {
+    joining_fee_waiver_reason_required: 422, joining_fee_waiver_not_allowed_online: 422, permission_denied: 403,
+    joining_fee_waiver_audit_failed: 500,
+  }
   it.each(CODES)('words %s without showing the code', (code) => {
-    const text = actionErrorMessage(apiError(code, code === 'permission_denied' ? 403 : code === 'joining_fee_waiver_audit_failed' ? 503 : 409))
+    const text = actionErrorMessage(apiError(code, STATUS[code] ?? 409))
     expect(text).toBe(START_DATE_ERROR_COPY[code])
     expect(text).toBeTruthy()
     expect(text).not.toMatch(/[a-z]+_[a-z]+/)
+  })
+
+  it('reads the code from a 500 body: the audit failure shows its plain message, not the code or a crash', async () => {
+    withActions(ACTIONS(yes)); open()
+    await screen.findByRole('switch', { name: 'Waive joining fee' })
+    action.mockRejectedValueOnce(apiError('joining_fee_waiver_audit_failed', 500))
+    fireEvent.click(waiveSwitch())
+    fireEvent.change(screen.getByLabelText(/Reason/), { target: { value: REASON } })
+    await waitFor(() => expect(screen.getByTestId('collection-lines-total')).toHaveTextContent('2,501'))
+    fireEvent.click(screen.getByRole('button', { name: 'Collect and verify' }))
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent(START_DATE_ERROR_COPY.joining_fee_waiver_audit_failed)
+    expect(alert.textContent).not.toMatch(/joining_fee|audit_failed|server text/)
+    // The dialog is still usable: a retry is possible.
+    expect(screen.getByRole('button', { name: 'Collect and verify' })).toBeEnabled()
+  })
+
+  it('validation_failed is worded only when it is about the waiver flag', () => {
+    const waiverFlag = { response: { status: 422, data: { code: 'validation_failed', message: 'waiveJoiningFee must be a boolean.' } } }
+    const other = { response: { status: 422, data: { code: 'validation_failed', message: 'startDate is not a date.' } } }
+    const text = actionErrorMessage(waiverFlag)
+    expect(text).toMatch(/waiver request was not valid/)
+    expect(text).not.toMatch(/validation_failed|boolean/)
+    // Any other validation refusal keeps the server's own text (the caller falls back to it).
+    expect(actionErrorMessage(other)).toBeNull()
   })
 
   it('shows the plain message in the dialog when collecting is refused', async () => {
@@ -206,6 +237,31 @@ describe('waiver errors in plain words', () => {
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent(START_DATE_ERROR_COPY.joining_fee_invoice_unavailable)
     expect(alert.textContent).not.toContain('joining_fee_invoice_unavailable')
+  })
+})
+
+describe('online and gateway payments', () => {
+  it('hides the switch and says why when the server refuses the waiver for an online payment', async () => {
+    withActions(ACTIONS(no('joining_fee_waiver_not_allowed_online'))); open()
+    await screen.findByTestId('collection-line-JOINING_FEE')
+    expect(screen.queryByRole('switch', { name: 'Waive joining fee' })).not.toBeInTheDocument()
+    const note = await screen.findByTestId('waive-online-note')
+    expect(note).toHaveTextContent('The joining fee cannot be waived on an online payment')
+    expect(note.textContent).not.toMatch(/_/)
+  })
+  it('shows no online note for any other reason (permission, family, not owed)', async () => {
+    for (const reason of ['permission_denied', 'family_quote_required', 'joining_fee_not_owed']) {
+      withActions(ACTIONS(no(reason))); open()
+      await screen.findByTestId('collection-line-JOINING_FEE')
+      expect(screen.queryByTestId('waive-online-note')).not.toBeInTheDocument()
+      cleanup(); vi.restoreAllMocks(); beforeEachSetup()
+    }
+  })
+  it('the approval breakdown says it too', async () => {
+    const { ChargeBreakdown } = await import('@/components/features/payments/charge-breakdown')
+    render(<QueryClientProvider client={new QueryClient()}><ChargeBreakdown quoted={{ total: 4000, lines: LINES as never }} mayWaive={false} onlineNote currency="PKR" /></QueryClientProvider>)
+    expect(screen.getByTestId('waive-online-note')).toHaveTextContent('cannot be waived on an online payment')
+    expect(screen.queryByRole('switch')).not.toBeInTheDocument()
   })
 })
 

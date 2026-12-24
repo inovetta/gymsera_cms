@@ -24,6 +24,8 @@ import {
   rangeError,
   reasonError,
   startDateRange,
+  waiveBlockedOnline,
+  WAIVE_ONLINE_NOTE,
 } from '@/lib/subscriptions/allowed-actions'
 
 /** What the person chose. The waiver always starts off. */
@@ -154,6 +156,9 @@ export function CollectionChoices({ actions, choice, onChange, preview, showAmou
           <span>{ACTION_LABELS.waiveJoiningFee}</span>
           <Switch id={`${id}-waive`} checked={choice.waive} onCheckedChange={(on) => set({ waive: on })} />
         </label>
+      )}
+      {waiveBlockedOnline(actions) && (
+        <p className="text-xs text-muted-foreground" data-testid="waive-online-note">{WAIVE_ONLINE_NOTE}</p>
       )}
       {preview.waivePending && (
         <p className="text-xs text-muted-foreground" data-testid="waive-pending">Give the reason to see the amount without the joining fee.</p>
