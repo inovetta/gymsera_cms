@@ -314,7 +314,8 @@ export default function MembersPage() {
   const chosenStartDate = (values: { startDate?: string; branchId: string }) =>
     values.branchId && holdsAtBranch(organization, values.branchId, SET_START_DATE_PERMISSION) ? (values.startDate ?? '') : ''
   const startDateValue = maySetStartDate ? (form.watch('startDate') ?? '') : ''
-  const backdated = isBackdatedStart(startDateValue, branchTimeZone)
+  // A date that is too far back is refused first; its reason box waits until the date is one the server takes.
+  const backdated = isBackdatedStart(startDateValue, branchTimeZone) && !tooOldStart(startDateValue, branchTimeZone)
   // Changing to a branch where the person may not set dates puts the date back to today and drops its reason.
   useEffect(() => {
     if (!maySetStartDate) {
@@ -691,10 +692,10 @@ export default function MembersPage() {
                         <Input type="date" min={earliestEnrollStart(branchTimeZone)} {...field} />
                       </FormControl>
                       <p className="text-xs text-muted-foreground" data-testid="start-date-hint">
-                        {branchId ? `Today at this branch: ${branchToday(branchTimeZone)}. ` : ''}You can go back up to {ENROLL_MAX_DAYS_BACK} days; an earlier date needs a reason.
+                        {branchId ? `Today at this branch: ${formatDate(branchToday(branchTimeZone))}. ` : ''}You can go back up to {ENROLL_MAX_DAYS_BACK} days; an earlier date needs a reason.
                       </p>
                       {tooOldStart(startDateValue, branchTimeZone) && (
-                        <p role="alert" className="text-xs text-destructive" data-testid="start-too-old">The start date can be at most {ENROLL_MAX_DAYS_BACK} days back.</p>
+                        <p role="alert" className="text-xs text-destructive" data-testid="start-too-old">The start date can be at most {ENROLL_MAX_DAYS_BACK} days back. The earliest is {formatDate(earliestEnrollStart(branchTimeZone))}.</p>
                       )}
                       <FormMessage />
                     </FormItem>
@@ -703,7 +704,7 @@ export default function MembersPage() {
                 ) : (
                   branchId ? (
                     <p className="text-xs text-muted-foreground" data-testid="start-today-note">
-                      This membership starts today ({branchToday(branchTimeZone)}). Choosing another start date needs the permission to set start dates.
+                      This membership starts today ({formatDate(branchToday(branchTimeZone))}). Choosing another start date needs the permission to set start dates.
                     </p>
                   ) : null
                 )}

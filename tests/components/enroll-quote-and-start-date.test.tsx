@@ -163,7 +163,7 @@ describe('(b) start date: empty by default, the branch\'s own today', () => {
     mount()
     const dialog = await openForm()
     expect(startField(dialog).value).toBe('')
-    expect(within(dialog).getByTestId('start-date-hint')).toHaveTextContent('Today at this branch: 2026-12-23.')
+    expect(within(dialog).getByTestId('start-date-hint')).toHaveTextContent('Today at this branch: Dec 23, 2026.')
     expect(startField(dialog)).toHaveAttribute('min', '2026-11-23')
   }, 15000)
 
@@ -173,7 +173,7 @@ describe('(b) start date: empty by default, the branch\'s own today', () => {
     zone = undefined
     mount()
     const dialog = await openForm()
-    expect(within(dialog).getByTestId('start-date-hint')).toHaveTextContent('Today at this branch: 2026-12-23.')
+    expect(within(dialog).getByTestId('start-date-hint')).toHaveTextContent('Today at this branch: Dec 23, 2026.')
   }, 15000)
 
   it('is empty again after the form is closed and reopened', async () => {
@@ -244,7 +244,9 @@ describe('(c) the reason box', () => {
     withToday(); mount()
     const dialog = await openForm()
     fireEvent.change(startField(dialog), { target: { value: '2026-11-01' } })
-    expect(within(dialog).getByTestId('start-too-old')).toHaveTextContent('at most 30 days back')
+    expect(within(dialog).getByTestId('start-too-old')).toHaveTextContent('at most 30 days back. The earliest is Nov 23, 2026.')
+    // The reason box waits until the date is one the server takes.
+    expect(within(dialog).queryByTestId('start-reason')).not.toBeInTheDocument()
     expect(within(dialog).getByRole('button', { name: /Enroll Member/ })).toBeDisabled()
     expect(enroll).not.toHaveBeenCalled()
   }, 15000)
@@ -301,7 +303,7 @@ describe('(d) a start date other than today needs subscriptions.set_start_date a
     const dialog = await openForm()
     expect(startField(dialog)).toBeNull()
     expect(within(dialog).queryByTestId('start-reason')).not.toBeInTheDocument()
-    expect(within(dialog).getByTestId('start-today-note')).toHaveTextContent(/starts today.*permission to set start dates/)
+    expect(within(dialog).getByTestId('start-today-note')).toHaveTextContent(/starts today \(.+\).*permission to set start dates/)
     await screen.findByTestId('charge-breakdown', undefined, { timeout: 4000 })
     submit(dialog)
     await waitFor(() => expect(enroll).toHaveBeenCalled())
