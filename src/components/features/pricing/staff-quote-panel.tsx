@@ -90,7 +90,10 @@ export function StaffQuotePanel({ accountManaged, planId, branchId, options, cur
   const referralIncomplete = !!mayAttachReferral && !!desk.partnerId && !referral
   // One reason for the waiver and for an earlier start date. The quote is asked for once typing settles.
   const reasonNeeded = waiverOn || pastStart
-  const settledReason = useDebounce(reason.trim(), 600)
+  // Typing in the page's box settles after a moment; a reason applied from the waiver dialog is final and is used at once.
+  const [applied, setApplied] = useState<string | null>(null)
+  const typedReason = useDebounce(reason.trim(), 600)
+  const settledReason = applied !== null && applied === reason.trim() ? applied : typedReason
   const reasonReady = !reasonNeeded || startReasonProblem(settledReason) === null
   const sentReason = reasonNeeded ? settledReason : ''
   const sentStart = startDate
@@ -198,7 +201,7 @@ export function StaffQuotePanel({ accountManaged, planId, branchId, options, cur
         current={waiverOn ? reason : null}
         prefill={reason}
         error={waiverOn && failure ? failure : null}
-        onApply={(r) => { onReasonChange(r); setWaiverOn(true); setWaiverOpen(false) }}
+        onApply={(r) => { setApplied(r); onReasonChange(r); setWaiverOn(true); setWaiverOpen(false) }}
         onRemove={() => { setWaiverOn(false); if (!pastStart) onReasonChange(''); setWaiverOpen(false) }}
       />
       <ConcessionDialog
