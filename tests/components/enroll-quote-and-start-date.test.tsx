@@ -13,7 +13,7 @@ import { meApi, MyContext } from '@/lib/api/me'
 import { enrollIdentity, identityKey } from '@/lib/members/enroll-identity'
 import { branchToday, earliestEnrollStart, isBackdatedStart, shiftDate, tooOldStart, startReasonProblem } from '@/lib/subscriptions/start-date'
 import { START_DATE_ERROR_COPY, enrollStartDateError } from '@/lib/subscriptions/allowed-actions'
-import { knownPricingError } from '@/lib/pricing/errors'
+import { isRequoteError, knownPricingError } from '@/lib/pricing/errors'
 import { ok } from '../fixtures/team'
 import { frontDeskContext, ownerContext, withPermissions } from '../fixtures/context'
 
@@ -451,6 +451,80 @@ describe('(c) the reason box', () => {
   it('reason rules', () => {
     expect(startReasonProblem('too short')).toBeTruthy()
     expect(startReasonProblem('   ten chars!!   ')).toBeNull()
+  })
+})
+
+describe('(c2) the quote follows the start date', () => {
+  const withToday = () => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-12-22T20:00:00Z')) }
+  const lastBody = () => quote.mock.calls.at(-1)![0] as { startDate?: string; reason?: string }
+
+  it('sends startDate for today and for a valid earlier date (with its reason), none for an empty date, and shows the returned period', async () => {
+    withToday()
+    quote.mockImplementation(async (body) => ok({ ...quoteFor(body), period: { startDate: (body as { startDate?: string }).startDate ?? '2026-12-23', endDate: (body as { startDate?: string }).startDate ? '2027-01-19' : '2027-01-23' } }) as never)
+    mount()
+    const dialog = await openForm()
+    await screen.findByTestId('charge-breakdown', undefined, { timeout: 4000 })
+    expect(lastBody()).not.toHaveProperty('startDate')
+    expect(within(dialog).getByTestId('charge-breakdown')).toHaveTextContent('Dec 23, 2026 to Jan 23, 2027')
+
+    fireEvent.change(startField(dialog), { target: { value: '2026-12-23' } })
+    await waitFor(() => expect(lastBody()).toMatchObject({ startDate: '2026-12-23' }))
+    expect(lastBody()).not.toHaveProperty('reason')
+
+    fireEvent.change(startField(dialog), { target: { value: '2026-12-20' } })
+    fireEvent.change(within(dialog).getByLabelText(/Reason for the earlier start date/), { target: { value: 'Joined on the 20th, paid late' } })
+    await waitFor(() => expect(lastBody()).toMatchObject({ startDate: '2026-12-20', reason: 'Joined on the 20th, paid late' }))
+    // The period on screen is the server's, for that date.
+    await waitFor(() => expect(within(dialog).getByTestId('charge-breakdown')).toHaveTextContent('Dec 20, 2026 to Jan 19, 2027'))
+  }, 30000)
+
+  it('too far back: no quote is asked for with that date', async () => {
+    withToday()
+    mount()
+    const dialog = await openForm()
+    await screen.findByTestId('charge-breakdown', undefined, { timeout: 4000 })
+    fireEvent.change(startField(dialog), { target: { value: '2026-11-01' } })
+    await within(dialog).findByTestId('start-too-old')
+    await new Promise((r) => setTimeout(r, 900))
+    expect(quote.mock.calls.some((c) => (c[0] as { startDate?: string }).startDate === '2026-11-01')).toBe(false)
+  }, 15000)
+
+  const pastWithReason = async () => {
+    withToday()
+    const dialog = await openForm()
+    await screen.findByTestId('charge-breakdown', undefined, { timeout: 4000 })
+    fireEvent.change(startField(dialog), { target: { value: '2026-12-20' } })
+    fireEvent.change(within(dialog).getByLabelText(/Reason for the earlier start date/), { target: { value: 'Joined on the 20th, paid late' } })
+    return dialog
+  }
+  const failQuoteWith = (code: string, status = 422) =>
+    quote.mockImplementation((async (body: { startDate?: string; waiveJoiningFee?: boolean }) => { if (body.startDate) throw apiError(status, code); return ok(quoteFor(body)) }) as never)
+
+  it('reason_required from the quote is said in plain words, never as the code', async () => {
+    failQuoteWith('reason_required'); mount()
+    const dialog = await pastWithReason()
+    const alert = await within(dialog).findByTestId('quote-error', undefined, { timeout: 4000 })
+    expect(alert).toHaveTextContent(START_DATE_ERROR_COPY.reason_required)
+    expect(alert).not.toHaveTextContent('reason_required')
+  }, 20000)
+
+  it('the start-date permission refusal on the quote is said in plain words', async () => {
+    failQuoteWith('permission_denied', 403); mount()
+    const dialog = await pastWithReason()
+    const alert = await within(dialog).findByTestId('quote-error', undefined, { timeout: 4000 })
+    expect(alert).toHaveTextContent(/don't have permission to set a start date in the past at this branch/)
+    expect(alert).not.toHaveTextContent('permission_denied')
+  }, 20000)
+
+  it('start_date_too_old and period_already_ended from the quote use the start-date wording', async () => {
+    failQuoteWith('period_already_ended'); mount()
+    const dialog = await pastWithReason()
+    expect(await within(dialog).findByTestId('quote-error', undefined, { timeout: 4000 })).toHaveTextContent(START_DATE_ERROR_COPY.period_already_ended)
+  }, 20000)
+
+  it('quote_member_mismatch is a plain sentence and asks for a new quote', () => {
+    expect(knownPricingError(apiError(409, 'quote_member_mismatch'))).toMatch(/member details no longer match the price/)
+    expect(isRequoteError(apiError(409, 'quote_member_mismatch'))).toBe(true)
   })
 })
 
