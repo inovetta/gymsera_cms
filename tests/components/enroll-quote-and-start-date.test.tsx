@@ -92,6 +92,9 @@ async function openForm(opts: { phone?: string; name?: string } = {}) {
   fireEvent.change(selectWith(dialog, 'Monthly'), { target: { value: 'p1' } })
   await waitFor(() => expect(within(dialog).getByRole('option', { name: 'Uptown' })).toBeInTheDocument())
   fireEvent.change(selectWith(dialog, 'Uptown'), { target: { value: 'branch-1' } })
+  // Typing settles after a moment: the quote for the whole identity is the one to act on, not an earlier one.
+  const phone = (opts.phone ?? ' 0300 1234567 ').trim()
+  if (phone) await waitFor(() => expect(quote.mock.calls.at(-1)?.[0]).toMatchObject({ newMember: { phone } }), { timeout: 4000 })
   return dialog
 }
 const submit = (dialog: HTMLElement) => fireEvent.click(within(dialog).getByRole('button', { name: /Enroll Member/ }))
@@ -157,6 +160,7 @@ describe('(a2) who is quoted, in every shape of contact details', () => {
     fireEvent.change(selectWith(dialog, 'Monthly'), { target: { value: 'p1' } })
     await waitFor(() => expect(within(dialog).getByRole('option', { name: 'Uptown' })).toBeInTheDocument())
     fireEvent.change(selectWith(dialog, 'Uptown'), { target: { value: 'branch-1' } })
+    if (phone) await waitFor(() => expect(quote.mock.calls.at(-1)?.[0]).toMatchObject({ newMember: { phone } }), { timeout: 4000 })
     return dialog
   }
 
