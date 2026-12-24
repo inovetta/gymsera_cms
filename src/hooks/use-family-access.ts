@@ -17,6 +17,8 @@ export function useFamilyAccess() {
     anyReports: gymPagesOpen && holdsPermission(organization, FAMILY_REPORTS, 'branch'),
     manageAt: at(FAMILY_MANAGE),
     createAt: at(MEMBERS_CREATE),
+    /** members.create.direct: the server needs it, with family.manage, to prepare a member with no contact details. */
+    createDirectAt: at(`${MEMBERS_CREATE}.direct`),
     /** subscriptions.create decides a renewal (direct or request). */
     renewAt: at('subscriptions.create'),
     discountAt: at('subscriptions.discount.apply'),

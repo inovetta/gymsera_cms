@@ -69,7 +69,7 @@ export default function FamilyDetailPage() {
               <CardHeader><CardTitle className="flex items-center gap-2">{family.planName ?? 'Family plan'}<Badge variant="outline" data-testid="family-status">{FAMILY_STATUS_LABEL[family.state] ?? family.state}</Badge></CardTitle></CardHeader>
               <CardContent className="flex flex-wrap gap-2" data-testid="family-actions">
                 <Btn k="add" label="Add a member" onClick={() => setDialog({ kind: 'add' })} />
-                <Btn k="invite" label="Prepare a desk member" needs={access.createAt(family.branchId)} onClick={() => setDialog({ kind: 'prepare' })} />
+                <Btn k="invite" label="Prepare a desk member" needs={manage && access.createDirectAt(family.branchId)} onClick={() => setDialog({ kind: 'prepare' })} />
                 <Btn k="renew" label="Renew" needs={access.createAt(family.branchId) || access.renewAt(family.branchId) || manage} onClick={() => setDialog({ kind: 'renew' })} />
                 <Btn k="refund" label="Refund quote" onClick={() => setDialog({ kind: 'refund' })} />
                 <Btn k="cancel" label="Cancel family" onClick={() => setDialog({ kind: 'cancel' })} />
