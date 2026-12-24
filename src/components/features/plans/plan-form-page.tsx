@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -27,8 +27,8 @@ import { isLastVisiblePlan } from '@/lib/plans/plan-display'
 import { EMPTY_PLAN_FORM, PlanForm, createPayload, planSchema, updatePayload, withPriceRules } from '@/lib/plans/plan-form'
 import { AUDIENCE_LABEL, hasPricingContract, optionsOf, planAudience } from '@/lib/pricing/options'
 import { useToast } from '@/hooks/use-toast'
-import { useGymAccess } from '@/hooks/use-gym-access'
-import { NO_PLAN_PERMISSION, NO_PRICE_PERMISSION, SENT_FOR_APPROVAL, denialMessage, isSentForApproval, mayAct, planTier, planWhere } from '@/lib/plans/plan-access'
+import { usePlanAccess } from '@/hooks/use-plan-access'
+import { NO_PLAN_PERMISSION, NO_PRICE_PERMISSION, SENT_FOR_APPROVAL, denialMessage, isSentForApproval, mayAct, planWhere } from '@/lib/plans/plan-access'
 
 const LAST_VISIBLE_PLAN = ERROR_COPY_FALLBACK.last_visible_plan.en
 
@@ -59,7 +59,8 @@ export function PlanFormPage({ planId }: { planId?: string }) {
   const plans = plansQuery.data?.data?.plans ?? []
   const plan = editing ? plans.find((p) => p.id === planId) : undefined
 
-  const { organization } = useGymAccess()
+  const access = usePlanAccess()
+  const { organization } = access
   const form = useForm<PlanForm>({ resolver: zodResolver(planSchema), defaultValues: EMPTY_PLAN_FORM })
 
   // The last plan travellers can see somewhere must stay visible (R-77); the API refuses it too.
@@ -95,9 +96,13 @@ export function PlanFormPage({ planId }: { planId?: string }) {
   }
 
   // 202: waiting for approval. Nothing was changed, so the plan list is left as it is.
+  // The form stays as it is: nothing was saved, so there is nothing to leave and the plan on screen is unchanged.
+  const [sentRequest, setSentRequest] = useState(false)
+  // Editing the form again clears the notice, so the next click sends a new request on purpose.
+  useEffect(() => { const sub = form.watch((_v, info) => { if (info.type === 'change') setSentRequest(false) }); return () => sub.unsubscribe() }, [form])
   const sentForApproval = () => {
     toast({ ...SENT_FOR_APPROVAL })
-    router.push('/gym/plans')
+    setSentRequest(true)
   }
 
   const createMutation = useMutation({
@@ -129,11 +134,11 @@ export function PlanFormPage({ planId }: { planId?: string }) {
   const chosenAudience = form.watch('audience')
   // What this person may do here, from their permissions at the plan's branch (the chosen one on create).
   const where = editing ? (plan ? planWhere(plan) : 'any') : (!chosenBranchId || chosenBranchId === 'gym-wide' ? 'org' : chosenBranchId)
-  const mainTier = planTier(organization, editing ? 'plans.update' : 'plans.create', where)
+  const mainTier = access.tier(editing ? 'plans.update' : 'plans.create', where)
   // Prices are their own permission when editing; on create they belong to the plan being created.
-  const priceTier = editing ? planTier(organization, 'plans.price.update', where) : 'DIRECT'
+  const priceTier = editing ? access.tier('plans.price.update', where) : 'DIRECT'
   const priceLocked = editing && priceTier === 'OFF'
-  const refused = !!organization && !mayAct(mainTier) && (!editing || !!plan)
+  const refused = !access.loading && !mayAct(mainTier) && (!editing || !!plan)
   const needsApproval = mainTier === 'REQUEST'
 
   // NEW-427: a restricted staff member may write only their own audience; the plan list says which (meta.genderScope).
@@ -145,9 +150,9 @@ export function PlanFormPage({ planId }: { planId?: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editing, plansQuery.isSuccess, scope])
   // Create: someone who may not create a gym-wide plan starts on a branch where they may.
-  const firstCreatable = organization && !editing ? activeBranches.find((b) => mayAct(planTier(organization, 'plans.create', b.id)))?.id : undefined
+  const firstCreatable = organization && !editing ? activeBranches.find((b) => mayAct(access.tier('plans.create', b.id)))?.id : undefined
   useEffect(() => {
-    if (!editing && organization && chosenBranchId === 'gym-wide' && !mayAct(planTier(organization, 'plans.create', 'org')) && firstCreatable) {
+    if (!editing && organization && chosenBranchId === 'gym-wide' && !mayAct(access.tier('plans.create', 'org')) && firstCreatable) {
       form.setValue('branchId', firstCreatable)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -187,8 +192,13 @@ export function PlanFormPage({ planId }: { planId?: string }) {
             ) : (
               <Form {...form}>
                 <form id="plan-form" onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
-                  {refused && <Alert data-testid="plan-refused"><AlertDescription>{NO_PLAN_PERMISSION}</AlertDescription></Alert>}
-                  {needsApproval && !refused && (
+                  {refused && <Alert data-testid="plan-refused"><AlertDescription>{access.note ?? NO_PLAN_PERMISSION}</AlertDescription></Alert>}
+                  {sentRequest && (
+                    <Alert data-testid="plan-sent-for-approval"><AlertDescription>
+                      {SENT_FOR_APPROVAL.title}. {SENT_FOR_APPROVAL.description} <Link href="/gym/plans" className="underline">Back to the plans</Link>
+                    </AlertDescription></Alert>
+                  )}
+                  {needsApproval && !refused && !sentRequest && (
                     <Alert data-testid="plan-needs-approval"><AlertDescription>
                       {editing ? 'Your changes to this plan are sent for approval.' : 'This plan is sent for approval.'} Nothing changes until someone approves it.
                     </AlertDescription></Alert>
@@ -398,7 +408,7 @@ export function PlanFormPage({ planId }: { planId?: string }) {
           <div className="sticky bottom-0 z-20 -mx-6 -mb-6 mt-6 border-t bg-background px-6 py-3" data-testid="plan-form-actions">
             <div className="mx-auto flex max-w-3xl justify-end gap-2">
               <Button type="button" variant="outline" onClick={() => router.push('/gym/plans')}>Cancel</Button>
-              <Button type="submit" form="plan-form" loading={saving} disabled={(editing && !plan) || refused}>
+              <Button type="submit" form="plan-form" loading={saving} disabled={(editing && !plan) || refused || access.loading || sentRequest}>
                 {needsApproval ? 'Send for approval' : editing ? 'Save Changes' : 'Create Plan'}
               </Button>
             </div>

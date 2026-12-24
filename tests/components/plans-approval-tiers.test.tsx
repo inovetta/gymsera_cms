@@ -24,7 +24,8 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({ push, replace: vi.fn() }
 vi.mock('next/link', () => ({ default: ({ href, children, ...r }: any) => <a href={href} {...r}>{children}</a> }))
 vi.mock('@/components/layout/header', () => ({ Header: () => <div /> }))
 vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast }) }))
-vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: { id: 'me', role: 'MEMBER' }, isPlatformAdmin: false, isGymHost: false }) }))
+const auth = vi.hoisted(() => ({ role: 'MEMBER' as string }))
+vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: { id: 'me', role: auth.role }, isPlatformAdmin: false, isGymHost: auth.role === 'GYM_HOST' }) }))
 globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} } as unknown as typeof ResizeObserver
 Element.prototype.scrollIntoView ??= vi.fn()
 Element.prototype.hasPointerCapture ??= vi.fn()
@@ -67,7 +68,7 @@ beforeEach(() => {
   vi.spyOn(plansApi, 'getHostPlans').mockResolvedValue(ok({ plans: [plan, other] }) as never)
   vi.spyOn(organizationsApi, 'getBranches').mockResolvedValue(ok({ branches: [{ id: 'branch-1', branchName: 'Uptown', status: 'ACTIVE', currency: 'PKR' }] }) as never)
 })
-afterEach(() => { cleanup(); vi.restoreAllMocks(); toast.mockClear(); push.mockClear() })
+afterEach(() => { cleanup(); vi.restoreAllMocks(); toast.mockClear(); push.mockClear(); auth.role = 'MEMBER' })
 
 const wrap = (node: React.ReactElement, role: keyof typeof ROLES) => {
   vi.spyOn(meApi, 'getContext').mockResolvedValue(ok(ROLES[role]) as never)
@@ -91,7 +92,9 @@ describe('the permission tiers', () => {
     expect(planTier(org('manager'), 'plans.pricing.manage', 'branch-1')).toBe('DIRECT')
     expect(planTier(org('branchAdmin'), 'plans.create', 'any')).toBe('OFF')
     expect(planTier(org('frontDesk'), 'plans.archive', 'branch-1')).toBe('OFF')
-    expect(planTier(null, 'plans.update', 'branch-1')).toBe('DIRECT')
+    // No team context: closed, unless the person is the account owner.
+    expect(planTier(null, 'plans.update', 'branch-1')).toBe('OFF')
+    expect(planTier(null, 'plans.update', 'branch-1', 'DIRECT')).toBe('DIRECT')
   })
 })
 
@@ -220,7 +223,15 @@ describe('Plan form', () => {
     await waitFor(() => expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: 'Sent for approval' })))
     expect(toast).not.toHaveBeenCalledWith(expect.objectContaining({ title: 'Plan updated successfully' }))
     expect(toast.mock.calls.find((c) => c[0].title === 'Sent for approval')![0].variant).toBeUndefined()
-    expect(push).toHaveBeenCalledWith('/gym/plans')
+    // The form stays: nothing was saved, so it does not leave as if it had.
+    expect(push).not.toHaveBeenCalled()
+    expect(await screen.findByTestId('plan-sent-for-approval')).toHaveTextContent('Nothing has changed yet')
+    expect(screen.getByLabelText(/plan name/i)).toHaveValue('Monthly Plus')
+    expect(screen.getByRole('button', { name: 'Send for approval' })).toBeDisabled()
+    // Editing again allows a new request on purpose.
+    fireEvent.change(screen.getByLabelText(/plan name/i), { target: { value: 'Monthly Max' } })
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Send for approval' })).toBeEnabled())
+    expect(screen.queryByTestId('plan-sent-for-approval')).not.toBeInTheDocument()
   })
 
   it('Branch Manager create: sent for approval, no plan id is assumed from the reply', async () => {
@@ -234,6 +245,8 @@ describe('Plan form', () => {
     await waitFor(() => expect(create).toHaveBeenCalled())
     await waitFor(() => expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: 'Sent for approval' })))
     expect(toast).not.toHaveBeenCalledWith(expect.objectContaining({ title: 'Plan created successfully' }))
+    expect(push).not.toHaveBeenCalled()
+    expect(await screen.findByTestId('plan-sent-for-approval')).toBeInTheDocument()
   })
 
   it('Owner create, direct: created and back to the list', async () => {
@@ -309,5 +322,79 @@ describe('Manage Pricing: checked at the plan\'s branch', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Add option' }))
     await waitFor(() => expect(create).toHaveBeenCalled())
     expect(await within(dialog).findByText("You don't have permission to manage pricing for this plan's branch.")).toBeInTheDocument()
+  })
+})
+
+describe('no team context: closed, except for the account owner', () => {
+  const noRecord = { ...ownerContext, organizations: [], needsContextSwitcher: false } as MyContext
+  const mountNoContext = async (role: 'GYM_HOST' | 'MEMBER', context: 'none' | 'failed' | 'loading', node: React.ReactElement = <PlansPage />) => {
+    auth.role = role
+    const spy = vi.spyOn(meApi, 'getContext')
+    if (context === 'none') spy.mockResolvedValue(ok(noRecord) as never)
+    else if (context === 'failed') spy.mockRejectedValue(apiError(500, 'server_error'))
+    else spy.mockReturnValue(new Promise(() => {}) as never)
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{node}</QueryClientProvider>)
+    await screen.findByTestId('plan-card-p1')
+  }
+  const settled = () => new Promise((r) => setTimeout(r, 150))
+
+  for (const context of ['none', 'failed'] as const) {
+    it(`the account owner (GYM_HOST) with ${context === 'none' ? 'no organization record' : 'a context that could not be loaded'} is not locked out`, async () => {
+      await mountNoContext('GYM_HOST', context)
+      await waitFor(() => expect(screen.getAllByRole('button', { name: 'Create Plan' }).length).toBeGreaterThan(0))
+      expect(names('p1')).toEqual(expect.arrayContaining(['Edit Plan', 'Hide from Travellers', 'Deactivate', 'Delete Plan']))
+      expect(names('p1').join(' ')).not.toMatch(/needs approval/)
+      expect(screen.queryByTestId('plans-read-only')).not.toBeInTheDocument()
+    })
+  }
+
+  it('the owner can edit prices on the form with no organization record', async () => {
+    auth.role = 'GYM_HOST'
+    vi.spyOn(meApi, 'getContext').mockResolvedValue(ok(noRecord) as never)
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><PlanFormPage planId="p1" /></QueryClientProvider>)
+    await waitFor(() => expect(screen.getByLabelText(/plan name/i)).toHaveValue('Monthly'))
+    expect(screen.getByLabelText(/Price/)).not.toBeDisabled()
+    expect(screen.queryByTestId('plan-refused')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Save Changes' })).toBeEnabled()
+  })
+
+  it('someone who is not the owner and has no team context sees the plans and no controls', async () => {
+    await mountNoContext('MEMBER', 'none')
+    await settled()
+    expect(screen.queryByRole('button', { name: 'Create Plan' })).not.toBeInTheDocument()
+    expect(names('p1')).toEqual([])
+  })
+
+  it('a context that could not be loaded: no controls, and a plain note', async () => {
+    await mountNoContext('MEMBER', 'failed')
+    expect(await screen.findByTestId('plans-read-only')).toHaveTextContent("We couldn't load your permissions, so the plan controls are turned off. Reload the page to try again.")
+    expect(screen.queryByRole('button', { name: 'Create Plan' })).not.toBeInTheDocument()
+    expect(names('p1')).toEqual([])
+  })
+
+  it('while the context is still loading nothing is offered (no flash of controls)', async () => {
+    await mountNoContext('MEMBER', 'loading')
+    await settled()
+    expect(screen.queryByRole('button', { name: 'Create Plan' })).not.toBeInTheDocument()
+    expect(names('p1')).toEqual([])
+  })
+
+  it('the plan form cannot be saved without context, and says why when it failed to load', async () => {
+    auth.role = 'MEMBER'
+    vi.spyOn(meApi, 'getContext').mockRejectedValue(apiError(500, 'server_error'))
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><PlanFormPage planId="p1" /></QueryClientProvider>)
+    await waitFor(() => expect(screen.getByLabelText(/plan name/i)).toHaveValue('Monthly'))
+    expect(await screen.findByTestId('plan-refused')).toHaveTextContent("We couldn't load your permissions")
+    expect(screen.getByRole('button', { name: 'Save Changes' })).toBeDisabled()
+    expect(screen.getByLabelText(/Price/)).toBeDisabled()
+  })
+
+  it('Manage Pricing is read-only without context', async () => {
+    auth.role = 'MEMBER'
+    vi.spyOn(meApi, 'getContext').mockRejectedValue(apiError(500, 'server_error'))
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><ManagePricingPage /></QueryClientProvider>)
+    await screen.findByTestId('pricing-options')
+    expect(await screen.findByTestId('pricing-read-only')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Add option/ })).not.toBeInTheDocument()
   })
 })

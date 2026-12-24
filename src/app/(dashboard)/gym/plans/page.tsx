@@ -32,8 +32,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { branchesWithoutVisiblePlan, isDeletedPlan, isLastVisiblePlan, isTravellerVisible, planDisplayName, planDurationLabel } from '@/lib/plans/plan-display'
 import { AUDIENCE_LABEL, planAudience, cardPrice, hasPricingContract, optionDuration, visibleOptions, visibleSavings, mayDo } from '@/lib/pricing/options'
 import { useToast } from '@/hooks/use-toast'
-import { useGymAccess } from '@/hooks/use-gym-access'
-import { SENT_FOR_APPROVAL, denialMessage, isSentForApproval, mayAct, planTier, planWhere, type PlanTier } from '@/lib/plans/plan-access'
+import { usePlanAccess } from '@/hooks/use-plan-access'
+import { SENT_FOR_APPROVAL, denialMessage, isSentForApproval, mayAct, planWhere, type PlanTier } from '@/lib/plans/plan-access'
 
 const durationColors: Record<string, string> = {
   DAILY: 'from-blue-500 to-blue-600',
@@ -191,12 +191,12 @@ export default function PlansPage() {
   const { toast } = useToast()
   const queryClient = useQueryClient()
   const router = useRouter()
-  const { organization } = useGymAccess()
-  const mayCreate = mayAct(planTier(organization, 'plans.create', 'any'))
+  const access = usePlanAccess()
+  const mayCreate = mayAct(access.tier('plans.create', 'any'))
   const tiersFor = (plan: MembershipPlan) => ({
-    update: planTier(organization, 'plans.update', planWhere(plan)),
-    archive: planTier(organization, 'plans.archive', planWhere(plan)),
-    pricing: planTier(organization, 'plans.pricing.manage', planWhere(plan)),
+    update: access.tier('plans.update', planWhere(plan)),
+    archive: access.tier('plans.archive', planWhere(plan)),
+    pricing: access.tier('plans.pricing.manage', planWhere(plan)),
   })
   const [deletePlan, setDeletePlan] = useState<MembershipPlan | null>(null)
   const [publicTarget, setPublicTarget] = useState<MembershipPlan | null>(null)
@@ -287,6 +287,8 @@ export default function PlansPage() {
           description={`${plans.length} plan${plans.length !== 1 ? 's' : ''} total`}
           action={mayCreate ? <Button onClick={openCreate}><Plus className="h-4 w-4 mr-2" />Create Plan</Button> : undefined}
         />
+
+        {access.note && <Alert data-testid="plans-read-only" className="mb-4"><AlertDescription>{access.note}</AlertDescription></Alert>}
 
         {/* R-77: a branch is live for travellers only with at least one plan shown to them. */}
         {!isLoading && !loadError && notLive.length > 0 && (

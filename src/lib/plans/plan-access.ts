@@ -23,9 +23,9 @@ const APPROVABLE: ReadonlySet<PlanKey> = new Set(['plans.create', 'plans.update'
  */
 export type PlanWhere = string | 'org' | 'any'
 
-export function planTier(org: OrgMembership | null, key: PlanKey, where: PlanWhere): PlanTier {
-  // No team context to read (an older server): leave the decision to the server, as the rest of the portal does.
-  if (!org) return 'DIRECT'
+export function planTier(org: OrgMembership | null, key: PlanKey, where: PlanWhere, whenNoContext: PlanTier = 'OFF'): PlanTier {
+  // No team context to read: closed, unless the person is the account's owner (see `usePlanAccess`).
+  if (!org) return whenNoContext
   const held = (k: string) => where === 'any' ? holdsPermission(org, k, 'branch') : where === 'org' ? holdsPermission(org, k, 'org') : holdsAtBranch(org, where, k)
   if (!held(key)) return 'OFF'
   if (!APPROVABLE.has(key)) return 'DIRECT'
@@ -60,3 +60,5 @@ export function permissionDenied(error: unknown): boolean {
 export function denialMessage(error: unknown, copy: string = NO_PLAN_PERMISSION): string | null {
   return permissionDenied(error) ? copy : null
 }
+
+export const NO_CONTEXT_NOTE = "We couldn't load your permissions, so the plan controls are turned off. Reload the page to try again."

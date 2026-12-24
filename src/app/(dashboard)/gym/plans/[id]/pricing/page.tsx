@@ -29,8 +29,8 @@ import { planDisplayName } from '@/lib/plans/plan-display'
 import { MEMBERSHIP_TYPE_LABEL, hasPricingContract, mayDo, optionDiscountText, optionName, optionTitle, optionsOf, whyNot } from '@/lib/pricing/options'
 import type { PricingOption } from '@/lib/pricing/types'
 import { useToast } from '@/hooks/use-toast'
-import { useGymAccess } from '@/hooks/use-gym-access'
-import { NO_PRICING_OPTION_PERMISSION, denialMessage, planTier, planWhere } from '@/lib/plans/plan-access'
+import { usePlanAccess } from '@/hooks/use-plan-access'
+import { NO_PRICING_OPTION_PERMISSION, denialMessage, planWhere } from '@/lib/plans/plan-access'
 
 /**
  * NEW-432: Manage Pricing. One row per duration and price of a plan: add, edit, deactivate,
@@ -41,7 +41,7 @@ export default function ManagePricingPage() {
   const { id: planId } = useParams<{ id: string }>()
   const { toast } = useToast()
   const queryClient = useQueryClient()
-  const { organization } = useGymAccess()
+  const access = usePlanAccess()
 
   const [showArchived, setShowArchived] = useState(false)
   const [formFor, setFormFor] = useState<PricingOption | 'new' | null>(null)
@@ -87,7 +87,7 @@ export default function ManagePricingPage() {
   })
 
   // Writes are checked at the plan's own branch: someone without it sees the prices and no controls.
-  const mayManage = !plan || planTier(organization, 'plans.pricing.manage', planWhere(plan)) === 'DIRECT'
+  const mayManage = !plan || access.tier('plans.pricing.manage', planWhere(plan)) === 'DIRECT'
   const can: typeof mayDo = (p, action, o) => mayManage && mayDo(p, action, o)
   const canAdd = !!plan && can(plan, 'add')
   const supported = !!plan && hasPricingContract(plan)
@@ -114,7 +114,7 @@ export default function ManagePricingPage() {
           </Alert>
         ) : (
           <>
-            {!mayManage && <Alert data-testid="pricing-read-only" className="mb-4"><AlertDescription>{NO_PRICING_OPTION_PERMISSION} You can see the prices here.</AlertDescription></Alert>}
+            {!mayManage && <Alert data-testid="pricing-read-only" className="mb-4"><AlertDescription>{access.note ?? `${NO_PRICING_OPTION_PERMISSION} You can see the prices here.`}</AlertDescription></Alert>}
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2">
                 <Switch id="show-archived" checked={showArchived} onCheckedChange={setShowArchived} />
