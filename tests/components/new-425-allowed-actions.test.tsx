@@ -141,7 +141,8 @@ describe('NEW-425 Record collection / Collect and verify dialog', () => {
     withActions(OWNER)
     openDialog(ownerContext)
     await waitFor(() => expect(total()).toHaveTextContent('6,500'))
-    expect(preview).toHaveBeenCalledWith('s1', { waiveJoiningFee: false })
+    // With the switch off nothing about a waiver is sent.
+    expect(preview).toHaveBeenCalledWith('s1', {})
     const breakdown = screen.getByTestId('collection-breakdown')
     for (const label of ['Plan', 'Joining fee', 'Security fee', 'Total']) expect(within(breakdown).getByText(label)).toBeInTheDocument()
 
@@ -151,15 +152,17 @@ describe('NEW-425 Record collection / Collect and verify dialog', () => {
     expect(screen.getByRole('button', { name: 'Collect and verify' })).toBeEnabled()
 
     fireEvent.click(waive)
-    await waitFor(() => expect(total()).toHaveTextContent('5,500'))
-    expect(screen.getByTestId('collection-waived')).toHaveTextContent('1,000')
-    expect(preview).toHaveBeenLastCalledWith('s1', { waiveJoiningFee: true })
-    // A waiver needs a reason of at least 10 characters.
+    // A waiver needs a reason of at least 10 characters; the server refuses a preview without it, so none is asked yet.
     expect(screen.getByRole('button', { name: 'Collect and verify' })).toBeDisabled()
+    expect(screen.getByTestId('waive-pending')).toBeInTheDocument()
+    expect(preview).not.toHaveBeenCalledWith('s1', expect.objectContaining({ waiveJoiningFee: true }))
     fireEvent.change(screen.getByLabelText(/Reason/), { target: { value: 'short' } })
     expect(screen.getByRole('button', { name: 'Collect and verify' })).toBeDisabled()
     fireEvent.change(screen.getByLabelText(/Reason/), { target: { value: 'Returning member, fee waived' } })
     expect(screen.getByRole('button', { name: 'Collect and verify' })).toBeEnabled()
+    await waitFor(() => expect(total()).toHaveTextContent('5,500'))
+    expect(screen.getByTestId('collection-waived')).toHaveTextContent('1,000')
+    expect(preview).toHaveBeenLastCalledWith('s1', { waiveJoiningFee: true, reason: 'Returning member, fee waived' })
 
     fireEvent.click(waive)
     await waitFor(() => expect(total()).toHaveTextContent('6,500'))
@@ -214,7 +217,7 @@ describe('NEW-425 Record collection / Collect and verify dialog', () => {
     expect(screen.getByTestId('collection-period')).toHaveTextContent('Give the reason to see the end date.')
     fireEvent.change(screen.getByLabelText(/Reason/), { target: { value: 'Started training on the 20th' } })
     await waitFor(() => expect(preview).toHaveBeenLastCalledWith('s1', {
-      waiveJoiningFee: false, startDate: '2026-11-20', reason: 'Started training on the 20th',
+      startDate: '2026-11-20', reason: 'Started training on the 20th',
     }))
     await waitFor(() => expect(screen.getByTestId('collection-period')).toHaveTextContent(/Dec 20, 2026|20 Dec 2026/))
 

@@ -72,6 +72,8 @@ export interface PriceLine {
   currency?: string | null
   /** A JOINING_FEE line whose fee was waived (amount 0). */
   waived?: boolean
+  /** On a waived JOINING_FEE line: the fee before it was waived. */
+  originalAmount?: number | string
   metadata?: Record<string, unknown> | null
 }
 

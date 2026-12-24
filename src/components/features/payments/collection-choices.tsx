@@ -24,6 +24,8 @@ import {
   rangeError,
   reasonError,
   startDateRange,
+  waiveBlockedOnline,
+  WAIVE_ONLINE_NOTE,
 } from '@/lib/subscriptions/allowed-actions'
 
 /** What the person chose. The waiver always starts off. */
@@ -71,11 +73,14 @@ export function useCollectionPreview(subscriptionId: string | null | undefined, 
   const reason = useDebounce(choice.reason, 300)
   const read = actions ? readChoice(actions, { ...choice, reason }) : null
   const sendStart = !!read?.body.startDate && !(isPastStart(choice.startDate, read.range) && !read.body.reason)
+  // The server refuses a waiver without its reason, so a waiver is previewed only once the reason is
+  // long enough. With the switch off neither `waiveJoiningFee` nor a waiver reason is sent.
+  const sendWaive = !!read?.body.waiveJoiningFee && !!read.body.reason
   const payload = read
     ? {
-        waiveJoiningFee: !!read.body.waiveJoiningFee,
+        ...(sendWaive ? { waiveJoiningFee: true } : {}),
         ...(sendStart ? { startDate: read.body.startDate } : {}),
-        ...(sendStart && read.body.reason ? { reason: read.body.reason } : {}),
+        ...((sendWaive || (sendStart && read.body.reason)) && read.body.reason ? { reason: read.body.reason } : {}),
       }
     : null
   const query = useQuery({
@@ -91,6 +96,8 @@ export function useCollectionPreview(subscriptionId: string | null | undefined, 
     error: query.error,
     /** True while the end date shown is not yet for the chosen start. */
     datePending: !!choice.startDate && !sendStart,
+    /** True while the waiver is switched on but its reason is not yet valid, so the amounts shown are not yet waived. */
+    waivePending: !!read?.mayWaive && choice.waive && !sendWaive,
   }
 }
 
@@ -107,8 +114,12 @@ export function CollectionChoices({ actions, choice, onChange, preview, showAmou
   const id = useId()
   const read = readChoice(actions, choice)
   const p = preview.preview
-  // NEW-432: an option-priced payment is collected at its frozen quote; its waiver (if any) is already in it.
+  // NEW-432: an option-priced payment is collected at its frozen quote. With a waiver the server answers with the
+  // reduced lines and `total`; the total shown is that `total`, never worked out here.
   const quoted = quotedFrom(p)
+  const joiningOwed = quoted
+    ? quoted.lines.some((l) => l.type === 'JOINING_FEE' && Number(l.amount) > 0)
+    : !!p && p.joiningFee > 0
   const currency = p?.currency || 'PKR'
   const money = (value: number) => formatMoney(value, currency)
   const set = (patch: Partial<CollectionChoice>) => onChange({ ...choice, ...patch })
@@ -118,7 +129,10 @@ export function CollectionChoices({ actions, choice, onChange, preview, showAmou
       {showAmounts && (
         <div className="rounded-md border p-3 text-sm space-y-1" data-testid="collection-breakdown" aria-busy={preview.loading}>
           {p && quoted ? (
-            <PriceLines lines={quoted.lines} total={quoted.total} currency={currency} testIdPrefix="collection-line" />
+            <>
+              <PriceLines lines={quoted.lines} total={p.total ?? quoted.total} currency={currency} testIdPrefix="collection-line" />
+              {p.waivedAmount > 0 && <Row label="Joining fee waived" value={`− ${money(p.waivedAmount)}`} testId="collection-waived" />}
+            </>
           ) : p ? (
             <>
               <Row label="Plan" value={money(p.planAmount)} />
@@ -136,11 +150,18 @@ export function CollectionChoices({ actions, choice, onChange, preview, showAmou
         </div>
       )}
 
-      {read.mayWaive && !quoted && (!p || p.joiningFee > 0) && (
+      {/* The server's `waiveJoiningFee` decides who may (permission, a joining fee owed, not a family payment). */}
+      {read.mayWaive && (choice.waive || !p || joiningOwed) && (
         <label className="flex items-center justify-between gap-3 text-sm" htmlFor={`${id}-waive`}>
           <span>{ACTION_LABELS.waiveJoiningFee}</span>
           <Switch id={`${id}-waive`} checked={choice.waive} onCheckedChange={(on) => set({ waive: on })} />
         </label>
+      )}
+      {waiveBlockedOnline(actions) && (
+        <p className="text-xs text-muted-foreground" data-testid="waive-online-note">{WAIVE_ONLINE_NOTE}</p>
+      )}
+      {preview.waivePending && (
+        <p className="text-xs text-muted-foreground" data-testid="waive-pending">Give the reason to see the amount without the joining fee.</p>
       )}
 
       {read.range && (
@@ -181,7 +202,10 @@ export function CollectionChoices({ actions, choice, onChange, preview, showAmou
             value={choice.reason}
             onChange={(e) => set({ reason: e.target.value })}
           />
-          {read.reasonProblem && <p className="text-xs text-muted-foreground">{read.reasonProblem}</p>}
+          <div className="flex justify-between gap-2 text-xs text-muted-foreground">
+            <span>{read.reasonProblem ?? ''}</span>
+            <span data-testid="reason-count">{choice.reason.length}/{MAX_REASON_LENGTH}</span>
+          </div>
         </div>
       )}
 

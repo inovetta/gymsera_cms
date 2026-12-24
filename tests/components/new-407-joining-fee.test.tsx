@@ -93,7 +93,10 @@ describe('NEW-407: approving a membership payment', () => {
     expect(action).not.toHaveBeenCalled()
     fireEvent.click(await screen.findByRole('switch', { name: /waive joining fee/i }))
     await waitFor(() => expect(screen.getByTestId('charge-total')).toHaveTextContent('2,750'))
+    // The server refuses a waiver without a reason of 10 to 500 characters: the button waits for one.
+    expect(screen.getByRole('button', { name: 'Approve payment' })).toBeDisabled()
+    fireEvent.change(screen.getByLabelText(/Reason/), { target: { value: 'Returning member, fee waived' } })
     fireEvent.click(screen.getByRole('button', { name: 'Approve payment' }))
-    await waitFor(() => expect(action).toHaveBeenCalledWith('pay-1', { action: 'verify', waiveJoiningFee: true }))
+    await waitFor(() => expect(action).toHaveBeenCalledWith('pay-1', { action: 'verify', waiveJoiningFee: true, reason: 'Returning member, fee waived' }))
   })
 })

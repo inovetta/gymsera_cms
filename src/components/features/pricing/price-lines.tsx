@@ -42,7 +42,14 @@ export function PriceLines({ lines, taxLine, total, currency, totalLabel = 'Tota
                 <p className="text-xs text-muted-foreground">{qty} × {money(l.unitAmount)}</p>
               )}
             </div>
-            <span className={`shrink-0 font-medium ${discount ? 'text-success' : ''}`}>{money(l.amount)}</span>
+            {l.waived && l.originalAmount !== undefined ? (
+              <span className="shrink-0 text-right font-medium" data-testid={`${testIdPrefix}-${l.type}-waived`}>
+                <s className="mr-2 text-muted-foreground" data-testid={`${testIdPrefix}-${l.type}-original`}>{money(l.originalAmount)}</s>
+                {money(l.amount)} <span className="text-xs text-success">Waived</span>
+              </span>
+            ) : (
+              <span className={`shrink-0 font-medium ${discount ? 'text-success' : ''}`}>{money(l.amount)}</span>
+            )}
           </div>
         )
       })}

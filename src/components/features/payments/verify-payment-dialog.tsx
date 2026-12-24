@@ -14,7 +14,7 @@ import { holdsAtBranch, holdsPermission } from '@/lib/access/menu'
 import { useGymAccess } from '@/hooks/use-gym-access'
 import { formatMinor, toMinor } from '@/lib/money'
 import { Payment } from '@/types'
-import { readAllowedActions } from '@/lib/subscriptions/allowed-actions'
+import { readAllowedActions, reasonError } from '@/lib/subscriptions/allowed-actions'
 import { CollectionChoice, CollectionChoices, EMPTY_CHOICE, readChoice, useCollectionPreview } from './collection-choices'
 
 /** A payment whose amount has a membership breakdown to look at before approving it. */
@@ -53,6 +53,7 @@ export function VerifyPaymentDialog({ payment, onClose, onConfirm, loading }: Ve
 function VerifyBody({ payment, onClose, onConfirm, loading }: VerifyPaymentDialogProps & { payment: Payment }) {
   const { organization } = useGymAccess()
   const [waive, setWaive] = useState(false)
+  const [waiveReason, setWaiveReason] = useState('')
   const [startDate, setStartDate] = useState('')
   const { data } = useQuery({
     queryKey: ['subscription-detail', payment.referenceEntityId],
@@ -103,7 +104,9 @@ function VerifyBody({ payment, onClose, onConfirm, loading }: VerifyPaymentDialo
           quoted={quotedFrom(payment, subscription)}
           mayWaive={mayWaive}
           waive={waive}
-          onWaiveChange={setWaive}
+          onWaiveChange={(on) => { setWaive(on); if (!on) setWaiveReason('') }}
+          reason={waiveReason}
+          onReasonChange={setWaiveReason}
         />
       )}
       {maySetStart && <StartDateField timeZone={timeZone} value={startDate} onChange={setStartDate} />}
@@ -112,9 +115,9 @@ function VerifyBody({ payment, onClose, onConfirm, loading }: VerifyPaymentDialo
         <Button
           type="button"
           loading={loading}
-          disabled={!!startDateError(startDate, new Date(), timeZone)}
+          disabled={!!startDateError(startDate, new Date(), timeZone) || (waive && !!reasonError(waiveReason))}
           onClick={() => onConfirm(payment, {
-            ...(waive ? { waiveJoiningFee: true as const } : {}),
+            ...(waive ? { waiveJoiningFee: true as const, reason: waiveReason.trim() } : {}),
             ...(startDate ? { startDate } : {}),
           })}
         >

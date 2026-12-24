@@ -130,15 +130,17 @@ test.describe('NEW-425 Subscription Detail follows allowedActions', () => {
     for (const label of ['Plan', 'Joining fee', 'Security fee']) await expect(dialog.getByText(label, { exact: true })).toBeVisible();
     const waive = dialog.getByRole('switch', { name: 'Waive joining fee' });
     await expect(waive).toHaveAttribute('aria-checked', 'false');
-    expect(calls.previews[0]).toEqual({ waiveJoiningFee: false });
+    // With the switch off nothing about a waiver is sent.
+    expect(calls.previews[0]).toEqual({});
 
     await waive.click();
-    await expect(dialog.getByTestId('collection-total')).toContainText('5,500');
-    await expect(dialog.getByTestId('collection-waived')).toContainText('1,000');
     const confirm = dialog.getByRole('button', { name: 'Collect and verify', exact: true });
     await expect(confirm).toBeDisabled();
+    // The server refuses a waiver without its reason, so the waived amount is asked for once there is one.
     await dialog.getByLabel(/Reason/).fill('Returning member, fee waived');
     await expect(confirm).toBeEnabled();
+    await expect(dialog.getByTestId('collection-total')).toContainText('5,500');
+    await expect(dialog.getByTestId('collection-waived')).toContainText('1,000');
     await waive.click();
     await expect(dialog.getByTestId('collection-total')).toContainText('6,500');
     await waive.click();
@@ -163,7 +165,7 @@ test.describe('NEW-425 Subscription Detail follows allowedActions', () => {
     await expect(dialog.getByTestId('collection-period')).toContainText('2026');
     await expect(dialog.getByTestId('collection-period')).toContainText('20');
     await expect(confirm).toBeEnabled();
-    expect(calls.previews.at(-1)).toEqual({ waiveJoiningFee: false, startDate: '2026-11-20', reason: 'Started training on the 20th' });
+    expect(calls.previews.at(-1)).toEqual({ startDate: '2026-11-20', reason: 'Started training on the 20th' });
     await confirm.click();
     await expect(dialog).toBeHidden();
     expect(calls.actions).toEqual([{ action: 'collect', method: 'CASH', startDate: '2026-11-20', reason: 'Started training on the 20th' }]);
