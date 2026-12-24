@@ -70,7 +70,8 @@ export const pricingApi = {
 /** Exactly one of `memberId` (an existing member) or `newMember` (their gym-managed gender is captured here). */
 export interface StaffFirstQuoteBody {
   memberId?: string
-  newMember?: { fullName: string; gymGender?: 'MALE' | 'FEMALE' | null }
+  /** Phone and email are part of what the server binds the quote to: send what the enrol call sends. */
+  newMember?: { fullName: string; phone?: string; email?: string; gymGender?: 'MALE' | 'FEMALE' | null }
   planId: string
   branchId: string
   pricingOptionId: string

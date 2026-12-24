@@ -1,0 +1,356 @@
+import React, { createContext, useContext } from 'react'
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
+import { cleanup, render, screen, fireEvent, waitFor, within } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import MembersPage from '@/app/(dashboard)/gym/members/page'
+import { StaffQuotePanel } from '@/components/features/pricing/staff-quote-panel'
+import { organizationsApi } from '@/lib/api/organizations'
+import { plansApi } from '@/lib/api/plans'
+import { staffQuoteApi } from '@/lib/api/pricing'
+import { subscriptionsApi } from '@/lib/api/subscriptions'
+import { ledgerApi } from '@/lib/api/ledger'
+import { meApi, MyContext } from '@/lib/api/me'
+import { enrollIdentity, identityKey } from '@/lib/members/enroll-identity'
+import { branchToday, earliestEnrollStart, isBackdatedStart, shiftDate, tooOldStart, startReasonProblem } from '@/lib/subscriptions/start-date'
+import { START_DATE_ERROR_COPY, enrollStartDateError } from '@/lib/subscriptions/allowed-actions'
+import { knownPricingError } from '@/lib/pricing/errors'
+import { ok } from '../fixtures/team'
+import { frontDeskContext, ownerContext, withPermissions } from '../fixtures/context'
+
+/**
+ * Add Member: the price quote and the enrol call describe the same person (the server binds the quote to
+ * name + phone + email), the start date follows the branch's own today, and a date before it needs a reason.
+ */
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), back: vi.fn() }), useParams: () => ({}) }))
+vi.mock('@/components/layout/header', () => ({ Header: () => <div /> }))
+const { toast } = vi.hoisted(() => ({ toast: vi.fn() }))
+vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast }) }))
+vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: { id: 'me', role: 'MEMBER' }, isPlatformAdmin: false, isGymHost: false }) }))
+vi.mock('@/components/ui/select', () => {
+  const Ctx = createContext<{ value?: string; onValueChange?: (v: string) => void }>({})
+  const Select = ({ value, onValueChange, children }: { value?: string; onValueChange?: (v: string) => void; children: React.ReactNode }) => (
+    <Ctx.Provider value={{ value, onValueChange }}>{children}</Ctx.Provider>
+  )
+  const SelectTrigger = ({ children }: { children?: React.ReactNode }) => <span>{children}</span>
+  const SelectValue = () => null
+  const SelectContent = ({ children }: { children: React.ReactNode }) => {
+    const { value, onValueChange } = useContext(Ctx)
+    return <select value={value ?? ''} onChange={(e) => onValueChange?.(e.target.value)}><option value="" />{children}</select>
+  }
+  const SelectItem = ({ value, children }: { value: string; children: React.ReactNode }) => <option value={value}>{children}</option>
+  return { Select, SelectTrigger, SelectValue, SelectContent, SelectItem }
+})
+globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} } as unknown as typeof ResizeObserver
+Element.prototype.scrollIntoView ??= vi.fn()
+Element.prototype.hasPointerCapture ??= vi.fn()
+Element.prototype.releasePointerCapture ??= vi.fn()
+
+const OPTION = { id: 'o1', status: 'ACTIVE', durationUnit: 'MONTH', durationValue: 1, durationLabel: '1 month', membershipType: 'INDIVIDUAL', price: '2500.00' }
+const LINES = [{ type: 'MEMBERSHIP', description: 'Essential', amount: 2500 }, { type: 'JOINING_FEE', description: 'Joining fee', amount: 1500 }]
+const quoteFor = (body: { waiveJoiningFee?: boolean }) => body.waiveJoiningFee
+  ? { quoteId: 'q-w', currency: 'PKR', joiningFeeIncluded: false, joiningFeeWaived: true, total: '2500.00', lines: [LINES[0], { type: 'JOINING_FEE', description: 'Joining fee (waived)', amount: 0, waived: true, originalAmount: 1500 }] }
+  : { quoteId: 'q-1', currency: 'PKR', joiningFeeIncluded: true, total: '4000.00', lines: LINES }
+
+let enroll: ReturnType<typeof vi.spyOn>
+let quote: ReturnType<typeof vi.spyOn>
+let zone: string | undefined = 'Asia/Karachi'
+
+beforeEach(() => {
+  zone = 'Asia/Karachi'
+  enroll = vi.spyOn(organizationsApi, 'enrollMember').mockResolvedValue(ok({ status: 'EXECUTED' }) as never)
+  quote = vi.spyOn(staffQuoteApi, 'firstPayment').mockImplementation(async (body) => ok(quoteFor(body)) as never)
+  vi.spyOn(organizationsApi, 'getMembers').mockResolvedValue({ ...ok({ members: [{ id: 'u1', fullName: 'Ali Raza', email: 'a@example.com', status: 'ACTIVE', membershipStatus: 'ACTIVE' }] }), pagination: { total: 1, totalPages: 1 } } as never)
+  vi.spyOn(organizationsApi, 'getMemberGenderSummary').mockResolvedValue(null as never)
+  vi.spyOn(organizationsApi, 'getBranches').mockImplementation(async () => ok({ branches: [{ id: 'branch-1', branchName: 'Uptown', ...(zone ? { timezone: zone } : {}) }] }) as never)
+  vi.spyOn(organizationsApi, 'getMine').mockResolvedValue(ok({ organization: { status: 'ACTIVE' } }) as never)
+  vi.spyOn(organizationsApi, 'searchMember').mockResolvedValue(ok({ user: null }) as never)
+  vi.spyOn(plansApi, 'getHostPlans').mockResolvedValue(ok({ plans: [{ id: 'p1', name: 'Monthly', status: 'ACTIVE', currency: 'PKR', pricingOptions: [OPTION] }] }) as never)
+  vi.spyOn(subscriptionsApi, 'previewSubscription').mockResolvedValue(ok({ price: 2500, joiningFee: 1500, securityFee: 0, total: 4000 }) as never)
+  vi.spyOn(ledgerApi, 'today').mockResolvedValue(ok({ businessDate: '2026-12-23', ledgerDay: { status: 'OPEN' } }) as never)
+})
+afterEach(() => { vi.useRealTimers(); cleanup(); vi.restoreAllMocks(); toast.mockClear() })
+
+const mount = (context: MyContext = ownerContext) => {
+  vi.spyOn(meApi, 'getContext').mockResolvedValue(ok(context) as never)
+  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })}><MembersPage /></QueryClientProvider>)
+}
+const selectWith = (scope: HTMLElement, option: string) => within(scope).getByRole('option', { name: option }).closest('select') as HTMLSelectElement
+const apiError = (status: number, code: string, message = 'raw server text') => ({ response: { status, data: { success: false, message, code } } })
+
+/** Opens the form for a NEW member (name, phone and email typed) with the plan and branch chosen. */
+async function openForm(opts: { phone?: string; name?: string } = {}) {
+  await screen.findByText('Ali Raza')
+  fireEvent.click(screen.getByRole('button', { name: /Add Member/ }))
+  const dialog = await screen.findByRole('dialog')
+  fireEvent.change(within(dialog).getByPlaceholderText('member@example.com'), { target: { value: 'New.Person@Example.com' } })
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Lookup' }))
+  await within(dialog).findByText(/a new one will be created/)
+  fireEvent.change(within(dialog).getByPlaceholderText('John Doe'), { target: { value: opts.name ?? '  Sara Khan ' } })
+  fireEvent.change(within(dialog).getByPlaceholderText('+92 300 0000000'), { target: { value: opts.phone ?? ' 0300 1234567 ' } })
+  await waitFor(() => expect(within(dialog).getByRole('option', { name: 'Monthly' })).toBeInTheDocument())
+  fireEvent.change(selectWith(dialog, 'Monthly'), { target: { value: 'p1' } })
+  fireEvent.change(selectWith(dialog, 'Uptown'), { target: { value: 'branch-1' } })
+  return dialog
+}
+const submit = (dialog: HTMLElement) => fireEvent.click(within(dialog).getByRole('button', { name: /Enroll Member/ }))
+const startField = (dialog: HTMLElement) => dialog.querySelector('input[type="date"][name="startDate"]') as HTMLInputElement
+
+describe('(a) one identity for the quote and the enrol call', () => {
+  it('the helper trims, leaves out empty fields and drops the email for a member with none', () => {
+    expect(enrollIdentity({ fullName: ' Sara Khan ', phone: ' 0300 1234567 ', email: ' A@B.com ' })).toEqual({ fullName: 'Sara Khan', phone: '0300 1234567', email: 'A@B.com' })
+    expect(enrollIdentity({ fullName: 'Sara', phone: '  ', email: '' })).toEqual({ fullName: 'Sara' })
+    expect(enrollIdentity({ fullName: 'Sara', email: 'a@b.com', noContact: true })).toEqual({ fullName: 'Sara' })
+    // What the server hashes: trimmed and lower-cased.
+    expect(identityKey(enrollIdentity({ fullName: 'SARA', phone: '1', email: 'A@B.com' }))).toBe(identityKey(enrollIdentity({ fullName: ' sara ', phone: ' 1 ', email: 'a@b.com ' })))
+    expect(identityKey(enrollIdentity({ fullName: 'Sara', phone: '1' }))).not.toBe(identityKey(enrollIdentity({ fullName: 'Sara', phone: '2' })))
+  })
+
+  it('the quote request and the enrol request carry the same name, phone and email', async () => {
+    mount()
+    const dialog = await openForm()
+    await waitFor(() => expect(quote).toHaveBeenCalled(), { timeout: 4000 })
+    await screen.findByTestId('charge-breakdown')
+    const sent = quote.mock.calls.at(-1)![0] as { newMember: Record<string, string> }
+    // Phone and email are in the quote, not only the name.
+    expect(sent.newMember).toMatchObject({ fullName: 'Sara Khan', phone: '0300 1234567', email: 'New.Person@Example.com' })
+    submit(dialog)
+    await waitFor(() => expect(enroll).toHaveBeenCalled())
+    const body = enroll.mock.calls[0][0] as Record<string, string>
+    expect({ fullName: body.fullName, phone: body.phone, email: body.email }).toEqual({
+      fullName: sent.newMember.fullName, phone: sent.newMember.phone, email: sent.newMember.email,
+    })
+    expect(identityKey(body)).toBe(identityKey(sent.newMember))
+    expect(body.quoteId).toBe('q-1')
+  }, 15000)
+
+  it('a phone typed after the quote asks for a new quote, and Enroll waits for it', async () => {
+    mount()
+    const dialog = await openForm({ phone: '' })
+    await screen.findByTestId('charge-breakdown', undefined, { timeout: 4000 })
+    const calls = quote.mock.calls.length
+    fireEvent.change(within(dialog).getByPlaceholderText('+92 300 0000000'), { target: { value: '0311 7654321' } })
+    submit(dialog)
+    // The details on screen are not what the price was worked out for yet: nothing is sent.
+    expect(enroll).not.toHaveBeenCalled()
+    await waitFor(() => expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: 'Updating the price' })))
+    expect(enroll).not.toHaveBeenCalled()
+    await waitFor(() => expect(quote.mock.calls.length).toBeGreaterThan(calls), { timeout: 4000 })
+    expect((quote.mock.calls.at(-1)![0] as { newMember: { phone: string } }).newMember.phone).toBe('0311 7654321')
+  }, 15000)
+})
+
+describe('(b) start date: empty by default, the branch\'s own today', () => {
+  it('the helpers work on the calendar date in the branch zone, not the UTC date', () => {
+    // 20:00 UTC on 22 Dec is already 23 Dec in Karachi (UTC+5) and still 22 Dec in Los Angeles.
+    const now = new Date('2026-12-22T20:00:00Z')
+    expect(branchToday('Asia/Karachi', now)).toBe('2026-12-23')
+    expect(branchToday('America/Los_Angeles', now)).toBe('2026-12-22')
+    expect(branchToday(undefined, now)).toBe('2026-12-23') // falls back to Asia/Karachi
+    expect(shiftDate('2026-12-23', -30)).toBe('2026-11-23')
+    expect(earliestEnrollStart('Asia/Karachi', now)).toBe('2026-11-23')
+    expect(isBackdatedStart('2026-12-22', 'Asia/Karachi', now)).toBe(true)
+    expect(isBackdatedStart('2026-12-23', 'Asia/Karachi', now)).toBe(false)
+    expect(isBackdatedStart('', 'Asia/Karachi', now)).toBe(false)
+    expect(tooOldStart('2026-11-23', 'Asia/Karachi', now)).toBe(false)
+    expect(tooOldStart('2026-11-22', 'Asia/Karachi', now)).toBe(true)
+  })
+
+  it('opens empty, shows "Today at this branch: <date>" in the branch zone, and allows 30 days back', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-22T20:00:00Z'))
+    mount()
+    const dialog = await openForm()
+    expect(startField(dialog).value).toBe('')
+    expect(within(dialog).getByTestId('start-date-hint')).toHaveTextContent('Today at this branch: 2026-12-23.')
+    expect(startField(dialog)).toHaveAttribute('min', '2026-11-23')
+  }, 15000)
+
+  it('a branch with no time zone falls back to Asia/Karachi', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-22T20:00:00Z'))
+    zone = undefined
+    mount()
+    const dialog = await openForm()
+    expect(within(dialog).getByTestId('start-date-hint')).toHaveTextContent('Today at this branch: 2026-12-23.')
+  }, 15000)
+
+  it('is empty again after the form is closed and reopened', async () => {
+    mount()
+    const dialog = await openForm()
+    fireEvent.change(startField(dialog), { target: { value: '2026-12-20' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    fireEvent.click(screen.getByRole('button', { name: /Add Member/ }))
+    const again = await screen.findByRole('dialog')
+    fireEvent.change(within(again).getByPlaceholderText('member@example.com'), { target: { value: 'next@example.com' } })
+    fireEvent.click(within(again).getByRole('button', { name: 'Lookup' }))
+    await within(again).findByText(/a new one will be created/)
+    expect(startField(again).value).toBe('')
+  }, 15000)
+})
+
+describe('(c) the reason box', () => {
+  const today = '2026-12-23'
+  const withToday = () => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-12-22T20:00:00Z')) }
+
+  it('shows only when the start date is before the branch\'s today', async () => {
+    withToday(); mount()
+    const dialog = await openForm()
+    expect(within(dialog).queryByTestId('start-reason')).not.toBeInTheDocument()
+    fireEvent.change(startField(dialog), { target: { value: today } })
+    expect(within(dialog).queryByTestId('start-reason')).not.toBeInTheDocument()
+    fireEvent.change(startField(dialog), { target: { value: '2026-12-30' } })
+    expect(within(dialog).queryByTestId('start-reason')).not.toBeInTheDocument()
+    // Yesterday in the branch is still "today" in UTC's calendar: the branch decides.
+    fireEvent.change(startField(dialog), { target: { value: '2026-12-22' } })
+    expect(within(dialog).getByTestId('start-reason')).toBeInTheDocument()
+    fireEvent.change(startField(dialog), { target: { value: '' } })
+    expect(within(dialog).queryByTestId('start-reason')).not.toBeInTheDocument()
+  }, 15000)
+
+  it('needs 10 to 500 characters, has a counter, and is sent as `reason`', async () => {
+    withToday(); mount()
+    const dialog = await openForm()
+    await screen.findByTestId('charge-breakdown', undefined, { timeout: 4000 })
+    fireEvent.change(startField(dialog), { target: { value: '2026-12-20' } })
+    const box = within(dialog).getByLabelText(/Reason for the earlier start date/)
+    expect(box).toHaveAttribute('maxlength', '500')
+    expect(within(dialog).getByRole('button', { name: /Enroll Member/ })).toBeDisabled()
+    fireEvent.change(box, { target: { value: 'too short' } })
+    expect(within(dialog).getByTestId('start-reason-count')).toHaveTextContent('9/500')
+    expect(within(dialog).getByRole('button', { name: /Enroll Member/ })).toBeDisabled()
+    fireEvent.change(box, { target: { value: '  Joined on the 20th, paid late  ' } })
+    expect(within(dialog).getByRole('button', { name: /Enroll Member/ })).toBeEnabled()
+    submit(dialog)
+    await waitFor(() => expect(enroll).toHaveBeenCalled())
+    expect(enroll.mock.calls[0][0]).toMatchObject({ startDate: '2026-12-20', reason: 'Joined on the 20th, paid late' })
+  }, 15000)
+
+  it('sends no reason for today or an empty date', async () => {
+    withToday(); mount()
+    const dialog = await openForm()
+    await screen.findByTestId('charge-breakdown', undefined, { timeout: 4000 })
+    submit(dialog)
+    await waitFor(() => expect(enroll).toHaveBeenCalled())
+    expect(enroll.mock.calls[0][0]).not.toHaveProperty('reason')
+    expect((enroll.mock.calls[0][0] as { startDate?: string }).startDate).toBeUndefined()
+  }, 15000)
+
+  it('more than 30 days back is refused in the form, in plain words', async () => {
+    withToday(); mount()
+    const dialog = await openForm()
+    fireEvent.change(startField(dialog), { target: { value: '2026-11-01' } })
+    expect(within(dialog).getByTestId('start-too-old')).toHaveTextContent('at most 30 days back')
+    expect(within(dialog).getByRole('button', { name: /Enroll Member/ })).toBeDisabled()
+    expect(enroll).not.toHaveBeenCalled()
+  }, 15000)
+
+  it('one box covers the earlier date and a waived joining fee, and its text is the one `reason` sent', async () => {
+    withToday(); mount()
+    const dialog = await openForm()
+    await screen.findByTestId('charge-breakdown', undefined, { timeout: 4000 })
+    fireEvent.click(await within(dialog).findByTestId('waive-button'))
+    const waiver = await screen.findAllByRole('dialog')
+    const reasonField = within(waiver.at(-1)!).getByLabelText(/Reason/)
+    fireEvent.change(reasonField, { target: { value: 'Returning member, fee waived' } })
+    fireEvent.click(within(waiver.at(-1)!).getByRole('button', { name: 'Waive the fee' }))
+    await waitFor(() => expect(within(dialog).getByTestId('waiver-summary')).toBeInTheDocument())
+    await waitFor(() => expect(quote.mock.calls.at(-1)![0]).toMatchObject({ waiveJoiningFee: true, reason: 'Returning member, fee waived' }))
+    fireEvent.change(startField(dialog), { target: { value: '2026-12-20' } })
+    expect(within(dialog).getAllByLabelText(/Reason for the earlier start date and the waived joining fee/)).toHaveLength(1)
+    fireEvent.change(within(dialog).getByLabelText(/Reason for the earlier start date and the waived joining fee/), { target: { value: 'Back-dated and waived by the owner' } })
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: /Enroll Member/ })).toBeEnabled())
+    submit(dialog)
+    await waitFor(() => expect(enroll).toHaveBeenCalled())
+    expect(enroll.mock.calls[0][0]).toMatchObject({ waiveJoiningFee: true, reason: 'Back-dated and waived by the owner', quoteId: 'q-w' })
+  }, 20000)
+
+  it('a waiver on a start date of today still sends the waiver\'s own reason', async () => {
+    withToday(); mount()
+    const dialog = await openForm()
+    await screen.findByTestId('charge-breakdown', undefined, { timeout: 4000 })
+    fireEvent.click(await within(dialog).findByTestId('waive-button'))
+    const waiver = await screen.findAllByRole('dialog')
+    fireEvent.change(within(waiver.at(-1)!).getByLabelText(/Reason/), { target: { value: 'Returning member, fee waived' } })
+    fireEvent.click(within(waiver.at(-1)!).getByRole('button', { name: 'Waive the fee' }))
+    await waitFor(() => expect(within(dialog).getByTestId('waiver-summary')).toBeInTheDocument())
+    // The waived quote is the one that is enrolled with.
+    await waitFor(() => expect(within(dialog).getByTestId('quote-line-JOINING_FEE-waived')).toBeInTheDocument())
+    expect(within(dialog).queryByTestId('start-reason')).not.toBeInTheDocument()
+    submit(dialog)
+    await waitFor(() => expect(enroll).toHaveBeenCalled())
+    expect(enroll.mock.calls[0][0]).toMatchObject({ waiveJoiningFee: true, reason: 'Returning member, fee waived' })
+  }, 20000)
+
+  it('reason rules', () => {
+    expect(startReasonProblem('too short')).toBeTruthy()
+    expect(startReasonProblem('   ten chars!!   ')).toBeNull()
+  })
+})
+
+describe('(d) the start date needs no extra permission on enrolment', () => {
+  // gymsera_be gyms.controller.js enrollMember checks members.gender.manage and payments.waive_joining_fee,
+  // not subscriptions.set_start_date (that one guards approval, collection and activation routes).
+  it('a role with members.create only still sees and can use the date field', async () => {
+    mount(withPermissions(frontDeskContext, ['members.view', 'members.create']))
+    const dialog = await openForm()
+    expect(startField(dialog)).toBeEnabled()
+    await screen.findByTestId('charge-breakdown', undefined, { timeout: 4000 })
+    fireEvent.change(startField(dialog), { target: { value: '2999-01-01' } })
+    submit(dialog)
+    await waitFor(() => expect(enroll).toHaveBeenCalled())
+    expect(enroll.mock.calls[0][0]).toMatchObject({ startDate: '2999-01-01' })
+  }, 15000)
+})
+
+describe('(e) plain messages', () => {
+  it('words the three start-date codes and never shows the code', () => {
+    for (const code of ['reason_required', 'start_date_too_old', 'period_already_ended']) {
+      const text = enrollStartDateError(apiError(422, code))
+      expect(text).toBe(START_DATE_ERROR_COPY[code])
+      expect(text).not.toMatch(/_/)
+    }
+    expect(enrollStartDateError(apiError(422, 'profile_gender_required'))).toBeNull()
+    expect(enrollStartDateError(apiError(403, 'permission_denied'))).toBeNull()
+  })
+
+  it('stale_quote: says the price changed, asks to check and confirm, and asks for a new quote by itself', async () => {
+    expect(knownPricingError(apiError(409, 'stale_quote'))).toMatch(/check it and confirm/)
+    mount()
+    const dialog = await openForm()
+    await screen.findByTestId('charge-breakdown', undefined, { timeout: 4000 })
+    const calls = quote.mock.calls.length
+    enroll.mockRejectedValueOnce(apiError(409, 'stale_quote', 'This quote expired'))
+    submit(dialog)
+    await waitFor(() => expect(toast).toHaveBeenCalledWith(expect.objectContaining({ description: expect.stringMatching(/The price changed since it was worked out.*check it and confirm/) })))
+    await waitFor(() => expect(quote.mock.calls.length).toBeGreaterThan(calls))
+  }, 20000)
+
+  it.each(['reason_required', 'start_date_too_old'])('%s from the server is shown in plain words in the toast', async (code) => {
+    mount()
+    const dialog = await openForm()
+    await screen.findByTestId('charge-breakdown', undefined, { timeout: 4000 })
+    enroll.mockRejectedValueOnce(apiError(422, code, 'raw developer text'))
+    submit(dialog)
+    await waitFor(() => expect(toast).toHaveBeenCalledWith(expect.objectContaining({ description: START_DATE_ERROR_COPY[code] })))
+  }, 20000)
+})
+
+describe('(f) the joining-fee note', () => {
+  const OPTIONS = [OPTION] as never[]
+  const panel = (response: Record<string, unknown>) => {
+    vi.spyOn(staffQuoteApi, 'firstPayment').mockResolvedValue(ok(response) as never)
+    render(<QueryClientProvider client={new QueryClient()}>
+      <StaffQuotePanel planId="p1" branchId="branch-1" options={OPTIONS} memberId="u1" mayConcede={false} onChange={vi.fn()} />
+    </QueryClientProvider>)
+  }
+  it('says the fee is waived when it was waived', async () => {
+    panel({ ...quoteFor({ waiveJoiningFee: true }) })
+    expect(await screen.findByTestId('fee-note')).toHaveTextContent('The joining fee is waived.')
+    expect(screen.getByTestId('fee-note')).not.toHaveTextContent('charged on a first membership only')
+  })
+  it('keeps the first-membership note for a returning member (no waiver)', async () => {
+    panel({ ...quoteFor({}), joiningFeeIncluded: false, joiningFeeWaived: false })
+    expect(await screen.findByTestId('fee-note')).toHaveTextContent('No joining fee: it is charged on a first membership only.')
+  })
+})

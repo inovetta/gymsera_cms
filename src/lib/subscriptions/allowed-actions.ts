@@ -128,6 +128,12 @@ export const START_DATE_ERROR_COPY: Record<string, string> = {
   joining_fee_waiver_audit_failed: 'The waiver could not be recorded just now, so nothing was changed. Please try again in a moment.',
 }
 
+/** Add Member: only the start-date refusals, so the gender and pricing wording of the same screen is left alone. */
+export function enrollStartDateError(error: unknown): string | null {
+  const code = serverCode(error)
+  return code && ['reason_required', 'start_date_too_old', 'period_already_ended'].includes(code) ? START_DATE_ERROR_COPY[code] : null
+}
+
 /** The plain message for one of the codes above, else null (the caller falls back to the server's text). */
 export function actionErrorMessage(error: unknown): string | null {
   const code = serverCode(error)

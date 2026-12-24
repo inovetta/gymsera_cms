@@ -38,7 +38,8 @@ export function StaffQuotePanel({ accountManaged, planId, branchId, options, cur
   memberId?: string
   /** The API's `genderManagedByAccount` for the found member (only an exact true changes the wording). */
   accountManaged?: boolean
-  newMember?: { fullName: string; gymGender?: 'MALE' | 'FEMALE' | null }
+  /** Built by `enrollIdentity` (the same helper the enrol call uses): the server binds the quote to name, phone and email. */
+  newMember?: { fullName: string; phone?: string; email?: string; gymGender?: 'MALE' | 'FEMALE' | null }
   mayConcede: boolean
   /** Holds payments.waive_joining_fee at the branch. */
   mayWaive?: boolean
@@ -56,7 +57,7 @@ export function StaffQuotePanel({ accountManaged, planId, branchId, options, cur
   const [dialogOpen, setDialogOpen] = useState(false)
   const [desk, setDesk] = useState({ partnerId: '', reason: '' })
   const option = options.find((o) => o.id === optionId) ?? options[0]
-  const who = memberId ? { memberId } : newMember?.fullName.trim() ? { newMember: { fullName: newMember.fullName.trim(), ...(newMember.gymGender ? { gymGender: newMember.gymGender } : {}) } } : null
+  const who = memberId ? { memberId } : newMember?.fullName.trim() ? { newMember: { fullName: newMember.fullName.trim(), ...(newMember.phone ? { phone: newMember.phone } : {}), ...(newMember.email ? { email: newMember.email } : {}), ...(newMember.gymGender ? { gymGender: newMember.gymGender } : {}) } } : null
   const money = (n: number | string) => formatCurrency(Number(n), currency || undefined)
   // Both desk fields travel together or not at all. A partner without a valid reason holds the quote back
   // (no price to confirm) rather than quietly pricing the member without the referral.
@@ -111,7 +112,11 @@ export function StaffQuotePanel({ accountManaged, planId, branchId, options, cur
           {quote.period?.startDate && quote.period?.endDate && (
             <p className="text-xs text-muted-foreground">{formatDate(quote.period.startDate)} to {formatDate(quote.period.endDate)}</p>
           )}
-          {quote.joiningFeeIncluded === false && <p className="text-xs text-muted-foreground">No joining fee: it is charged on a first membership only.</p>}
+          {quote.joiningFeeIncluded === false && (
+            quote.joiningFeeWaived || waiver
+              ? <p className="text-xs text-muted-foreground" data-testid="fee-note">The joining fee is waived.</p>
+              : <p className="text-xs text-muted-foreground" data-testid="fee-note">No joining fee: it is charged on a first membership only.</p>
+          )}
         </div>
       )}
 
