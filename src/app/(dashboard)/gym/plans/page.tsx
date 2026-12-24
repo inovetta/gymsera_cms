@@ -32,6 +32,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { branchesWithoutVisiblePlan, isDeletedPlan, isLastVisiblePlan, isTravellerVisible, planDisplayName, planDurationLabel } from '@/lib/plans/plan-display'
 import { AUDIENCE_LABEL, planAudience, cardPrice, hasPricingContract, optionDuration, visibleOptions, visibleSavings, mayDo } from '@/lib/pricing/options'
 import { useToast } from '@/hooks/use-toast'
+import { useGymAccess } from '@/hooks/use-gym-access'
+import { SENT_FOR_APPROVAL, denialMessage, isSentForApproval, mayAct, planTier, planWhere, type PlanTier } from '@/lib/plans/plan-access'
 
 const durationColors: Record<string, string> = {
   DAILY: 'from-blue-500 to-blue-600',
@@ -44,8 +46,10 @@ const durationColors: Record<string, string> = {
 const LAST_VISIBLE_PLAN = ERROR_COPY_FALLBACK.last_visible_plan.en
 const VISIBLE_PLAN_REQUIRED = ERROR_COPY_FALLBACK.visible_plan_required.en
 
-function PlanCard({ plan, onEdit, onPricing, onDelete, onToggle, onTogglePublic }: {
+function PlanCard({ plan, tiers, onEdit, onPricing, onDelete, onToggle, onTogglePublic }: {
   plan: MembershipPlan
+  /** What this person may do with this plan (from their permissions at its branch). */
+  tiers: { update: PlanTier; archive: PlanTier; pricing: PlanTier }
   onEdit: (p: MembershipPlan) => void
   onPricing: (p: MembershipPlan) => void
   onDelete: (p: MembershipPlan) => void
@@ -64,6 +68,9 @@ function PlanCard({ plan, onEdit, onPricing, onDelete, onToggle, onTogglePublic 
   const price = cardPrice(plan)
   const saving = visibleSavings(plan)
   const options = visibleOptions(plan)
+  const ask = (tier: PlanTier) => (tier === 'REQUEST' ? ' (needs approval)' : '')
+  const showPricing = tiers.pricing === 'DIRECT' && hasPricingContract(plan) && (mayDo(plan, 'add') || mayDo(plan, 'edit') || visibleOptions(plan).length > 0)
+  const hasActions = mayAct(tiers.update) || showPricing || mayAct(tiers.archive)
 
   return (
     <Card data-testid={`plan-card-${plan.id}`} className="overflow-hidden hover:shadow-md transition-shadow">
@@ -73,7 +80,7 @@ function PlanCard({ plan, onEdit, onPricing, onDelete, onToggle, onTogglePublic 
             <h3 className="font-bold text-lg">{planDisplayName(plan.name)}</h3>
             <p className="text-white/80 text-sm">{planDurationLabel(plan.durationType, plan.durationValue)}</p>
           </div>
-          {!deleted && (
+          {!deleted && hasActions && (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button variant="ghost" size="icon-sm" className="text-white hover:bg-white/20" aria-label={`Actions for ${planDisplayName(plan.name)}`}>
@@ -81,18 +88,20 @@ function PlanCard({ plan, onEdit, onPricing, onDelete, onToggle, onTogglePublic 
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
-                <DropdownMenuItem onClick={() => onEdit(plan)}>Edit Plan</DropdownMenuItem>
+                {mayAct(tiers.update) && <DropdownMenuItem onClick={() => onEdit(plan)}>Edit Plan{ask(tiers.update)}</DropdownMenuItem>}
                 {/* NEW-432: the server's allowedActions decides; an API without pricing options offers nothing. */}
-                {hasPricingContract(plan) && (mayDo(plan, 'add') || mayDo(plan, 'edit') || visibleOptions(plan).length > 0) && (
-                  <DropdownMenuItem onClick={() => onPricing(plan)}>Manage Pricing</DropdownMenuItem>
+                {showPricing && <DropdownMenuItem onClick={() => onPricing(plan)}>Manage Pricing</DropdownMenuItem>}
+                {mayAct(tiers.update) && (
+                  <DropdownMenuItem onClick={() => onTogglePublic(plan)}>
+                    {plan.isPublic ? 'Hide from Travellers' : 'Show to Travellers'}{ask(tiers.update)}
+                  </DropdownMenuItem>
                 )}
-                <DropdownMenuItem onClick={() => onTogglePublic(plan)}>
-                  {plan.isPublic ? 'Hide from Travellers' : 'Show to Travellers'}
-                </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => onToggle(plan)}>
-                  {deactivated ? 'Activate' : 'Deactivate'}
-                </DropdownMenuItem>
-                <DropdownMenuItem className="text-destructive" onClick={() => onDelete(plan)}>Delete Plan</DropdownMenuItem>
+                {mayAct(tiers.update) && (
+                  <DropdownMenuItem onClick={() => onToggle(plan)}>
+                    {deactivated ? 'Activate' : 'Deactivate'}{ask(tiers.update)}
+                  </DropdownMenuItem>
+                )}
+                {mayAct(tiers.archive) && <DropdownMenuItem className="text-destructive" onClick={() => onDelete(plan)}>Delete Plan{ask(tiers.archive)}</DropdownMenuItem>}
               </DropdownMenuContent>
             </DropdownMenu>
           )}
@@ -182,6 +191,13 @@ export default function PlansPage() {
   const { toast } = useToast()
   const queryClient = useQueryClient()
   const router = useRouter()
+  const { organization } = useGymAccess()
+  const mayCreate = mayAct(planTier(organization, 'plans.create', 'any'))
+  const tiersFor = (plan: MembershipPlan) => ({
+    update: planTier(organization, 'plans.update', planWhere(plan)),
+    archive: planTier(organization, 'plans.archive', planWhere(plan)),
+    pricing: planTier(organization, 'plans.pricing.manage', planWhere(plan)),
+  })
   const [deletePlan, setDeletePlan] = useState<MembershipPlan | null>(null)
   const [publicTarget, setPublicTarget] = useState<MembershipPlan | null>(null)
   // The last plan travellers can see somewhere: refused before sending, with the API's own copy.
@@ -203,11 +219,14 @@ export default function PlansPage() {
   const activeBranches = branches.filter((b) => (b.status || '').toUpperCase() === 'ACTIVE')
 
   const failed = (fallback: string) => (err: unknown) =>
-    toast({ title: 'Error', description: pricingErrorMessage(err, fallback), variant: 'destructive' })
+    toast({ title: 'Error', description: denialMessage(err) ?? pricingErrorMessage(err, fallback), variant: 'destructive' })
+  // 202: the change is waiting for approval. Say so; the plan on screen is not changed, so nothing is refreshed.
+  const sentForApproval = () => toast({ ...SENT_FOR_APPROVAL })
 
   const toggleMutation = useMutation({
     mutationFn: (id: string) => plansApi.togglePlanStatus(id),
-    onSuccess: () => {
+    onSuccess: (res) => {
+      if (isSentForApproval(res)) return sentForApproval()
       queryClient.invalidateQueries({ queryKey: ['plans'] })
       toast({ title: 'Plan status updated' })
     },
@@ -216,9 +235,10 @@ export default function PlansPage() {
 
   const publicMutation = useMutation({
     mutationFn: (plan: MembershipPlan) => plansApi.togglePlanPublic(plan.id),
-    onSuccess: (_res, plan) => {
-      queryClient.invalidateQueries({ queryKey: ['plans'] })
+    onSuccess: (res, plan) => {
       setPublicTarget(null)
+      if (isSentForApproval(res)) return sentForApproval()
+      queryClient.invalidateQueries({ queryKey: ['plans'] })
       toast({ title: plan.isPublic ? 'Plan hidden from travellers.' : 'Plan is now visible to travellers.' })
     },
     onError: (err) => {
@@ -229,9 +249,10 @@ export default function PlansPage() {
 
   const deleteMutation = useMutation({
     mutationFn: (id: string) => plansApi.deletePlan(id),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['plans'] })
+    onSuccess: (res) => {
       setDeletePlan(null)
+      if (isSentForApproval(res)) return sentForApproval()
+      queryClient.invalidateQueries({ queryKey: ['plans'] })
       toast({ title: 'Plan deleted' })
     },
     onError: (err) => {
@@ -264,7 +285,7 @@ export default function PlansPage() {
         <PageHeader
           title="Membership Plans"
           description={`${plans.length} plan${plans.length !== 1 ? 's' : ''} total`}
-          action={<Button onClick={openCreate}><Plus className="h-4 w-4 mr-2" />Create Plan</Button>}
+          action={mayCreate ? <Button onClick={openCreate}><Plus className="h-4 w-4 mr-2" />Create Plan</Button> : undefined}
         />
 
         {/* R-77: a branch is live for travellers only with at least one plan shown to them. */}
@@ -303,7 +324,7 @@ export default function PlansPage() {
             icon={CreditCard}
             title="No plans yet"
             description="Create your first membership plan to start enrolling members"
-            action={<Button onClick={openCreate}><Plus className="h-4 w-4 mr-2" />Create Plan</Button>}
+            action={mayCreate ? <Button onClick={openCreate}><Plus className="h-4 w-4 mr-2" />Create Plan</Button> : undefined}
           />
         ) : shownPlans.length === 0 ? (
           <EmptyState icon={CreditCard} title="No plans for this audience" description="Try another audience." />
@@ -313,6 +334,7 @@ export default function PlansPage() {
               <PlanCard
                 key={plan.id}
                 plan={plan}
+                tiers={tiersFor(plan)}
                 onEdit={openEdit}
                 onPricing={openPricing}
                 onDelete={(p) => guard(p, () => setDeletePlan(p))}
@@ -357,7 +379,7 @@ export default function PlansPage() {
         open={!!deletePlan}
         onOpenChange={(open) => !open && setDeletePlan(null)}
         title="Delete Plan"
-        description={`Are you sure you want to delete "${planDisplayName(deletePlan?.name)}"? This action cannot be undone.`}
+        description={`Are you sure you want to delete "${planDisplayName(deletePlan?.name)}"? ${deletePlan && tiersFor(deletePlan).archive === 'REQUEST' ? 'It is sent for approval and stays as it is until someone approves it.' : 'This action cannot be undone.'}`}
         confirmLabel="Delete Plan"
         onConfirm={() => deletePlan && deleteMutation.mutate(deletePlan.id)}
         loading={deleteMutation.isPending}
