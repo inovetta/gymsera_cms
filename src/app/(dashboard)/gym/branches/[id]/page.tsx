@@ -1,5 +1,6 @@
 'use client'
 
+import { knownPricingError } from '@/lib/pricing/errors'
 import { useState, useCallback } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useParams, useRouter } from 'next/navigation'
@@ -152,7 +153,7 @@ export default function BranchDetailPage() {
     },
     onError: (err: any) => toast({
       title: 'Error',
-      description: err?.response?.data?.message || 'Action failed',
+      description: knownPricingError(err) ?? err?.response?.data?.message ?? 'Action failed',
       variant: 'destructive',
     }),
   })

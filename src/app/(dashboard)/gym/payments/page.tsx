@@ -34,6 +34,7 @@ import { formatDate, getInitials } from '@/lib/utils'
 import { formatMoney, parseAmountInput, toApiAmount } from '@/lib/money'
 import { newIdempotencyKey } from '@/lib/api/idempotency'
 import { describeRequestError } from '@/lib/api/request-errors'
+import { knownPricingError } from '@/lib/pricing/errors'
 import { useToast } from '@/hooks/use-toast'
 import { useAuth } from '@/hooks/use-auth'
 import { useGymAccess } from '@/hooks/use-gym-access'
@@ -233,7 +234,7 @@ export default function PaymentsPage() {
         form.setError('email', { type: 'server', message: error.message })
         return
       }
-      setRecordError(describeRequestError(error, 'The payment was not recorded. Check the details and try again.'))
+      setRecordError(knownPricingError(error) ?? describeRequestError(error, 'The payment was not recorded. Check the details and try again.'))
     },
   })
 

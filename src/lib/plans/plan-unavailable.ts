@@ -6,8 +6,11 @@ export const PLAN_NOT_AVAILABLE_COPY = 'This plan is no longer available. Please
 
 export const isPlanUnavailable = (error: unknown): boolean => serverCode(error) === 'plan_not_available'
 
-/** Every cached plan list a picker or a screen reads. */
-export const PLAN_LIST_KEYS = [['host-plans'], ['plans'], ['family-plan-options'], ['family-sale-plans'], ['listing-plans'], ['referral-plan-options'], ['staff-quote']] as const
+/**
+ * Every cached plan list a picker or a screen reads. Never a quote key: the failing quote query itself
+ * carries `plan_not_available`, and invalidating it would refetch it, fail again and loop.
+ */
+export const PLAN_LIST_KEYS = [['host-plans'], ['plans'], ['family-plan-options'], ['family-sale-plans'], ['listing-plans'], ['referral-plan-options']] as const
 
 export const refreshPlanLists = (client: QueryClient) => { for (const queryKey of PLAN_LIST_KEYS) client.invalidateQueries({ queryKey }) }
 
