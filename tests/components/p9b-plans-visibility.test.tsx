@@ -21,6 +21,7 @@ vi.mock('next/link', () => ({ default: ({ href, children, ...r }: any) => <a hre
 vi.mock('@/components/layout/header', () => ({ Header: () => <div /> }))
 const { toastSpy } = vi.hoisted(() => ({ toastSpy: vi.fn() }))
 vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast: toastSpy }) }))
+vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: { id: 'me', role: 'GYM_HOST' }, isPlatformAdmin: false, isGymHost: true }) })) // the account owner: with no team context the plan controls stay on for the owner only
 // jsdom has no ResizeObserver; the Radix switch measures itself with one.
 globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} } as unknown as typeof ResizeObserver
 vi.mock('@/components/ui/dropdown-menu', () => ({

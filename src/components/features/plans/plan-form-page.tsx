@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -24,9 +24,11 @@ import { ERROR_COPY_FALLBACK } from '@/lib/api/error-copy'
 import { AUDIENCE_CHANGE_WARNING, AUDIENCE_HINT, audienceChoices, scopeFromPlanList } from '@/lib/pricing/audience'
 import { NOT_FOUND_COPY, isNotFound, pricingErrorMessage } from '@/lib/pricing/errors'
 import { isLastVisiblePlan } from '@/lib/plans/plan-display'
-import { EMPTY_PLAN_FORM, PlanForm, createPayload, planSchema, updatePayload } from '@/lib/plans/plan-form'
+import { EMPTY_PLAN_FORM, PlanForm, createPayload, planSchema, updatePayload, withPriceRules } from '@/lib/plans/plan-form'
 import { AUDIENCE_LABEL, hasPricingContract, optionsOf, planAudience } from '@/lib/pricing/options'
 import { useToast } from '@/hooks/use-toast'
+import { usePlanAccess } from '@/hooks/use-plan-access'
+import { NO_PLAN_PERMISSION, NO_PRICE_PERMISSION, SENT_FOR_APPROVAL, denialMessage, isSentForApproval, mayAct, planWhere } from '@/lib/plans/plan-access'
 
 const LAST_VISIBLE_PLAN = ERROR_COPY_FALLBACK.last_visible_plan.en
 
@@ -57,6 +59,8 @@ export function PlanFormPage({ planId }: { planId?: string }) {
   const plans = plansQuery.data?.data?.plans ?? []
   const plan = editing ? plans.find((p) => p.id === planId) : undefined
 
+  const access = usePlanAccess()
+  const { organization } = access
   const form = useForm<PlanForm>({ resolver: zodResolver(planSchema), defaultValues: EMPTY_PLAN_FORM })
 
   // The last plan travellers can see somewhere must stay visible (R-77); the API refuses it too.
@@ -83,7 +87,7 @@ export function PlanFormPage({ planId }: { planId?: string }) {
   }, [plan?.id])
 
   const failed = (fallback: string) => (err: unknown) =>
-    toast({ title: 'Error', description: pricingErrorMessage(err, fallback), variant: 'destructive' })
+    toast({ title: 'Error', description: denialMessage(err) ?? pricingErrorMessage(err, fallback), variant: 'destructive' })
 
   const done = (title: string, description?: string) => {
     queryClient.invalidateQueries({ queryKey: ['plans'] })
@@ -91,14 +95,25 @@ export function PlanFormPage({ planId }: { planId?: string }) {
     router.push('/gym/plans')
   }
 
+  // 202: waiting for approval. Nothing was changed, so the plan list is left as it is.
+  // The form stays as it is: nothing was saved, so there is nothing to leave and the plan on screen is unchanged.
+  const [sentRequest, setSentRequest] = useState(false)
+  // Editing the form again clears the notice, so the next click sends a new request on purpose.
+  useEffect(() => { const sub = form.watch((_v, info) => { if (info.type === 'change') setSentRequest(false) }); return () => sub.unsubscribe() }, [form])
+  const sentForApproval = () => {
+    toast({ ...SENT_FOR_APPROVAL })
+    setSentRequest(true)
+  }
+
   const createMutation = useMutation({
     mutationFn: (v: PlanForm) => plansApi.createPlan(createPayload(v)),
-    onSuccess: () => done('Plan created successfully'),
+    onSuccess: (res) => (isSentForApproval(res) ? sentForApproval() : done('Plan created successfully')),
     onError: failed('The plan was not created. Please try again.'),
   })
   const updateMutation = useMutation({
-    mutationFn: (v: PlanForm) => plansApi.updatePlan(planId!, updatePayload(v, plan ? planAudience(plan) : undefined)),
+    mutationFn: (v: PlanForm) => plansApi.updatePlan(planId!, withPriceRules(updatePayload(v, plan ? planAudience(plan) : undefined), priceTier, plan)),
     onSuccess: (res, v) => {
+      if (isSentForApproval(res)) return sentForApproval()
       // The reply counts the ACTIVE and FROZEN members; say so when the audience was what changed.
       const count = res?.data?.plan?.activeSubscriptionCount ?? plan?.activeSubscriptionCount ?? 0
       const changed = !!plan && v.audience !== planAudience(plan)
@@ -117,6 +132,14 @@ export function PlanFormPage({ planId }: { planId?: string }) {
       : branches.find((b) => b.id === plan.branchId)?.branchName ?? plan.branch?.branchName ?? (branchesData ? 'Branch-specific' : 'Loading branch…')
   const chosenBranchId = form.watch('branchId')
   const chosenAudience = form.watch('audience')
+  // What this person may do here, from their permissions at the plan's branch (the chosen one on create).
+  const where = editing ? (plan ? planWhere(plan) : 'any') : (!chosenBranchId || chosenBranchId === 'gym-wide' ? 'org' : chosenBranchId)
+  const mainTier = access.tier(editing ? 'plans.update' : 'plans.create', where)
+  // Prices are their own permission when editing; on create they belong to the plan being created.
+  const priceTier = editing ? access.tier('plans.price.update', where) : 'DIRECT'
+  const priceLocked = editing && priceTier === 'OFF'
+  const refused = !access.loading && !mayAct(mainTier) && (!editing || !!plan)
+  const needsApproval = mainTier === 'REQUEST'
 
   // NEW-427: a restricted staff member may write only their own audience; the plan list says which (meta.genderScope).
   const scope = scopeFromPlanList(plansQuery.data)
@@ -126,6 +149,14 @@ export function PlanFormPage({ planId }: { planId?: string }) {
     if (!editing && plansQuery.isSuccess && !choices.includes(chosenAudience)) form.setValue('audience', choices[0])
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editing, plansQuery.isSuccess, scope])
+  // Create: someone who may not create a gym-wide plan starts on a branch where they may.
+  const firstCreatable = organization && !editing ? activeBranches.find((b) => mayAct(access.tier('plans.create', b.id)))?.id : undefined
+  useEffect(() => {
+    if (!editing && organization && chosenBranchId === 'gym-wide' && !mayAct(access.tier('plans.create', 'org')) && firstCreatable) {
+      form.setValue('branchId', firstCreatable)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editing, organization, firstCreatable, chosenBranchId])
   const audienceChanged = editing && !!plan && chosenAudience !== planAudience(plan)
   const showAudienceWarning = audienceChanged && (plan?.activeSubscriptionCount ?? 1) > 0
   const formCurrency =
@@ -161,6 +192,17 @@ export function PlanFormPage({ planId }: { planId?: string }) {
             ) : (
               <Form {...form}>
                 <form id="plan-form" onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
+                  {refused && <Alert data-testid="plan-refused"><AlertDescription>{access.note ?? NO_PLAN_PERMISSION}</AlertDescription></Alert>}
+                  {sentRequest && (
+                    <Alert data-testid="plan-sent-for-approval"><AlertDescription>
+                      {SENT_FOR_APPROVAL.title}. {SENT_FOR_APPROVAL.description} <Link href="/gym/plans" className="underline">Back to the plans</Link>
+                    </AlertDescription></Alert>
+                  )}
+                  {needsApproval && !refused && !sentRequest && (
+                    <Alert data-testid="plan-needs-approval"><AlertDescription>
+                      {editing ? 'Your changes to this plan are sent for approval.' : 'This plan is sent for approval.'} Nothing changes until someone approves it.
+                    </AlertDescription></Alert>
+                  )}
                   <nav aria-label="Sections" className="flex flex-wrap gap-2 text-sm">
                     {SECTIONS.map(([id, label]) => (
                       <a key={id} href={`#section-${id}`} className="rounded-full border px-3 py-1 text-muted-foreground hover:bg-muted hover:text-foreground">{label}</a>
@@ -254,11 +296,12 @@ export function PlanFormPage({ planId }: { planId?: string }) {
                         <FormField control={form.control} name="price" render={({ field }) => (
                           <FormItem>
                             <FormLabel>{formCurrency ? `Price (${formCurrency}) *` : 'Price *'}</FormLabel>
-                            <FormControl><Input type="number" min="0" step="0.01" {...field} /></FormControl>
+                            <FormControl><Input type="number" min="0" step="0.01" disabled={priceLocked} {...field} /></FormControl>
                             <FormMessage />
                           </FormItem>
                         )} />
                       </div>
+                      {priceLocked && <p className="text-xs text-muted-foreground" data-testid="price-locked">{NO_PRICE_PERMISSION}</p>}
                       {editing && plan && hasPricingContract(plan) && (
                         <Link href={`/gym/plans/${plan.id}/pricing`} className={buttonVariants({ variant: 'outline', size: 'sm' })}>
                           <Tags className="mr-2 h-4 w-4" />Manage Pricing
@@ -273,14 +316,14 @@ export function PlanFormPage({ planId }: { planId?: string }) {
                       <FormField control={form.control} name="joiningFee" render={({ field }) => (
                         <FormItem>
                           <FormLabel>Joining Fee</FormLabel>
-                          <FormControl><Input type="number" min="0" step="0.01" {...field} /></FormControl>
+                          <FormControl><Input type="number" min="0" step="0.01" disabled={priceLocked} {...field} /></FormControl>
                           <FormMessage />
                         </FormItem>
                       )} />
                       <FormField control={form.control} name="securityFee" render={({ field }) => (
                         <FormItem>
                           <FormLabel>Security Fee</FormLabel>
-                          <FormControl><Input type="number" min="0" step="0.01" {...field} /></FormControl>
+                          <FormControl><Input type="number" min="0" step="0.01" disabled={priceLocked} {...field} /></FormControl>
                           <FormMessage />
                         </FormItem>
                       )} />
@@ -365,8 +408,8 @@ export function PlanFormPage({ planId }: { planId?: string }) {
           <div className="sticky bottom-0 z-20 -mx-6 -mb-6 mt-6 border-t bg-background px-6 py-3" data-testid="plan-form-actions">
             <div className="mx-auto flex max-w-3xl justify-end gap-2">
               <Button type="button" variant="outline" onClick={() => router.push('/gym/plans')}>Cancel</Button>
-              <Button type="submit" form="plan-form" loading={saving} disabled={editing && !plan}>
-                {editing ? 'Save Changes' : 'Create Plan'}
+              <Button type="submit" form="plan-form" loading={saving} disabled={(editing && !plan) || refused || access.loading || sentRequest}>
+                {needsApproval ? 'Send for approval' : editing ? 'Save Changes' : 'Create Plan'}
               </Button>
             </div>
           </div>

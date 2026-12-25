@@ -56,3 +56,21 @@ export const createPayload = (v: PlanForm): CreatePlanPayload => ({
   ...(updatePayload(v) as CreatePlanPayload),
   branchId: v.branchId === 'gym-wide' ? undefined : v.branchId || undefined,
 })
+
+/**
+ * Plan prices (price, joining fee, security fee) are a separate permission on the server: any of them in the body
+ * makes the whole edit a price change. So they are sent only to someone who may change them directly; when a price
+ * change would need approval, only the ones that actually changed; never when it is not allowed.
+ */
+export function withPriceRules(
+  payload: UpdatePlanPayload,
+  tier: 'OFF' | 'REQUEST' | 'DIRECT',
+  current?: { price?: number | string | null; joiningFee?: number | string | null; securityFee?: number | string | null }
+): UpdatePlanPayload {
+  if (tier === 'DIRECT') return payload
+  const out = { ...payload }
+  for (const key of ['price', 'joiningFee', 'securityFee'] as const) {
+    if (tier === 'OFF' || (current && Number(current[key]) === Number(out[key]))) delete out[key]
+  }
+  return out
+}
