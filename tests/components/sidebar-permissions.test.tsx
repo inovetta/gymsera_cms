@@ -7,7 +7,7 @@ import { meApi, MyContext } from '@/lib/api/me'
 import { approvalsApi } from '@/lib/api/approvals'
 import { organizationsApi } from '@/lib/api/organizations'
 import { apiError, ok } from '../fixtures/team'
-import { branchManagerContext, orgAdminContext, ownerContext, plainMemberContext, twoOrgContext, withPermissions } from '../fixtures/context'
+import { branchManagerContext, frontDeskContext, orgAdminContext, ownerContext, plainMemberContext, twoOrgContext, withPermissions } from '../fixtures/context'
 import { useSelectedOrgStore } from '@/stores/selected-org.store'
 
 vi.mock('next/navigation', () => ({
@@ -96,14 +96,55 @@ describe('Sidebar — menu follows effective permissions, not the account role (
     expect(listApprovals).not.toHaveBeenCalled()
   })
 
-  it('a Branch Manager sees only the branch pages — not Team, Approvals, Branches or Gym Profile', async () => {
+  it('a Branch Manager sees only the branch pages — Branches too, since branch.settings is held at their branch; not Team, Approvals or Gym Profile', async () => {
     renderSidebar(branchManagerContext)
 
     expect(await menu()).toEqual([
-      'Dashboard', 'Plans', 'Members', 'Subscriptions', 'Attendance', 'Access devices', 'Payments', 'Invoices', 'Trainers', 'Reports',
+      'Dashboard', 'Branches', 'Plans', 'Members', 'Subscriptions', 'Attendance', 'Access devices', 'Payments', 'Invoices', 'Trainers', 'Reports',
     ])
     // No org-wide approvals.view: the inbox would answer 403, so it is not asked.
     expect(listApprovals).not.toHaveBeenCalled()
+  })
+
+  describe('Branches follows branch.settings, held at a branch or organization-wide', () => {
+    const withoutSettings = (c: MyContext): MyContext => ({
+      ...c,
+      organizations: c.organizations.map((o) => ({
+        ...o,
+        orgPermissions: o.orgPermissions.filter((k) => k !== 'branch.settings'),
+        branches: o.branches.map((b) => ({ ...b, permissions: b.permissions.filter((k) => k !== 'branch.settings') })),
+      })),
+    })
+    it('Owner: yes', async () => {
+      accountRole = 'GYM_HOST'
+      getMine.mockResolvedValue(ok({ organization: { status: 'ACTIVE' }, subscription: null }) as never)
+      renderSidebar(ownerContext)
+      expect(await menu()).toContain('Branches')
+    })
+    it('Org Admin (organization-wide grant): yes', async () => {
+      renderSidebar(orgAdminContext)
+      expect(await menu()).toContain('Branches')
+    })
+    it('Branch Manager holding it only at their branch: yes', async () => {
+      renderSidebar(branchManagerContext)
+      expect(await menu()).toContain('Branches')
+    })
+    it('Branch Manager without it: no', async () => {
+      renderSidebar(withoutSettings(branchManagerContext))
+      expect(await menu()).not.toContain('Branches')
+    })
+    it('Front Desk (never holds it): no', async () => {
+      renderSidebar(frontDeskContext)
+      expect(await menu()).not.toContain('Branches')
+    })
+    it('Org Admin whose grant was switched off: no', async () => {
+      renderSidebar(withoutSettings(orgAdminContext))
+      expect(await menu()).not.toContain('Branches')
+    })
+    it('a plain member: no', async () => {
+      renderSidebar(plainMemberContext)
+      expect(await menu()).not.toContain('Branches')
+    })
   })
 
   it('Services follows services.view and Family follows family.view: each gate is separate', async () => {

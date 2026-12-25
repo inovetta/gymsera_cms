@@ -18,6 +18,7 @@ export const ACCOUNT_GENDER_REQUIRED_COPY = "This plan is for one gender and thi
 export const PRICING_ERROR_COPY: Record<string, string> = {
   ...ELIGIBILITY_ERROR_COPY,
   plan_audience_incompatible_with_gym_gender: "This plan's audience doesn't fit the gym's gender setting. A women-only gym can't have a men-only plan, and a men-only gym can't have a women-only plan.",
+  quote_member_mismatch: 'The member details no longer match the price. It has been calculated again; check it and confirm.',
   stale_quote: 'The price changed since it was worked out. It has been calculated again; check it and confirm.',
   quote_already_used: 'This price quote was already used. It has been calculated again; check it and confirm.',
   quote_amount_mismatch: "The amount doesn't match the quote. It has been calculated again; check it and confirm.",
@@ -30,7 +31,7 @@ export const PRICING_ERROR_COPY: Record<string, string> = {
 }
 
 /** Codes that mean "ask the server for a new quote". */
-export const REQUOTE_CODES = new Set(['stale_quote', 'quote_already_used', 'quote_amount_mismatch'])
+export const REQUOTE_CODES = new Set(['quote_member_mismatch', 'stale_quote', 'quote_already_used', 'quote_amount_mismatch'])
 
 export const isRequoteError = (error: unknown): boolean => REQUOTE_CODES.has(serverCode(error) ?? '')
 

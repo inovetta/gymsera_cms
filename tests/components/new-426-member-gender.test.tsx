@@ -188,6 +188,7 @@ describe('NEW-426 Add member', () => {
     await within(dialog).findByText(/a new one will be created/)
     await waitFor(() => expect(within(dialog).getByRole('option', { name: 'Monthly' })).toBeInTheDocument())
     fireEvent.change(selectWith(dialog, 'Monthly'), { target: { value: 'p1' } })
+    await waitFor(() => expect(within(dialog).getByRole('option', { name: 'Uptown' })).toBeInTheDocument())
     fireEvent.change(selectWith(dialog, 'Uptown'), { target: { value: 'branch-1' } })
     // The flags for the chosen branch.
     await waitFor(() => expect(getMembers).toHaveBeenCalledWith({ branchId: 'branch-1', limit: 1 }))
@@ -201,6 +202,8 @@ describe('NEW-426 Add member', () => {
     const field = (await within(dialog).findByLabelText(/Gender/)) as HTMLSelectElement
     expect(field.value).toBe('')
     expect(within(dialog).getByTestId('gym-gender-field')).toHaveTextContent(/Your gym's own record\. A member with an app account also has a gender on that account, which is used for plan eligibility in the app and website\./)
+    // The price for this plan is on screen (this plan has no pricing options: the server's preview) before Enroll is clicked.
+    await waitFor(() => expect(vi.mocked(subscriptionsApi.previewSubscription)).toHaveBeenCalled())
     submit(dialog)
     await waitFor(() => expect(enroll).toHaveBeenCalled())
     expect(enroll.mock.calls[0][0]).not.toHaveProperty('gymGender')

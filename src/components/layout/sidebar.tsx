@@ -93,7 +93,8 @@ const navSections: NavSection[] = [
       // Enterprise D9: the organization, its businesses and their branches (owner: the /host routes).
       { title: 'Businesses', href: '/gym/businesses', icon: Building2, permission: 'listing.manage', scope: 'org', ownerOnly: true },
       { title: 'Business Profile', href: '/gym/profile', icon: Building2, permission: 'listing.manage', scope: 'org' },
-      { title: 'Branches', href: '/gym/branches', icon: GitBranch, permission: 'branch.settings', scope: 'org' },
+      // branch.settings is a branch-level grant: a Branch Manager holding it at their branch sees their branch here (the list is scoped to it).
+      { title: 'Branches', href: '/gym/branches', icon: GitBranch, permission: 'branch.settings', scope: 'branch' },
       { title: 'Plans', href: '/gym/plans', icon: CreditCard, permission: 'plans.view', scope: 'branch' },
       { title: 'Members', href: '/gym/members', icon: Users, permission: 'members.view', scope: 'branch' },
       { title: 'Services', href: '/gym/services', icon: Package, permission: 'services.view', scope: 'branch' },

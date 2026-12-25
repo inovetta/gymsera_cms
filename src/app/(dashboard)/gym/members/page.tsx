@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -55,6 +55,14 @@ import {
   type GymGenderChoice,
 } from '@/lib/members/gym-gender'
 import { MemberEmailLine } from '@/components/features/members/no-contact'
+import { Textarea } from '@/components/ui/textarea'
+import { quoteIsStale } from '@/lib/members/quote-match'
+import { enrollIdentity, identityKey } from '@/lib/members/enroll-identity'
+import {
+  ENROLL_MAX_DAYS_BACK, MAX_START_DAYS_AHEAD, START_REASON_MAX, branchToday, earliestEnrollStart, isBackdatedStart, latestEnrollStart, startReasonProblem, tooFarStart, tooOldStart,
+} from '@/lib/subscriptions/start-date'
+import { enrollStartDateError } from '@/lib/subscriptions/allowed-actions'
+import { SET_START_DATE_PERMISSION } from '@/lib/subscriptions/start-date'
 
 const enrollSchema = z.object({
   // NEW-424: the email is checked on submit (not needed for a member with no mobile / no email).
@@ -104,6 +112,13 @@ export default function MembersPage() {
   const [enrollGender, setEnrollGender] = useState<GymGenderChoice>('')
   // NEW-432: the option and server quote chosen in the quote panel (null until the server has priced it).
   const [quoteSel, setQuoteSel] = useState<QuoteSelection | null>(null)
+  // The reason for a start date before the branch's today. The server reads one `reason` field for it and for a waiver.
+  // The panel's waiver dialog edits this same value; `waiverOn` only changes the box's label.
+  const [startReason, setStartReason] = useState('')
+  const [waiverOn, setWaiverOn] = useState(false)
+  // A price is being asked for; and whether one was ever shown (then a missing one means it is being replaced).
+  const [quotePending, setQuotePending] = useState(false)
+  const quoteSeen = useRef(false)
 
   // The list sends contact details only for a named branch (to anyone but the owner). Someone who
   // works at one branch sees the same people either way, so that branch is named.
@@ -159,24 +174,34 @@ export default function MembersPage() {
   })
 
   const enrollMutation = useMutation({
-    mutationFn: (values: EnrollForm) => organizationsApi.enrollMember({
-      ...noContactBody(noContact, values.email ?? ''),
-      fullName: values.fullName || undefined,
+    mutationFn: (values: EnrollForm) => {
+      // Who the member is comes from ONE helper, shared with the price quote: the server binds the quote to it.
+      const who = enrollIdentity({ fullName: values.fullName, phone: values.phone, email: values.email, noContact })
+      // A start date other than today is for people who hold subscriptions.set_start_date at this branch.
+      const chosenStart = chosenStartDate(values)
+      const backdated = isBackdatedStart(chosenStart, branchTimeZone)
+      return organizationsApi.enrollMember({
+      ...noContactBody(noContact, who.email ?? ''),
+      fullName: who.fullName,
       ...(noContact && values.dateOfBirth ? { dateOfBirth: values.dateOfBirth } : {}),
-      phone: values.phone || undefined,
+      phone: who.phone,
       planId: values.planId,
       branchId: values.branchId,
-      startDate: values.startDate || undefined,
+      startDate: chosenStart || undefined,
       ...genderForCreate(enrollGender, mayManageGenderAt(values.branchId)),
-      // On the quote path the server's quote is the price; a waiver was part of that quote and needs its reason.
+      // On the quote path the server's quote is the price. `reason` is one field on the server: the reason for
+      // a start date before the branch's today when there is one (it covers a waiver too), else the waiver's.
       ...(quoteSel ? {
         pricingOptionId: quoteSel.pricingOptionId, membershipType: quoteSel.membershipType, quoteId: quoteSel.quoteId,
-        ...(quoteSel.waiverReason ? { waiveJoiningFee: true, reason: quoteSel.waiverReason } : {}),
+        ...(quoteSel.waiverReason ? { waiveJoiningFee: true } : {}),
       }
         : waiveFor === chargeKey(values.planId, values.branchId) ? { waiveJoiningFee: true } : {}),
+      // The quote and this call carry the very same text: the one the price was worked out with.
+      ...(quoteSel ? (quoteSel.reason ? { reason: quoteSel.reason } : {}) : backdated ? { reason: startReason.trim() } : {}),
       // Without these the server records an added member's money as Verified.
       ...enrollCollectionFields(organization, values.branchId, receivedBy),
-    }),
+      })
+    },
     onSuccess: (res, values) => {
       queryClient.invalidateQueries({ queryKey: ['gym-members'] })
       toast(enrollToast(res.data))
@@ -193,7 +218,7 @@ export default function MembersPage() {
       if (isRequoteError(err)) queryClient.invalidateQueries({ queryKey: ['staff-quote'] })
       toast({
         title: 'Enrollment failed',
-        description: scopeErrorMessage(err) ?? knownPricingError(err, { accountManaged: isAccountManaged(foundUser) }) ?? (sentGender ? genderErrorMessage(err) : null) ?? err?.response?.data?.message ?? 'An error occurred',
+        description: scopeErrorMessage(err) ?? enrollStartDateError(err) ?? knownPricingError(err, { accountManaged: isAccountManaged(foundUser) }) ?? (sentGender ? genderErrorMessage(err) : null) ?? err?.response?.data?.message ?? 'An error occurred',
         variant: 'destructive',
       })
     },
@@ -207,6 +232,10 @@ export default function MembersPage() {
     setReceivedBy('CASH')
     setEnrollGender('')
     setQuoteSel(null)
+    setStartReason('')
+    setWaiverOn(false)
+    setQuotePending(false)
+    quoteSeen.current = false
     setLookupEmail('')
     setFoundUser(undefined)
     setNoContact(false)
@@ -234,6 +263,17 @@ export default function MembersPage() {
         const hits = duplicatesFrom(await organizationsApi.checkDuplicateMember(values.branchId, { fullName: values.fullName!.trim(), dateOfBirth: values.dateOfBirth || undefined }))
         if (hits.length) { setDupes(hits); return }
       } catch { /* a failed check never blocks adding the member */ }
+    }
+    if (tooFarStart(chosenStartDate(values), branchTimeZone)) {
+      form.setError('startDate', { message: `The start date can be at most ${MAX_START_DAYS_AHEAD} days ahead.` }); return
+    }
+    if (tooOldStart(chosenStartDate(values), branchTimeZone)) {
+      form.setError('startDate', { message: `The start date can be at most ${ENROLL_MAX_DAYS_BACK} days back.` }); return
+    }
+    if (isBackdatedStart(chosenStartDate(values), branchTimeZone) && startReasonProblem(startReason)) return
+    if (identityPending || quoteStale || (!quoteSel && quotePending && quoteSeen.current)) {
+      toast({ title: 'Updating the price', description: 'The price is being worked out again for the details you entered. Wait a moment, then add the member.', variant: 'destructive' })
+      return
     }
     if (quoteOptions.length > 0 && !quoteSel) {
       toast({ title: 'Price not ready', description: 'Wait for the price to show, then add the member.', variant: 'destructive' })
@@ -271,8 +311,39 @@ export default function MembersPage() {
   // is preselected). Only a server or plan without options keeps the NEW-407 breakdown.
   // The quote is asked for once the name settles, not on every keystroke.
   const quoteName = useDebounce(form.watch('fullName'), 600)
+  // The quote is bound to name, phone and email together, so all three settle before it is asked for again.
+  const quotePhone = useDebounce(form.watch('phone'), 600)
+  const quoteEmail = useDebounce(form.watch('email'), 600)
+  const liveIdentity = enrollIdentity({ fullName: form.watch('fullName'), phone: form.watch('phone'), email: form.watch('email'), noContact })
+  const quotedIdentity = enrollIdentity({ fullName: quoteName, phone: quotePhone, email: quoteEmail, noContact })
   const quoteOptions = activeOptions(activePlans.find((p) => p.id === planId) ?? { pricingOptions: [] }).filter((o) => o.membershipType === 'INDIVIDUAL')
+  // Priced by the quote: wait until it has been asked about the details now on screen (it is bound to them).
+  const identityPending = quoteOptions.length > 0 && !foundUser && identityKey(liveIdentity) !== identityKey(quotedIdentity)
   const branchId = form.watch('branchId')
+  // The branch's own clock decides what "today" is (Asia/Karachi when the branch has no zone), never UTC.
+  const branchTimeZone = branches.find((b) => b.id === branchId)?.timezone || undefined
+  // Backdating is allowed only where the person holds subscriptions.set_start_date (the server enforces it too).
+  const maySetStartDate = !!branchId && holdsAtBranch(organization, branchId, SET_START_DATE_PERMISSION)
+  const chosenStartDate = (values: { startDate?: string; branchId: string }) =>
+    values.branchId && holdsAtBranch(organization, values.branchId, SET_START_DATE_PERMISSION) ? (values.startDate ?? '') : ''
+  const startDateValue = maySetStartDate ? (form.watch('startDate') ?? '') : ''
+  // A date that is too far back is refused first; its reason box waits until the date is one the server takes.
+  const backdated = isBackdatedStart(startDateValue, branchTimeZone) && !tooOldStart(startDateValue, branchTimeZone)
+  // What the quote must have been worked out with: the date chosen and (when one is needed) the one reason.
+  const pastStart = backdated
+  const startBlocked = tooOldStart(startDateValue, branchTimeZone) || tooFarStart(startDateValue, branchTimeZone)
+  const quoteStartDate = startBlocked ? '' : startDateValue
+  // Enroll may send only the quote that was made for exactly what is on screen: the date, the reason (none and
+  // empty are the same), the waiver. Who the member is is checked by `identityPending`.
+  const shownReason = backdated || waiverOn ? startReason.trim() : ''
+  const quoteStale = quoteIsStale(quoteSel, { startDate: quoteStartDate, reason: shownReason, waiver: waiverOn })
+  // Changing to a branch where the person may not set dates puts the date back to today and drops its reason.
+  useEffect(() => {
+    if (!maySetStartDate) {
+      if (form.getValues('startDate')) form.setValue('startDate', '')
+      setStartReason('')
+    }
+  }, [maySetStartDate, branchId, form])
 
   // NEW-426: Add Member asks the server for this person's gender flags at the chosen branch.
   const { data: enrollCaps } = useQuery({
@@ -631,19 +702,49 @@ export default function MembersPage() {
                   />
                 </div>
 
+                {maySetStartDate ? (
                 <FormField
                   control={form.control}
                   name="startDate"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Start Date <span className="text-muted-foreground text-xs">(optional — defaults to today)</span></FormLabel>
+                      <FormLabel>Start Date <span className="text-muted-foreground text-xs">(optional — left empty it starts today)</span></FormLabel>
                       <FormControl>
-                        <Input type="date" {...field} />
+                        <Input type="date" min={earliestEnrollStart(branchTimeZone)} max={latestEnrollStart(branchTimeZone)} {...field} />
                       </FormControl>
+                      <p className="text-xs text-muted-foreground" data-testid="start-date-hint">
+                        {branchId ? `Today at this branch: ${formatDate(branchToday(branchTimeZone))}. ` : ''}You can go back up to {ENROLL_MAX_DAYS_BACK} days; an earlier date needs a reason.
+                      </p>
+                      {tooOldStart(startDateValue, branchTimeZone) && (
+                        <p role="alert" className="text-xs text-destructive" data-testid="start-too-old">The start date can be at most {ENROLL_MAX_DAYS_BACK} days back. The earliest is {formatDate(earliestEnrollStart(branchTimeZone))}.</p>
+                      )}
+                      {tooFarStart(startDateValue, branchTimeZone) && (
+                        <p role="alert" className="text-xs text-destructive" data-testid="start-too-far">The start date can be at most {MAX_START_DAYS_AHEAD} days ahead. The latest is {formatDate(latestEnrollStart(branchTimeZone))}.</p>
+                      )}
                       <FormMessage />
                     </FormItem>
                   )}
                 />
+                ) : (
+                  branchId ? (
+                    <p className="text-xs text-muted-foreground" data-testid="start-today-note">
+                      This membership starts today ({formatDate(branchToday(branchTimeZone))}). Choosing another start date needs the permission to set start dates.
+                    </p>
+                  ) : null
+                )}
+
+                {backdated && (
+                  <div className="space-y-1.5" data-testid="start-reason">
+                    <label htmlFor="enroll-start-reason" className="text-sm font-medium">
+                      {waiverOn ? 'Reason for the earlier start date and the waived joining fee *' : 'Reason for the earlier start date *'}
+                    </label>
+                    <Textarea id="enroll-start-reason" rows={2} maxLength={START_REASON_MAX} value={startReason} onChange={(e) => setStartReason(e.target.value)} />
+                    <div className="flex justify-between gap-2 text-xs text-muted-foreground">
+                      <span>{startReasonProblem(startReason) ?? ''}</span>
+                      <span data-testid="start-reason-count">{startReason.length}/{START_REASON_MAX}</span>
+                    </div>
+                  </div>
+                )}
 
                 {mayManageGenderAt(branchId) && (
                   <GymGenderSelect id="enroll-gym-gender" value={enrollGender} scope={enrollScope} onChange={setEnrollGender} />
@@ -658,12 +759,19 @@ export default function MembersPage() {
                     currency={activePlans.find((p) => p.id === planId)?.currency}
                     memberId={foundUser?.id}
                     accountManaged={isAccountManaged(foundUser)}
-                    newMember={foundUser ? undefined : { fullName: quoteName ?? '', gymGender: isGymGender(enrollGender) && mayManageGenderAt(branchId) ? enrollGender : null }}
+                    newMember={foundUser ? undefined : { ...quotedIdentity, fullName: quotedIdentity.fullName ?? '', gymGender: isGymGender(enrollGender) && mayManageGenderAt(branchId) ? enrollGender : null }}
                     mayConcede={holdsAtBranch(organization, branchId, DISCOUNT_APPLY_PERMISSION)}
                     mayWaive={holdsAtBranch(organization, branchId, WAIVE_JOINING_FEE_PERMISSION)}
                     mayAttachReferral={holdsAtBranch(organization, branchId, REFERRALS_ATTACH)}
                     organizationId={organization?.organizationId ?? null}
-                    onChange={setQuoteSel}
+                    startDate={quoteStartDate}
+                    pastStart={pastStart}
+                    startBlocked={startBlocked}
+                    reason={startReason}
+                    onReasonChange={setStartReason}
+                    onWaiverChange={setWaiverOn}
+                    onPendingChange={setQuotePending}
+                    onChange={(sel) => { if (sel) quoteSeen.current = true; setQuoteSel(sel) }}
                   />
                 )}
 
@@ -698,7 +806,7 @@ export default function MembersPage() {
 
                 <DialogFooter>
                   <Button type="button" variant="outline" onClick={() => setEnrollOpen(false)}>Cancel</Button>
-                  <Button type="submit" loading={enrollMutation.isPending}>
+                  <Button type="submit" loading={enrollMutation.isPending} disabled={(backdated && !!startReasonProblem(startReason)) || tooOldStart(startDateValue, branchTimeZone) || tooFarStart(startDateValue, branchTimeZone)}>
                     <Users className="h-4 w-4 mr-2" />
                     Enroll Member
                   </Button>
