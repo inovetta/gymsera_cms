@@ -40,7 +40,8 @@ const wrap = (node: React.ReactElement) =>
 
 function Harness({ mayWaive }: { mayWaive: boolean }) {
   const [waive, setWaive] = React.useState(false)
-  return <ChargeBreakdown planId="p1" branchId="b1" userId="u1" mayWaive={mayWaive} waive={waive} onWaiveChange={setWaive} />
+  const [reason, setReason] = React.useState('')
+  return <ChargeBreakdown planId="p1" branchId="b1" userId="u1" mayWaive={mayWaive} waive={waive} onWaiveChange={setWaive} reason={reason} onReasonChange={setReason} />
 }
 
 beforeEach(() => answer(NEW))
@@ -54,9 +55,14 @@ describe('NEW-407: breakdown', () => {
     expect(screen.getByText(/new member: joining fee .*1,500 will be charged/i)).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('switch', { name: /waive joining fee/i }))
+    // The server refuses a waiver without a reason: nothing waived is asked for until one is typed.
+    expect(screen.getByTestId('waive-reason-needed')).toBeInTheDocument()
+    expect(preview).not.toHaveBeenCalledWith(expect.objectContaining({ waiveJoiningFee: true }))
+    fireEvent.change(screen.getByLabelText(/Reason/), { target: { value: 'Returning member, fee waived' } })
     await waitFor(() => expect(screen.getByTestId('charge-total')).toHaveTextContent('2,750'))
     expect(screen.queryByText(/will be charged/i)).not.toBeInTheDocument()
-    expect(preview).toHaveBeenCalledWith(expect.objectContaining({ userId: 'u1', waiveJoiningFee: true }))
+    expect(preview).toHaveBeenCalledWith(expect.objectContaining({ userId: 'u1', waiveJoiningFee: true, reason: 'Returning member, fee waived' }))
+    expect(preview).not.toHaveBeenCalledWith(expect.objectContaining({ waiveJoiningFee: true, reason: '' }))
   })
 
   it('no switch without the permission', async () => {
@@ -92,10 +98,10 @@ describe('NEW-407: approving a membership payment', () => {
     fireEvent.click(await screen.findByTitle('Approve'))
     expect(action).not.toHaveBeenCalled()
     fireEvent.click(await screen.findByRole('switch', { name: /waive joining fee/i }))
-    await waitFor(() => expect(screen.getByTestId('charge-total')).toHaveTextContent('2,750'))
     // The server refuses a waiver without a reason of 10 to 500 characters: the button waits for one.
     expect(screen.getByRole('button', { name: 'Approve payment' })).toBeDisabled()
     fireEvent.change(screen.getByLabelText(/Reason/), { target: { value: 'Returning member, fee waived' } })
+    await waitFor(() => expect(screen.getByTestId('charge-total')).toHaveTextContent('2,750'))
     fireEvent.click(screen.getByRole('button', { name: 'Approve payment' }))
     await waitFor(() => expect(action).toHaveBeenCalledWith('pay-1', { action: 'verify', waiveJoiningFee: true, reason: 'Returning member, fee waived' }))
   })

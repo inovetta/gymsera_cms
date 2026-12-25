@@ -61,7 +61,7 @@ import { enrollIdentity, identityKey } from '@/lib/members/enroll-identity'
 import {
   ENROLL_MAX_DAYS_BACK, MAX_START_DAYS_AHEAD, START_REASON_MAX, branchToday, earliestEnrollStart, isBackdatedStart, latestEnrollStart, startReasonProblem, tooFarStart, tooOldStart,
 } from '@/lib/subscriptions/start-date'
-import { enrollStartDateError } from '@/lib/subscriptions/allowed-actions'
+import { enrollStartDateError, reasonError } from '@/lib/subscriptions/allowed-actions'
 import { SET_START_DATE_PERMISSION } from '@/lib/subscriptions/start-date'
 
 const enrollSchema = z.object({
@@ -195,9 +195,9 @@ export default function MembersPage() {
         pricingOptionId: quoteSel.pricingOptionId, membershipType: quoteSel.membershipType, quoteId: quoteSel.quoteId,
         ...(quoteSel.waiverReason ? { waiveJoiningFee: true } : {}),
       }
-        : waiveFor === chargeKey(values.planId, values.branchId) ? { waiveJoiningFee: true } : {}),
+        : legacyWaive(values.planId, values.branchId) ? { waiveJoiningFee: true } : {}),
       // The quote and this call carry the very same text: the one the price was worked out with.
-      ...(quoteSel ? (quoteSel.reason ? { reason: quoteSel.reason } : {}) : backdated ? { reason: startReason.trim() } : {}),
+      ...(quoteSel ? (quoteSel.reason ? { reason: quoteSel.reason } : {}) : backdated || legacyWaive(values.planId, values.branchId) ? { reason: startReason.trim() } : {}),
       // Without these the server records an added member's money as Verified.
       ...enrollCollectionFields(organization, values.branchId, receivedBy),
       })
@@ -225,6 +225,8 @@ export default function MembersPage() {
   })
 
   const chargeKey = (planId: string, branchId: string) => `${planId}|${branchId}|${foundUser?.id ?? ''}`
+  /** A waiver on the path with no staff quote (a plan without pricing options). The server needs its reason (the one `startReason`). */
+  const legacyWaive = (planId: string, branchId: string) => quoteOptions.length === 0 && waiveFor === chargeKey(planId, branchId)
 
   const resetEnrollDialog = () => {
     form.reset()
@@ -271,6 +273,10 @@ export default function MembersPage() {
       form.setError('startDate', { message: `The start date can be at most ${ENROLL_MAX_DAYS_BACK} days back.` }); return
     }
     if (isBackdatedStart(chosenStartDate(values), branchTimeZone) && startReasonProblem(startReason)) return
+    if (legacyWaive(values.planId, values.branchId) && reasonError(startReason)) {
+      toast({ title: 'Reason needed', description: 'Say why the joining fee is waived: a reason of at least 10 characters.', variant: 'destructive' })
+      return
+    }
     if (identityPending || quoteStale || (!quoteSel && quotePending && quoteSeen.current)) {
       toast({ title: 'Updating the price', description: 'The price is being worked out again for the details you entered. Wait a moment, then add the member.', variant: 'destructive' })
       return
@@ -784,6 +790,8 @@ export default function MembersPage() {
                     mayWaive={holdsAtBranch(organization, branchId, WAIVE_JOINING_FEE_PERMISSION)}
                     waive={waiveFor === chargeKey(planId, branchId)}
                     onWaiveChange={(on) => setWaiveFor(on ? chargeKey(planId, branchId) : null)}
+                    reason={startReason}
+                    onReasonChange={backdated ? undefined : setStartReason}
                   />
                 )}
 
@@ -806,7 +814,7 @@ export default function MembersPage() {
 
                 <DialogFooter>
                   <Button type="button" variant="outline" onClick={() => setEnrollOpen(false)}>Cancel</Button>
-                  <Button type="submit" loading={enrollMutation.isPending} disabled={(backdated && !!startReasonProblem(startReason)) || tooOldStart(startDateValue, branchTimeZone) || tooFarStart(startDateValue, branchTimeZone)}>
+                  <Button type="submit" loading={enrollMutation.isPending} disabled={(backdated && !!startReasonProblem(startReason)) || (legacyWaive(planId, branchId) && !!reasonError(startReason)) || tooOldStart(startDateValue, branchTimeZone) || tooFarStart(startDateValue, branchTimeZone)}>
                     <Users className="h-4 w-4 mr-2" />
                     Enroll Member
                   </Button>
