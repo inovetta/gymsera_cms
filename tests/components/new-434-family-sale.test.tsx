@@ -66,7 +66,7 @@ beforeEach(() => {
   vi.spyOn(actionsApi, 'available').mockImplementation(async () => ok({ actions: tiers }) as never)
   vi.spyOn(familyApi, 'listPlans').mockResolvedValue(av({ plans: [PLAN] }) as never)
   vi.spyOn(organizationsApi, 'getMembers').mockResolvedValue(ok({ members: [{ id: 'u1', fullName: 'Ali Raza', email: 'ali@example.test', status: 'ACTIVE' }] }) as never)
-  vi.spyOn(plansApi, 'getHostPlans').mockResolvedValue(ok({ plans: [{ id: 'p1', name: 'Gold', pricingOptions: [{ id: 'po1', membershipType: 'FAMILY', status: 'ACTIVE', displayName: 'Family', durationLabel: '1 month' }] }] }) as never)
+  vi.spyOn(plansApi, 'getHostPlans').mockResolvedValue(ok({ plans: [{ id: 'p1', name: 'Gold', status: 'ACTIVE', pricingOptions: [{ id: 'po1', membershipType: 'FAMILY', status: 'ACTIVE', displayName: 'Family', durationLabel: '1 month' }] }] }) as never)
 })
 afterEach(() => { cleanup(); vi.restoreAllMocks(); toast.mockClear() })
 

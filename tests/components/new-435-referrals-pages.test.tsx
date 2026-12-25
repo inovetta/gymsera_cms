@@ -282,7 +282,7 @@ describe('NEW-435: programme', () => {
     id: 'pr1', businessId: 'g1', branchId: null, enabled: true, defaultDiscount: { type: 'PERCENT', value: 10, maxDiscountAmount: 500 },
     totalLimit: 20, yearlyLimit: 5, invitationValidityDays: 14, eligiblePricingOptionIds: ['o1'], ...over,
   })
-  const plan = { id: 'pl1', name: 'Premium', branchId: 'branch-1', pricingOptions: [
+  const plan = { id: 'pl1', name: 'Premium', status: 'ACTIVE', branchId: 'branch-1', pricingOptions: [
     { id: 'o1', status: 'ACTIVE', membershipType: 'INDIVIDUAL', durationUnit: 'MONTH', durationValue: 1, price: '4000', displayName: 'Monthly' },
     { id: 'o2', status: 'ACTIVE', membershipType: 'FAMILY', durationUnit: 'MONTH', durationValue: 1, price: '7000', displayName: 'Family' },
   ] }
