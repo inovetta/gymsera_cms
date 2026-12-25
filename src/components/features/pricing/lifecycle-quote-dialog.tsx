@@ -12,6 +12,7 @@ import { PriceLines } from '@/components/features/pricing/price-lines'
 import { staffQuoteApi } from '@/lib/api/pricing'
 import { REQUEST_TYPE, actionsApi, refusedForPermission, routeFor } from '@/lib/pricing/approval-tier'
 import { plansApi } from '@/lib/api/plans'
+import { isSellablePlan, planChoiceLabel } from '@/lib/plans/plan-choice'
 import { isRequoteError, pricingErrorMessage } from '@/lib/pricing/errors'
 import { activeOptions, optionTitle } from '@/lib/pricing/options'
 import { formatCurrency, formatDate } from '@/lib/utils'
@@ -49,7 +50,7 @@ export function LifecycleQuoteDialog({ open, onOpenChange, kind, subscriptionId,
   const { toast } = useToast()
   const queryClient = useQueryClient()
   const plansQuery = useQuery({ queryKey: ['host-plans'], queryFn: () => plansApi.getHostPlans(), enabled: open })
-  const plans = (plansQuery.data?.data?.plans ?? []).filter((p) => p.status === 'ACTIVE' && !p.isDeactivated)
+  const plans = (plansQuery.data?.data?.plans ?? []).filter(isSellablePlan)
   const targetPlan = plans.find((p) => p.id === (planId === KEEP ? currentPlanId : planId))
   const options = targetPlan ? activeOptions(targetPlan) : []
 
@@ -126,7 +127,7 @@ export function LifecycleQuoteDialog({ open, onOpenChange, kind, subscriptionId,
               <SelectTrigger id="lq-plan" aria-label="Plan"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value={KEEP}>Choose the plan for me</SelectItem>
-                {plans.map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
+                {plans.map((p) => <SelectItem key={p.id} value={p.id}>{planChoiceLabel(p, plans)}</SelectItem>)}
               </SelectContent>
             </Select>
           </div>

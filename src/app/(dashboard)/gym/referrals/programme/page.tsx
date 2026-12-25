@@ -11,6 +11,7 @@ import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import { plansApi } from '@/lib/api/plans'
+import { isSellablePlan, planChoiceLabel } from '@/lib/plans/plan-choice'
 import { referralsApi, type ProgrammeBody, type ProgrammeRead, type ReferralDiscountType } from '@/lib/api/referrals'
 import { referralErrorMessage } from '@/lib/referrals/errors'
 import { activeOptions, optionName } from '@/lib/pricing/options'
@@ -152,8 +153,9 @@ function ProgrammeBodyView() {
   const { reset } = save
   useEffect(() => { reset() }, [scope, reset])
 
-  const optionChoices = (plans.data?.data?.plans ?? []).flatMap((plan) =>
-    activeOptions(plan).filter((o) => o.membershipType === 'INDIVIDUAL').map((o) => ({ id: o.id, label: `${plan.name} · ${optionName(o)}` })))
+  const sellablePlans = (plans.data?.data?.plans ?? []).filter(isSellablePlan)
+  const optionChoices = sellablePlans.flatMap((plan) =>
+    activeOptions(plan).filter((o) => o.membershipType === 'INDIVIDUAL').map((o) => ({ id: o.id, label: `${planChoiceLabel(plan, sellablePlans)} · ${optionName(o)}` })))
   const data = read.data?.data
 
   return (

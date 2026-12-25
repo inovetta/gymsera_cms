@@ -90,7 +90,7 @@ export function FamilySalePanel() {
   const attempt = useRef<{ fingerprint: string; key: string } | null>(null)
 
   const plans = useQuery({ queryKey: ['family-sale-plans', branchId], queryFn: () => familyApi.listPlans({ branchId, status: 'ACTIVE', forSale: true }), enabled: !!branchId, retry: false })
-  const planList = plans.data?.data?.plans ?? []
+  const planList = (plans.data?.data?.plans ?? []).filter((p) => p.status === 'ACTIVE')
   const plan = planList.find((p) => p.id === planId)
   const tiers = useQuery({ queryKey: ['family-tier', branchId], queryFn: () => actionsApi.available(branchId), enabled: !!branchId, staleTime: 60_000, retry: false })
 
