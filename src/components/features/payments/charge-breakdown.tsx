@@ -9,6 +9,7 @@ import { subscriptionsApi } from '@/lib/api/subscriptions'
 import { readCharge, type QuotedCharge } from '@/lib/payments/charge'
 import { formatMinor, toMinor } from '@/lib/money'
 import { PriceLines } from '@/components/features/pricing/price-lines'
+import { useDebounce } from '@/hooks/use-debounce'
 
 interface ChargeBreakdownProps {
   planId?: string
@@ -45,9 +46,10 @@ function WaiverReason({ id, value, onChange }: { id: string; value: string; onCh
   )
 }
 
-const useCharge = (params: { planId?: string; branchId?: string; userId?: string; waive: boolean; enabled: boolean }) =>
+/** `reason` goes with every waived preview (the server refuses a waiver without one, 10 to 500 characters). */
+const useCharge = (params: { planId?: string; branchId?: string; userId?: string; waive: boolean; reason?: string; enabled: boolean }) =>
   useQuery({
-    queryKey: ['charge-preview', params.planId, params.branchId, params.userId ?? null, params.waive],
+    queryKey: ['charge-preview', params.planId, params.branchId, params.userId ?? null, params.waive, params.waive ? params.reason ?? '' : null],
     queryFn: async () =>
       readCharge(
         (
@@ -55,7 +57,7 @@ const useCharge = (params: { planId?: string; branchId?: string; userId?: string
             planId: params.planId!,
             branchId: params.branchId,
             ...(params.userId ? { userId: params.userId } : {}),
-            ...(params.waive ? { waiveJoiningFee: true } : {}),
+            ...(params.waive ? { waiveJoiningFee: true, reason: (params.reason ?? '').trim() } : {}),
           })
         ).data
       ),
@@ -71,7 +73,10 @@ export function ChargeBreakdown({
 }: ChargeBreakdownProps) {
   const switchId = useId()
   const base = useCharge({ planId, branchId, userId, waive: false, enabled: !quoted })
-  const waived = useCharge({ planId, branchId, userId, waive: true, enabled: waive && !quoted })
+  // A waived amount is asked for only once the reason is valid: without one the server refuses the waiver.
+  const settledReason = useDebounce(reason.trim(), 400)
+  const reasonReady = !reasonError(settledReason) && settledReason.length <= MAX_REASON_LENGTH
+  const waived = useCharge({ planId, branchId, userId, waive: true, reason: settledReason, enabled: waive && !quoted && reasonReady })
 
   const money = (amount: number | string) => formatMinor(toMinor(amount), currency || 'PKR')
   const recorded = toMinor(recordedAmount)
@@ -145,6 +150,7 @@ export function ChargeBreakdown({
         </div>
       )}
       {onlineNote && <p className="text-xs text-muted-foreground" data-testid="waive-online-note">{WAIVE_ONLINE_NOTE}</p>}
+      {offerWaive && waive && !reasonReady && <p className="text-xs text-muted-foreground" data-testid="waive-reason-needed">Give the reason to see the amount without the joining fee.</p>}
       {offerWaive && waive && onReasonChange && <WaiverReason id={`${switchId}-reason`} value={reason} onChange={onReasonChange} />}
     </div>
   )
