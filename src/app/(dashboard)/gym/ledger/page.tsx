@@ -41,6 +41,7 @@ import { Payment } from '@/types'
 import { ApprovalOutcome, readApprovalOutcome } from '@/lib/api/approvals'
 import { newIdempotencyKey } from '@/lib/api/idempotency'
 import { describeRequestError } from '@/lib/api/request-errors'
+import { knownPricingError } from '@/lib/pricing/errors'
 import { formatMoney, parseAmountInput, toApiAmount, toMinor } from '@/lib/money'
 import { formatDate } from '@/lib/utils'
 import { holdsAtBranch, holdsPermission } from '@/lib/access/menu'
@@ -311,7 +312,7 @@ export default function LedgerPage() {
         queryClient.invalidateQueries({ queryKey: [key] })
       }
     },
-    onError: (error) => toast({ title: 'Could not verify the payment', description: describeRequestError(error, 'Reload the ledger and try again.'), variant: 'destructive' }),
+    onError: (error) => toast({ title: 'Could not verify the payment', description: knownPricingError(error) ?? describeRequestError(error, 'Reload the ledger and try again.'), variant: 'destructive' }),
   })
 
   // A membership payment is approved through the same dialog as on Payments (joining fee, start date).

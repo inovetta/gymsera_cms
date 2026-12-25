@@ -10,6 +10,7 @@ import { ScrollDialog, ScrollDialogBody, ScrollDialogFooter, ScrollDialogHeader,
 import { PriceLines } from '@/components/features/pricing/price-lines'
 import { pricingApi } from '@/lib/api/pricing'
 import { describeRequestError } from '@/lib/api/request-errors'
+import { knownPricingError } from '@/lib/pricing/errors'
 import { formatCurrency, formatDate } from '@/lib/utils'
 import { optionTitle } from '@/lib/pricing/options'
 import type { PricingOption } from '@/lib/pricing/types'
@@ -56,7 +57,7 @@ export function PreviewDialog({ open, onOpenChange, planId, planBranchId, option
           </div>
         )}
         {query.isLoading && <Skeleton className="h-28 w-full" />}
-        {query.error && <p role="alert" className="text-sm text-destructive">{describeRequestError(query.error, 'The preview could not be loaded.')}</p>}
+        {query.error && <p role="alert" className="text-sm text-destructive">{knownPricingError(query.error) ?? describeRequestError(query.error, 'The preview could not be loaded.')}</p>}
         {preview && (
           <div className="space-y-3" data-testid="pricing-preview">
             <PriceLines lines={preview.lines ?? []} taxLine={preview.taxLine} total={preview.total} currency={currency} testIdPrefix="preview-line" />

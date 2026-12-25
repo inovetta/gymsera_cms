@@ -22,6 +22,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form'
 import { organizationsApi } from '@/lib/api/organizations'
 import { plansApi } from '@/lib/api/plans'
+import { useBranchNames } from '@/hooks/use-branch-names'
+import { isSellablePlan, planChoiceLabel } from '@/lib/plans/plan-choice'
 import { OrganizationMember, MembershipDisplayStatus, User } from '@/types'
 import { formatDate, getInitials } from '@/lib/utils'
 import { useDebounce } from '@/hooks/use-debounce'
@@ -162,6 +164,7 @@ export default function MembersPage() {
     queryFn: () => organizationsApi.getBranches(),
   })
 
+  const branchNames = useBranchNames()
   const { data: plansData } = useQuery({
     queryKey: ['host-plans'],
     queryFn: () => plansApi.getHostPlans(),
@@ -310,7 +313,7 @@ export default function MembersPage() {
     }
   }
 
-  const activePlans = (plansData?.data?.plans ?? []).filter((p) => p.status === 'ACTIVE')
+  const activePlans = (plansData?.data?.plans ?? []).filter(isSellablePlan)
   const branches = branchesData?.data?.branches ?? []
   const planId = form.watch('planId')
   // NEW-432: every plan with an ACTIVE individual option is sold through the server's quote (one option
@@ -675,7 +678,7 @@ export default function MembersPage() {
                           </FormControl>
                           <SelectContent>
                             {activePlans.map((p) => (
-                              <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>
+                              <SelectItem key={p.id} value={p.id}>{planChoiceLabel(p, activePlans, { branchNames })}</SelectItem>
                             ))}
                           </SelectContent>
                         </Select>

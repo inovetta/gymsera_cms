@@ -28,8 +28,12 @@ export interface UpdatePlanPayload extends Partial<Omit<CreatePlanPayload, 'bran
 
 export const plansApi = {
   /** With `branchId`: that branch's plans plus the gym-wide ones (what the mobile listing editor shows). */
-  getHostPlans: async (branchId?: string, audience?: PlanAudience): Promise<ApiResponse<{ plans: MembershipPlan[] }> & { meta?: { genderScope?: 'WOMEN' | 'MEN' | null } }> => {
-    const params = { ...(branchId ? { branchId } : {}), ...(audience ? { audience } : {}) }
+  /**
+   * Without `includeInactive` the server lists plans that can be SOLD (Active, not archived): that is what every picker sends.
+   * Screens that manage or display plans send `includeInactive: true` so Inactive and draft plans show (archived never do).
+   */
+  getHostPlans: async (branchId?: string, audience?: PlanAudience, opts: { includeInactive?: boolean } = {}): Promise<ApiResponse<{ plans: MembershipPlan[] }> & { meta?: { genderScope?: 'WOMEN' | 'MEN' | null } }> => {
+    const params = { ...(branchId ? { branchId } : {}), ...(audience ? { audience } : {}), ...(opts.includeInactive ? { includeInactive: true } : {}) }
     const { data } = await apiClient.get('/membership-plans/host', { params: Object.keys(params).length ? params : undefined })
     return data
   },

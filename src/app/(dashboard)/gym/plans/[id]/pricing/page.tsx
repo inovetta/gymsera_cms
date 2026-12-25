@@ -51,7 +51,7 @@ export default function ManagePricingPage() {
   const [previewing, setPreviewing] = useState<PricingOption | null>(null)
   const [dialogError, setDialogError] = useState<string | null>(null)
 
-  const { data, isLoading, error, refetch } = useQuery({ queryKey: ['plans'], queryFn: () => plansApi.getHostPlans() })
+  const { data, isLoading, error, refetch } = useQuery({ queryKey: ['plans'], queryFn: () => plansApi.getHostPlans(undefined, undefined, { includeInactive: true }) })
   const { data: branchesData } = useQuery({ queryKey: ['branches'], queryFn: () => organizationsApi.getBranches() })
   const branches = (branchesData?.data?.branches ?? []).filter((b) => (b.status || '').toUpperCase() === 'ACTIVE')
   const plan = (data?.data?.plans ?? []).find((p) => p.id === planId)

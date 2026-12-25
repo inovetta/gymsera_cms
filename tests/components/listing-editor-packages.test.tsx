@@ -23,7 +23,7 @@ describe('Listing editor: Packages & Pricing', () => {
       planFixture({ id: 'plan-2', name: 'Old', status: 'INACTIVE' }),
     ])
     expect(await screen.findByTestId('summary-packages')).toHaveTextContent('1 package')
-    expect(getPlans).toHaveBeenCalledWith('branch-1')
+    expect(getPlans).toHaveBeenCalledWith('branch-1', undefined, { includeInactive: true })
   })
 
   it('lists the package with its price and links to the Plans page to change it', async () => {

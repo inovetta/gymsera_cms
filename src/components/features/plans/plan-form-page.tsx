@@ -52,7 +52,7 @@ export function PlanFormPage({ planId }: { planId?: string }) {
   const queryClient = useQueryClient()
   const editing = !!planId
 
-  const plansQuery = useQuery({ queryKey: ['plans'], queryFn: () => plansApi.getHostPlans() })
+  const plansQuery = useQuery({ queryKey: ['plans'], queryFn: () => plansApi.getHostPlans(undefined, undefined, { includeInactive: true }) })
   const { data: branchesData } = useQuery({ queryKey: ['branches'], queryFn: () => organizationsApi.getBranches() })
   const branches = branchesData?.data?.branches ?? []
   const activeBranches = branches.filter((b) => (b.status || '').toUpperCase() === 'ACTIVE')

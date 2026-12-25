@@ -7,6 +7,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Label } from '@/components/ui/label'
 import { approvalsApi } from '@/lib/api/approvals'
 import { describeRequestError } from '@/lib/api/request-errors'
+import { knownPricingError } from '@/lib/pricing/errors'
 import { useToast } from '@/hooks/use-toast'
 import { COLLECTION_METHODS } from './record-collection-dialog'
 
@@ -68,7 +69,7 @@ function Body({ requestId, onClose }: { requestId: string; onClose: () => void }
       </div>
       {mutation.isError && (
         <p className="text-sm font-medium text-destructive" role="alert">
-          {describeRequestError(mutation.error, 'It was not marked as collected. Try again.')}
+          {knownPricingError(mutation.error) ?? describeRequestError(mutation.error, 'It was not marked as collected. Try again.')}
         </p>
       )}
       <DialogFooter>

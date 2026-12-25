@@ -44,7 +44,7 @@ const mount = (node: React.ReactElement, context: MyContext = MANAGER) => {
 
 beforeEach(() => {
   vi.spyOn(organizationsApi, 'getMine').mockResolvedValue(ok({ organization: { status: 'ACTIVE' } }) as never)
-  vi.spyOn(plansApi, 'getHostPlans').mockResolvedValue(ok({ plans: [{ id: 'p1', name: 'Gold', pricingOptions: [
+  vi.spyOn(plansApi, 'getHostPlans').mockResolvedValue(ok({ plans: [{ id: 'p1', name: 'Gold', status: 'ACTIVE', pricingOptions: [
     { id: 'po1', membershipType: 'FAMILY', status: 'ACTIVE', displayName: 'Family 1 month', durationLabel: '1 month' },
     { id: 'po2', membershipType: 'INDIVIDUAL', status: 'ACTIVE', displayName: 'Single' },
     { id: 'po3', membershipType: 'FAMILY', status: 'INACTIVE', displayName: 'Old family' },
