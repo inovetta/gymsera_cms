@@ -11,6 +11,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { revenueApi, type MembershipRevenueParams } from '@/lib/api/pricing'
 import { plansApi } from '@/lib/api/plans'
+import { useBranchNames } from '@/hooks/use-branch-names'
 import { planChoiceLabel } from '@/lib/plans/plan-choice'
 import { describeRequestError } from '@/lib/api/request-errors'
 import { audienceFilterChoices, scopeFromPlanList } from '@/lib/pricing/audience'
@@ -50,11 +51,12 @@ export function MembershipRevenueSection({ branchId, enabled }: { branchId?: str
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
 
-  const plansQuery = useQuery({ queryKey: ['plans'], queryFn: () => plansApi.getHostPlans(), enabled })
+  const branchNames = useBranchNames(enabled)
+  const plansQuery = useQuery({ queryKey: ['plans'], queryFn: () => plansApi.getHostPlans(undefined, undefined, { includeInactive: true }), enabled })
   const audiences = audienceFilterChoices(scopeFromPlanList(plansQuery.data))
   // A report may still find old sales: inactive plans stay in the list, labelled.
   const reportPlans = (plansQuery.data?.data?.plans ?? []).filter((p) => !branchId || !p.branchId || p.branchId === branchId)
-  const optionChoices = reportPlans.flatMap((p) => optionsOf(p).map((o) => ({ id: o.id, label: `${planChoiceLabel(p, reportPlans, { markInactive: true })} · ${optionTitle(o)}` })))
+  const optionChoices = reportPlans.flatMap((p) => optionsOf(p).map((o) => ({ id: o.id, label: `${planChoiceLabel(p, reportPlans, { markInactive: true, branchNames })} · ${optionTitle(o)}` })))
 
   const valueNum = value.trim() === '' ? undefined : Number(value)
   const valueOk = valueNum === undefined || (Number.isInteger(valueNum) && valueNum >= 1)

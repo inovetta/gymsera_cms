@@ -22,6 +22,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form'
 import { organizationsApi } from '@/lib/api/organizations'
 import { plansApi } from '@/lib/api/plans'
+import { useBranchNames } from '@/hooks/use-branch-names'
 import { isSellablePlan, planChoiceLabel } from '@/lib/plans/plan-choice'
 import { OrganizationMember, MembershipDisplayStatus, User } from '@/types'
 import { formatDate, getInitials } from '@/lib/utils'
@@ -163,6 +164,7 @@ export default function MembersPage() {
     queryFn: () => organizationsApi.getBranches(),
   })
 
+  const branchNames = useBranchNames()
   const { data: plansData } = useQuery({
     queryKey: ['host-plans'],
     queryFn: () => plansApi.getHostPlans(),
@@ -676,7 +678,7 @@ export default function MembersPage() {
                           </FormControl>
                           <SelectContent>
                             {activePlans.map((p) => (
-                              <SelectItem key={p.id} value={p.id}>{planChoiceLabel(p, activePlans)}</SelectItem>
+                              <SelectItem key={p.id} value={p.id}>{planChoiceLabel(p, activePlans, { branchNames })}</SelectItem>
                             ))}
                           </SelectContent>
                         </Select>

@@ -1,4 +1,5 @@
 import { httpStatus, plainRequestError, serverCode } from '@/lib/api/request-errors'
+import { PLAN_NOT_AVAILABLE_COPY } from '@/lib/plans/plan-unavailable'
 
 /**
  * NEW-432: plain words for the pricing, audience and quote refusals (contract §6 and §8). Matched on the
@@ -9,6 +10,7 @@ import { httpStatus, plainRequestError, serverCode } from '@/lib/api/request-err
 export const ELIGIBILITY_ERROR_COPY: Record<string, string> = {
   plan_audience_mismatch: "This member doesn't match who the plan is for. Pick a plan that suits them.",
   profile_gender_required: "This plan is for one gender and the member's gender isn't recorded. Set the member's gender, then try again.",
+  plan_not_available: PLAN_NOT_AVAILABLE_COPY,
   gender_lookup_unavailable: "We couldn't check this member's gender just now, so nothing was changed. Please try again in a moment.",
 }
 

@@ -12,9 +12,10 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import { plansApi } from '@/lib/api/plans'
 import { isSellablePlan, planChoiceLabel } from '@/lib/plans/plan-choice'
+import { useBranchNames } from '@/hooks/use-branch-names'
 import { referralsApi, type ProgrammeBody, type ProgrammeRead, type ReferralDiscountType } from '@/lib/api/referrals'
 import { referralErrorMessage } from '@/lib/referrals/errors'
-import { activeOptions, optionName } from '@/lib/pricing/options'
+import { optionName, optionsOf } from '@/lib/pricing/options'
 import { useReferralAccess } from '@/hooks/use-referral-access'
 import { useToast } from '@/hooks/use-toast'
 
@@ -29,7 +30,7 @@ const optionalInt = (v: string) => v.trim() === '' || (/^\d+$/.test(v.trim()) &&
 function ProgrammeForm({ scopeBranchId, read, optionChoices, saving, error, onSave }: {
   scopeBranchId: string
   read: ProgrammeRead
-  optionChoices: { id: string; label: string }[]
+  optionChoices: { id: string; label: string; inactive?: boolean }[]
   saving: boolean
   error: string | null
   onSave: (body: ProgrammeBody) => void
@@ -115,7 +116,8 @@ function ProgrammeForm({ scopeBranchId, read, optionChoices, saving, error, onSa
             <ul className="grid gap-1 sm:grid-cols-2">
               {optionChoices.map((o) => (
                 <li key={o.id}>
-                  <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="accent-primary" checked={picked.includes(o.id)} onChange={() => toggle(o.id)} />{o.label}</label>
+                  {/* An inactive option can be taken off, never added. */}
+                  <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="accent-primary" checked={picked.includes(o.id)} disabled={!!o.inactive && !picked.includes(o.id)} onChange={() => toggle(o.id)} />{o.label}</label>
                 </li>
               ))}
             </ul>
@@ -141,9 +143,10 @@ function ProgrammeBodyView() {
     enabled: access.view,
     retry: false,
   })
+  const branchNames = useBranchNames(access.view && access.manage)
   const plans = useQuery({
     queryKey: ['referral-plan-options', access.organizationId, scope],
-    queryFn: () => plansApi.getHostPlans(scope || undefined),
+    queryFn: () => plansApi.getHostPlans(scope || undefined, undefined, { includeInactive: true }),
     enabled: access.view && access.manage,
   })
   const save = useMutation({
@@ -153,9 +156,18 @@ function ProgrammeBodyView() {
   const { reset } = save
   useEffect(() => { reset() }, [scope, reset])
 
-  const sellablePlans = (plans.data?.data?.plans ?? []).filter(isSellablePlan)
-  const optionChoices = sellablePlans.flatMap((plan) =>
-    activeOptions(plan).filter((o) => o.membershipType === 'INDIVIDUAL').map((o) => ({ id: o.id, label: `${planChoiceLabel(plan, sellablePlans)} · ${optionName(o)}` })))
+  // Sellable plans offer their active individual options. An option already ticked on a plan or option that is no
+  // longer sellable stays in the list, labelled "(inactive)", so the owner can take it off; it is never offered to add.
+  const saved = read.data?.data?.programme?.eligiblePricingOptionIds ?? []
+  const allPlans = plans.data?.data?.plans ?? []
+  const sellablePlans = allPlans.filter(isSellablePlan)
+  const optionChoices = allPlans.flatMap((plan) =>
+    optionsOf(plan).filter((o) => o.membershipType === 'INDIVIDUAL').flatMap((o) => {
+      const live = isSellablePlan(plan) && o.status === 'ACTIVE'
+      if (!live && !saved.includes(o.id)) return []
+      const label = `${planChoiceLabel(plan, sellablePlans.includes(plan) ? sellablePlans : [...sellablePlans, plan], { branchNames })} · ${optionName(o)}`
+      return [{ id: o.id, label: live ? label : `${label} (inactive)`, inactive: !live }]
+    }))
   const data = read.data?.data
 
   return (

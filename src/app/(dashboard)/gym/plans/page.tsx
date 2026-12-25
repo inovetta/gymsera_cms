@@ -46,8 +46,10 @@ const durationColors: Record<string, string> = {
 const LAST_VISIBLE_PLAN = ERROR_COPY_FALLBACK.last_visible_plan.en
 const VISIBLE_PLAN_REQUIRED = ERROR_COPY_FALLBACK.visible_plan_required.en
 
-function PlanCard({ plan, tiers, onEdit, onPricing, onDelete, onToggle, onTogglePublic }: {
+function PlanCard({ plan, branchName, tiers, onEdit, onPricing, onDelete, onToggle, onTogglePublic }: {
   plan: MembershipPlan
+  /** The host list sends only `branchId`: the page looks the name up. */
+  branchName?: string
   /** What this person may do with this plan (from their permissions at its branch). */
   tiers: { update: PlanTier; archive: PlanTier; pricing: PlanTier }
   onEdit: (p: MembershipPlan) => void
@@ -121,7 +123,7 @@ function PlanCard({ plan, tiers, onEdit, onPricing, onDelete, onToggle, onToggle
           {plan.branchId ? (
             <>
               <GitBranch className="h-3.5 w-3.5 text-muted-foreground" />
-              <Badge variant="outline" className="text-xs">{plan.branch?.branchName ?? 'Branch-specific'}</Badge>
+              <Badge variant="outline" className="text-xs">{plan.branch?.branchName ?? branchName ?? 'Branch-specific'}</Badge>
             </>
           ) : (
             <Badge variant="secondary" className="text-xs">Gym-wide</Badge>
@@ -206,7 +208,7 @@ export default function PlansPage() {
   const [audienceFilter, setAudienceFilter] = useState<PlanAudience | 'all'>('all')
   const { data, isLoading, error: loadError, refetch } = useQuery({
     queryKey: ['plans'],
-    queryFn: () => plansApi.getHostPlans(),
+    queryFn: () => plansApi.getHostPlans(undefined, undefined, { includeInactive: true }),
   })
   // NEW-427: a restricted staff member sees only their audience and Everyone; the server says which (meta.genderScope).
   const filterChoices = audienceFilterChoices(scopeFromPlanList(data))
@@ -336,6 +338,7 @@ export default function PlansPage() {
               <PlanCard
                 key={plan.id}
                 plan={plan}
+                branchName={plan.branchId ? branches.find((b) => b.id === plan.branchId)?.branchName : undefined}
                 tiers={tiersFor(plan)}
                 onEdit={openEdit}
                 onPricing={openPricing}

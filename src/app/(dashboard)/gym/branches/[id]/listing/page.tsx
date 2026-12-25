@@ -55,7 +55,7 @@ export default function ListingEditorPage() {
 
   const plansQuery = useQuery({
     queryKey: ['listing-plans', branchId],
-    queryFn: () => plansApi.getHostPlans(branchId),
+    queryFn: () => plansApi.getHostPlans(branchId, undefined, { includeInactive: true }),
     enabled: access.manage && access.plans,
   })
   const plans = plansQuery.data?.data?.plans
