@@ -83,7 +83,11 @@ export default function FamilyDetailPage() {
                     <TableCell>{m.slotNumber ?? '—'}</TableCell>
                     <TableCell>{m.displayName ?? '—'}</TableCell>
                     <TableCell>{(m.relationship && RELATIONSHIP_LABEL[m.relationship]) || m.relationship || '—'}</TableCell>
-                    <TableCell>{SLOT_STATE_LABEL[m.state] ?? m.state}</TableCell>
+                    <TableCell>
+                      {m.state === 'NEEDS_DESK_COMPLETION'
+                        ? <Badge variant="warning" data-testid={`needs-desk-${m.familyMemberId}`}>{SLOT_STATE_LABEL[m.state]}</Badge>
+                        : (SLOT_STATE_LABEL[m.state] ?? m.state)}
+                    </TableCell>
                     <TableCell>{m.status ? FAMILY_STATUS_LABEL[m.status] ?? m.status : '—'}</TableCell>
                     <TableCell className="space-x-1 text-right">
                       {m.state === 'NEEDS_DESK_COMPLETION' && manage && access.createAt(family.branchId) && <Button size="sm" variant="ghost" onClick={() => setDialog({ kind: 'complete', member: m })}>Finish desk details</Button>}

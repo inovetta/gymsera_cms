@@ -20,6 +20,9 @@ import { approvalsApi, ApprovalRequest, APPROVALS_WAITING_KEY } from '@/lib/api/
 import { teamErrorMessage } from '@/lib/team/access'
 import { useToast } from '@/hooks/use-toast'
 import { cn } from '@/lib/utils'
+import { WaiverRequestsList, useWaiverRequests } from '@/components/features/waiver/waiver-requests-list'
+import { holdsPermission } from '@/lib/access/menu'
+import { useGymAccess } from '@/hooks/use-gym-access'
 import { MemberRefundRequests } from '@/components/features/refunds/member-refund-requests'
 import { UnverifiedBlockDialog } from '@/components/features/ledger/unverified-block-dialog'
 import { ledgerApi, readUnverifiedBlock, UnverifiedBlock } from '@/lib/api/ledger'
@@ -54,7 +57,7 @@ function ApprovalsPageContent() {
   const { toast } = useToast()
   const queryClient = useQueryClient()
   const searchParams = useSearchParams()
-  const [tab, setTab] = useState(['mine', 'refunds'].includes(searchParams?.get('tab') ?? '') ? searchParams!.get('tab')! : 'waiting')
+  const [tab, setTab] = useState(['mine', 'refunds', 'waivers'].includes(searchParams?.get('tab') ?? '') ? searchParams!.get('tab')! : 'waiting')
   const [rejectTarget, setRejectTarget] = useState<ApprovalRequest | null>(null)
   const [rejectReason, setRejectReason] = useState('')
   const [withdrawTarget, setWithdrawTarget] = useState<ApprovalRequest | null>(null)
@@ -133,6 +136,11 @@ function ApprovalsPageContent() {
   const waitingError = waitingQuery.error ? teamErrorMessage(waitingQuery.error) : null
   const canViewInbox = waitingError?.status !== 403
   const waitingCount = waitingQuery.data?.data?.length ?? 0
+  // Joining-fee waiver requests: only for someone who may decide them at a branch.
+  const { organization } = useGymAccess()
+  const mayDecideWaivers = holdsPermission(organization, 'payments.waive_joining_fee', 'branch')
+  const waiverQuery = useWaiverRequests(mayDecideWaivers)
+  const waiverCount = waiverQuery.data?.data?.requests?.length ?? 0
 
   const mineList = (
     <RequestList
@@ -181,6 +189,12 @@ function ApprovalsPageContent() {
                 )}
               </TabsTrigger>
               <TabsTrigger value="refunds">Member refunds</TabsTrigger>
+              {mayDecideWaivers && (
+                <TabsTrigger value="waivers">
+                  Joining-fee waivers
+                  {waiverCount > 0 && <Badge className="ml-2" aria-label={`${waiverCount} waiver requests`}>{waiverCount}</Badge>}
+                </TabsTrigger>
+              )}
               <TabsTrigger value="mine">Your requests</TabsTrigger>
             </TabsList>
             <TabsContent value="waiting" className="mt-4">
@@ -225,6 +239,11 @@ function ApprovalsPageContent() {
             <TabsContent value="refunds" className="mt-4">
               <MemberRefundRequests />
             </TabsContent>
+            {mayDecideWaivers && (
+              <TabsContent value="waivers" className="mt-4">
+                <WaiverRequestsList query={waiverQuery} />
+              </TabsContent>
+            )}
             <TabsContent value="mine" className="mt-4">
               {mineList}
             </TabsContent>

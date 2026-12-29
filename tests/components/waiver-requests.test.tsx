@@ -1,0 +1,483 @@
+import React from 'react'
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
+import { cleanup, render, screen, fireEvent, waitFor, within, act } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { RecordCollectionDialog } from '@/components/features/payments/record-collection-dialog'
+import { VerifyPaymentDialog } from '@/components/features/payments/verify-payment-dialog'
+import { WaiverRequestsList, useWaiverRequests } from '@/components/features/waiver/waiver-requests-list'
+import ApprovalsPage from '@/app/(dashboard)/gym/approvals/page'
+import FamilyDetailPage from '@/app/(dashboard)/gym/family/[id]/page'
+import { subscriptionsApi } from '@/lib/api/subscriptions'
+import { paymentsApi } from '@/lib/api/payments'
+import { familyApi } from '@/lib/api/family'
+import { approvalsApi } from '@/lib/api/approvals'
+import { organizationsApi } from '@/lib/api/organizations'
+import { ledgerApi } from '@/lib/api/ledger'
+import { waiverRequestsApi } from '@/lib/api/waiver-requests'
+import { meApi, MyContext } from '@/lib/api/me'
+import { WAIVER_COPY, WAIVER_ERROR_COPY, waiverErrorMessage } from '@/lib/waiver/copy'
+import { actionErrorMessage, type AllowedActions } from '@/lib/subscriptions/allowed-actions'
+import { ok } from '../fixtures/team'
+import { frontDeskContext, ownerContext, withPermissions } from '../fixtures/context'
+
+/**
+ * Joining-fee waiver requests (gymsera_be docs/changes/FRONT-DESK-WAIVER-REQUESTS.md): collection staff ask, an
+ * approver decides, the server applies it when the collection is recorded. Asking records no money.
+ */
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: vi.fn() }),
+  useParams: () => ({ id: 'f1' }),
+  usePathname: () => '/gym/family',
+  useSearchParams: () => ({ get: (key: string) => (key === 'tab' ? 'waivers' : null) }),
+}))
+vi.mock('next/link', () => ({ default: ({ href, children, ...r }: any) => <a href={href} {...r}>{children}</a> }))
+vi.mock('@/components/layout/header', () => ({ Header: () => <div /> }))
+const { toast } = vi.hoisted(() => ({ toast: vi.fn() }))
+vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast }) }))
+vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: { id: 'user-1', role: 'MEMBER' }, isPlatformAdmin: false, isGymHost: false }) }))
+globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} } as unknown as typeof ResizeObserver
+
+const yes = { allowed: true }
+const no = (reason = 'permission_denied') => ({ allowed: false, reason })
+const base = { recordCollection: yes, collectAndVerify: no(), verify: no(), reject: no(), activateWithoutPayment: no(), cancel: no(), setStartDate: no() }
+/** Front Desk: collects, may not waive. */
+const FRONT_DESK: AllowedActions = { ...base, waiveJoiningFee: no() }
+/** Owner on an ordinary membership: the direct switch. */
+const OWNER: AllowedActions = { ...base, collectAndVerify: yes, waiveJoiningFee: yes }
+/** A family payment: nobody waives it directly. */
+const FAMILY_OWNER: AllowedActions = { ...OWNER, waiveJoiningFee: no('family_quote_required') }
+
+const sub = { id: 's1', userId: 'u1', branchId: 'branch-1', membershipPlanId: 'p1', status: 'PENDING', startDate: '2027-01-08', endDate: '2027-02-08', user: { fullName: 'Ali Raza' }, plan: { name: 'Monthly' } }
+const payment = { id: 'pay-1', userId: 'u1', branchId: 'branch-1', status: 'PENDING', method: 'CASH', amount: 6500, currency: 'PKR', paymentFor: 'MEMBERSHIP', referenceEntityId: 's1', createdAt: '2027-01-08T08:00:00.000Z', user: { fullName: 'Ali Raza' } }
+const quote = (over: Record<string, unknown> = {}) => ({ planAmount: 5000, joiningFee: 1000, securityFee: 500, waivedAmount: 0, total: 6500, startDate: '2027-01-08', endDate: '2027-02-08', currency: 'PKR', ...over })
+const REASON = 'Returning member, fee waived by agreement'
+const apiError = (code: string, status = 422) => ({ response: { status, data: { success: false, message: 'raw server text 403', code } } })
+const request = (over: Record<string, unknown> = {}) => ({
+  id: 'w1', targetType: 'PAYMENT', targetId: 'pay-1', branchId: 'branch-1', status: 'PENDING', reason: REASON, requestedBy: 'u-desk',
+  requestedAt: new Date(Date.now() - 5 * 60_000).toISOString(), joiningFeeAmount: 1000, requester: { id: 'u-desk', name: 'Sana Malik' }, ...over,
+})
+
+let preview: ReturnType<typeof vi.spyOn>
+let create: ReturnType<typeof vi.spyOn>
+let action: ReturnType<typeof vi.spyOn>
+let detail: ReturnType<typeof vi.spyOn>
+
+beforeEach(() => {
+  detail = vi.spyOn(subscriptionsApi, 'getStaffSubscription')
+  preview = vi.spyOn(subscriptionsApi, 'collectionPreview').mockResolvedValue(ok(quote()) as never)
+  create = vi.spyOn(waiverRequestsApi, 'create').mockResolvedValue(ok({ request: request() }) as never)
+  action = vi.spyOn(paymentsApi, 'paymentAction').mockResolvedValue(ok({ payment }) as never)
+  vi.spyOn(paymentsApi, 'getPayment').mockResolvedValue(ok({ payment }) as never)
+  vi.spyOn(familyApi, 'listFamilies').mockResolvedValue(ok({ families: [] }) as never)
+  vi.spyOn(organizationsApi, 'getMine').mockResolvedValue(ok({ organization: { status: 'ACTIVE' } }) as never)
+  vi.spyOn(organizationsApi, 'getBranches').mockResolvedValue(ok({ branches: [{ id: 'branch-1', timezone: 'Asia/Karachi' }] }) as never)
+  vi.spyOn(ledgerApi, 'today').mockResolvedValue(ok({ businessDate: '2027-01-08', ledgerDay: { status: 'OPEN' } }) as never)
+  vi.spyOn(approvalsApi, 'list').mockResolvedValue(ok([]) as never)
+})
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); toast.mockClear() })
+
+const client = () => new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+const withActions = (allowedActions: AllowedActions) => detail.mockResolvedValue(ok({ subscription: sub, payments: [payment], invoice: null, allowedActions }) as never)
+const mount = (node: React.ReactElement, context: MyContext) => {
+  vi.spyOn(meApi, 'getContext').mockResolvedValue(ok(context) as never)
+  return render(<QueryClientProvider client={client()}>{node}</QueryClientProvider>)
+}
+const openDialog = (context: MyContext, pay: Record<string, unknown> = payment) => mount(<RecordCollectionDialog payment={pay as never} onClose={vi.fn()} />, context)
+const typeReason = (text = REASON) => fireEvent.change(screen.getByPlaceholderText(WAIVER_COPY.reasonPlaceholder), { target: { value: text } })
+const askButton = () => screen.findByRole('button', { name: WAIVER_COPY.ask })
+
+describe('1. Ask for a waiver (people who cannot waive)', () => {
+  it('Front Desk sees the ask button and no waive switch', async () => {
+    withActions(FRONT_DESK)
+    openDialog(frontDeskContext)
+    expect(await askButton()).toBeInTheDocument()
+    expect(screen.queryByRole('switch')).not.toBeInTheDocument()
+  })
+
+  it('sends the request with the trimmed reason, records no money, and says it is waiting', async () => {
+    withActions(FRONT_DESK)
+    openDialog(frontDeskContext)
+    const button = await askButton()
+    typeReason(`  ${REASON}  `)
+    fireEvent.click(button)
+    expect(await screen.findByText(WAIVER_COPY.requested)).toBeInTheDocument()
+    expect(create).toHaveBeenCalledWith({ targetType: 'PAYMENT', targetId: 'pay-1', reason: REASON })
+    expect(action).not.toHaveBeenCalled()
+    expect(screen.getByText(WAIVER_COPY.requestedNote)).toBeInTheDocument()
+  })
+
+  it('needs a reason of 10 characters or more before anything is sent', async () => {
+    withActions(FRONT_DESK)
+    openDialog(frontDeskContext)
+    const button = await askButton()
+    typeReason('too short')
+    fireEvent.click(button)
+    expect(await screen.findByText('Give a reason of at least 10 characters.')).toBeInTheDocument()
+    expect(create).not.toHaveBeenCalled()
+  })
+
+  it('is not offered when the quote has no joining fee', async () => {
+    preview.mockResolvedValue(ok(quote({ joiningFee: 0, total: 5500 })) as never)
+    withActions(FRONT_DESK)
+    openDialog(frontDeskContext)
+    await screen.findByTestId('collection-total')
+    expect(screen.queryByRole('button', { name: WAIVER_COPY.ask })).not.toBeInTheDocument()
+  })
+
+  it('is not offered for an online payment, and says why', async () => {
+    withActions(FRONT_DESK)
+    openDialog(frontDeskContext, { ...payment, method: 'ONLINE' })
+    expect(await screen.findByTestId('waive-online-note')).toHaveTextContent('cash or bank-transfer')
+    expect(screen.queryByRole('button', { name: WAIVER_COPY.ask })).not.toBeInTheDocument()
+  })
+
+  it('a person without payments.record is not offered it', async () => {
+    withActions(FRONT_DESK)
+    const noRecord: MyContext = { ...frontDeskContext, organizations: [{ ...frontDeskContext.organizations[0], branches: [{ id: 'branch-1', name: 'Uptown', permissions: ['payments.view'] }] }] }
+    openDialog(noRecord)
+    await screen.findByTestId('collection-total')
+    expect(screen.queryByRole('button', { name: WAIVER_COPY.ask })).not.toBeInTheDocument()
+  })
+
+  it('a second request for the same collection reads as waiting, not as an error', async () => {
+    create.mockRejectedValue(apiError('waiver_request_already_open', 409))
+    withActions(FRONT_DESK)
+    openDialog(frontDeskContext)
+    const button = await askButton()
+    typeReason()
+    fireEvent.click(button)
+    expect(await screen.findByText(WAIVER_COPY.requested)).toBeInTheDocument()
+    expect(screen.queryByTestId('waiver-ask-error')).not.toBeInTheDocument()
+  })
+})
+
+describe('1. The direct switch (people who can waive)', () => {
+  it('the owner keeps the waive switch with its reason and has no ask button', async () => {
+    withActions(OWNER)
+    openDialog(ownerContext)
+    expect(await screen.findByRole('switch')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: WAIVER_COPY.ask })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('switch'))
+    expect(await screen.findByLabelText(/Reason/)).toBeInTheDocument()
+  })
+})
+
+describe('1. A family payment', () => {
+  const familyRow = { id: 'fam-1', state: 'PENDING', branchId: 'branch-1', paymentId: 'pay-1', planName: 'Family of 4', primaryName: 'Ali Raza' }
+
+  it('asks for the whole family: the request names the family, not the payment', async () => {
+    vi.spyOn(familyApi, 'listFamilies').mockResolvedValue(ok({ families: [familyRow] }) as never)
+    withActions(FRONT_DESK)
+    openDialog(frontDeskContext)
+    expect(await screen.findByText(/waived for the whole family/)).toBeInTheDocument()
+    typeReason()
+    fireEvent.click(await askButton())
+    await screen.findByText(WAIVER_COPY.requested)
+    expect(create).toHaveBeenCalledWith({ targetType: 'FAMILY', targetId: 'fam-1', reason: REASON })
+  })
+
+  it('a person who may waive still asks on a family: the switch is not offered', async () => {
+    vi.spyOn(familyApi, 'listFamilies').mockResolvedValue(ok({ families: [familyRow] }) as never)
+    withActions(FAMILY_OWNER)
+    openDialog(ownerContext)
+    expect(await askButton()).toBeInTheDocument()
+    expect(screen.queryByRole('switch')).not.toBeInTheDocument()
+  })
+})
+
+describe('2. After the decision', () => {
+  const sendRequest = async () => {
+    const button = await askButton()
+    typeReason()
+    fireEvent.click(button)
+    await screen.findByText(WAIVER_COPY.requested)
+  }
+
+  it('approved: the final total has no joining fee and shows who asked and approved', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    withActions(FRONT_DESK)
+    openDialog(frontDeskContext)
+    await sendRequest()
+    preview.mockResolvedValue(ok(quote({
+      total: 5500, waivedAmount: 1000, joiningFeeWaived: true,
+      waiverRequest: { status: 'APPROVED', reason: REASON, requester: { name: 'Sana Malik' }, approvedBy: { name: 'Hamid Khan' } },
+    })) as never)
+    await act(async () => { await vi.advanceTimersByTimeAsync(8_500) })
+    expect(await screen.findByTestId('waiver-approved')).toHaveTextContent(WAIVER_COPY.approved)
+    expect(screen.getByTestId('waiver-final-total')).toHaveTextContent('5,500')
+    expect(screen.getByTestId('waiver-provenance')).toHaveTextContent('Asked by Sana Malik')
+    expect(screen.getByTestId('waiver-provenance')).toHaveTextContent('Approved by Hamid Khan')
+  })
+
+  it('declined: the normal total stays and they may ask again', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    withActions(FRONT_DESK)
+    openDialog(frontDeskContext)
+    await sendRequest()
+    preview.mockResolvedValue(ok(quote({ waiverRequest: { status: 'DECLINED', reason: REASON } })) as never)
+    await act(async () => { await vi.advanceTimersByTimeAsync(8_500) })
+    expect(await screen.findByTestId('waiver-declined')).toHaveTextContent(WAIVER_COPY.declined)
+    expect(screen.getByTestId('waiver-final-total')).toHaveTextContent('6,500')
+    expect(screen.getByRole('button', { name: WAIVER_COPY.ask })).toBeInTheDocument()
+  })
+
+  it('changing the method cancels the request: it says so and lets them ask again', async () => {
+    withActions(FRONT_DESK)
+    openDialog(frontDeskContext)
+    await sendRequest()
+    fireEvent.change(screen.getByLabelText('Method received'), { target: { value: 'CARD' } })
+    expect(await screen.findByTestId('waiver-cancelled')).toHaveTextContent(WAIVER_COPY.cancelled)
+    expect(screen.getByRole('button', { name: WAIVER_COPY.ask })).toBeInTheDocument()
+  })
+
+  it('a request the server cancelled shows the same message', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    withActions(FRONT_DESK)
+    openDialog(frontDeskContext)
+    await sendRequest()
+    preview.mockResolvedValue(ok(quote({ waiverRequest: { status: 'CANCELLED', reason: REASON } })) as never)
+    await act(async () => { await vi.advanceTimersByTimeAsync(8_500) })
+    expect(await screen.findByTestId('waiver-cancelled')).toBeInTheDocument()
+  })
+
+  it('recording the collection with an approved waiver says so in the confirmation', async () => {
+    preview.mockResolvedValue(ok(quote({ total: 5500, waivedAmount: 1000, joiningFeeWaived: true, waiverRequest: { status: 'APPROVED', reason: REASON, approvedBy: { name: 'Hamid Khan' } } })) as never)
+    action.mockResolvedValue(ok({ payment, joiningFeeWaiver: { reason: REASON, approvedBy: { name: 'Hamid Khan' } } }) as never)
+    withActions(FRONT_DESK)
+    openDialog(frontDeskContext)
+    const record = await screen.findByRole('button', { name: 'Record collection' })
+    await screen.findByTestId('waiver-approved')
+    await waitFor(() => expect(record).not.toBeDisabled())
+    fireEvent.click(record)
+    await waitFor(() => expect(toast).toHaveBeenCalledWith(expect.objectContaining({ description: expect.stringContaining('Joining fee waived, approved by Hamid Khan') })))
+  })
+})
+
+describe('5. Every coded error is plain', () => {
+  const CASES: Array<[string, number, string]> = [
+    ['permission_denied', 403, 'Ask a manager or the owner'],
+    ['validation_failed', 422, 'Check the reason'],
+    ['joining_fee_waiver_reason_required', 422, '10 to 500 characters'],
+    ['joining_fee_waiver_not_allowed_online', 422, 'cash or bank-transfer'],
+    ['joining_fee_not_owed', 409, 'no joining fee to waive'],
+    ['waiver_request_already_open', 409, 'already been requested'],
+    ['waiver_already_approved', 409, 'already been approved'],
+    ['waiver_request_stale', 409, 'The collection changed'],
+  ]
+
+  for (const [code, status, words] of CASES) {
+    it(`${code} reads as plain words, with no status code or server text`, () => {
+      const text = waiverErrorMessage(apiError(code, status))
+      expect(text).toContain(words)
+      expect(text).not.toMatch(/\b(403|409|422)\b|raw server text|_/)
+      // The shared collection reader gives the same sentence.
+      // (The older collection reader words the online refusal its own way; the waiver screens use the app's sentence.)
+      if (!['validation_failed', 'joining_fee_waiver_not_allowed_online'].includes(code)) expect(actionErrorMessage(apiError(code, status))).toBe(text)
+    })
+  }
+
+  it('every code in the table is free of status numbers and underscores', () => {
+    for (const text of Object.values(WAIVER_ERROR_COPY)) expect(text).not.toMatch(/\b(401|403|404|409|422)\b|[a-z]_[a-z]/)
+  })
+
+  for (const [code, status, words] of CASES.filter(([c]) => !['waiver_request_already_open', 'waiver_already_approved'].includes(c))) {
+    it(`the dialog shows ${code} in plain words`, async () => {
+      create.mockRejectedValue(apiError(code, status))
+      withActions(FRONT_DESK)
+      openDialog(frontDeskContext)
+      const button = await askButton()
+      typeReason()
+      fireEvent.click(button)
+      const error = await screen.findByTestId('waiver-ask-error')
+      expect(error).toHaveTextContent(words)
+      expect(error).not.toHaveTextContent(/raw server text|\b(403|409|422)\b/)
+    })
+  }
+
+  it('an approved waiver already on file reads as approved, not as an error', async () => {
+    create.mockRejectedValue(apiError('waiver_already_approved', 409))
+    withActions(FRONT_DESK)
+    openDialog(frontDeskContext)
+    const button = await askButton()
+    typeReason()
+    fireEvent.click(button)
+    expect(await screen.findByTestId('waiver-approved')).toBeInTheDocument()
+  })
+
+  it('a collection refused for permission shows the plain advice, not "Failed"', async () => {
+    action.mockRejectedValue(apiError('permission_denied', 403))
+    withActions(FRONT_DESK)
+    openDialog(frontDeskContext)
+    const record = await screen.findByRole('button', { name: 'Record collection' })
+    await screen.findByTestId('collection-total')
+    await waitFor(() => expect(record).not.toBeDisabled())
+    fireEvent.click(record)
+    expect(await screen.findByRole('alert')).toHaveTextContent('Ask a manager or the owner')
+  })
+})
+
+describe('3. The approver list', () => {
+  const list = (requests: unknown[]) => vi.spyOn(waiverRequestsApi, 'listPending').mockResolvedValue(ok({ requests }) as never)
+  function Harness() { return <WaiverRequestsList query={useWaiverRequests(true)} /> }
+  const mountList = () => mount(<Harness />, ownerContext)
+
+  beforeEach(() => {
+    vi.spyOn(subscriptionsApi, 'getStaffSubscription').mockResolvedValue(ok({ subscription: sub, payments: [payment], invoice: null }) as never)
+  })
+
+  it('shows the person, plan, joining fee, reason and who asked', async () => {
+    list([request()])
+    mountList()
+    const card = await screen.findByTestId('waiver-request-w1')
+    await waitFor(() => expect(within(card).getByTestId('waiver-person')).toHaveTextContent('Ali Raza'))
+    expect(within(card).getByTestId('waiver-plan')).toHaveTextContent('Monthly')
+    expect(within(card).getByTestId('waiver-fee')).toHaveTextContent('1,000')
+    expect(within(card).getByTestId('waiver-reason')).toHaveTextContent(REASON)
+    expect(within(card).getByTestId('waiver-requester')).toHaveTextContent('Sana Malik')
+  })
+
+  it('a family request names the family payer and plan', async () => {
+    list([request({ id: 'w2', targetType: 'FAMILY', targetId: 'fam-1', joiningFeeAmount: 3000 })])
+    vi.spyOn(familyApi, 'getFamily').mockResolvedValue(ok({ family: { id: 'fam-1', primaryName: 'Omar Sheikh', planName: 'Family of 4', state: 'PENDING', branchId: 'branch-1' }, members: [] }) as never)
+    mountList()
+    const card = await screen.findByTestId('waiver-request-w2')
+    await waitFor(() => expect(within(card).getByTestId('waiver-person')).toHaveTextContent('Omar Sheikh (family)'))
+    expect(within(card).getByTestId('waiver-plan')).toHaveTextContent('Family of 4')
+    expect(within(card).getByTestId('waiver-fee')).toHaveTextContent('3,000')
+  })
+
+  it('approves with an optional note', async () => {
+    list([request()])
+    const decide = vi.spyOn(waiverRequestsApi, 'decide').mockResolvedValue(ok({ request: request({ status: 'APPROVED' }) }) as never)
+    mountList()
+    fireEvent.click(await screen.findByRole('button', { name: 'Approve' }))
+    fireEvent.change(await screen.findByLabelText(WAIVER_COPY.noteLabel), { target: { value: 'Known member' } })
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Approve' }))
+    await waitFor(() => expect(decide).toHaveBeenCalledWith('w1', { decision: 'APPROVE', decisionNote: 'Known member' }))
+    expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: 'Waiver approved' }))
+  })
+
+  it('declines without a note', async () => {
+    list([request()])
+    const decide = vi.spyOn(waiverRequestsApi, 'decide').mockResolvedValue(ok({ request: request({ status: 'DECLINED' }) }) as never)
+    mountList()
+    fireEvent.click(await screen.findByRole('button', { name: 'Decline' }))
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Decline' }))
+    await waitFor(() => expect(decide).toHaveBeenCalledWith('w1', { decision: 'DECLINE' }))
+  })
+
+  it('a stale request says the collection changed and reads the list again', async () => {
+    const pending = list([request()])
+    vi.spyOn(waiverRequestsApi, 'decide').mockRejectedValue(apiError('waiver_request_stale', 409))
+    mountList()
+    fireEvent.click(await screen.findByRole('button', { name: 'Approve' }))
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Approve' }))
+    expect(await screen.findByTestId('waiver-decision-error')).toHaveTextContent(WAIVER_ERROR_COPY.waiver_request_stale)
+    await waitFor(() => expect(pending.mock.calls.length).toBeGreaterThan(1))
+  })
+
+  it('a request someone else decided says so', async () => {
+    list([request()])
+    vi.spyOn(waiverRequestsApi, 'decide').mockRejectedValue(apiError('waiver_request_decided', 409))
+    mountList()
+    fireEvent.click(await screen.findByRole('button', { name: 'Decline' }))
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Decline' }))
+    expect(await screen.findByTestId('waiver-decision-error')).toHaveTextContent('already decided')
+  })
+
+  it('no permission: the list says what to do, with no status code', async () => {
+    vi.spyOn(waiverRequestsApi, 'listPending').mockRejectedValue(apiError('permission_denied', 403))
+    mountList()
+    expect(await screen.findByTestId('waiver-list-error')).toHaveTextContent('Ask a manager or the owner')
+  })
+
+  it('empty: says there is nothing to decide', async () => {
+    list([])
+    mountList()
+    expect(await screen.findByText(WAIVER_COPY.approverEmptyTitle)).toBeInTheDocument()
+  })
+
+  it('the Approvals page has the tab, with the count, for someone who may decide', async () => {
+    list([request(), request({ id: 'w9' })])
+    vi.spyOn(approvalsApi, 'list').mockResolvedValue(ok([]) as never)
+    mount(<ApprovalsPage />, ownerContext)
+    const tab = await screen.findByRole('tab', { name: /Joining-fee waivers/ })
+    await waitFor(() => expect(tab).toHaveTextContent('2'))
+    expect(await screen.findByTestId('waiver-request-w1')).toBeInTheDocument()
+  })
+
+  it('the Approvals page has no such tab for Front Desk', async () => {
+    mount(<ApprovalsPage />, frontDeskContext)
+    await screen.findByRole('tab', { name: /Waiting on you/ })
+    expect(screen.queryByRole('tab', { name: /Joining-fee waivers/ })).not.toBeInTheDocument()
+  })
+})
+
+describe('4. Verification shows who asked, who approved and why', () => {
+  const waiver = { reason: REASON, joiningFeeAmount: 1000, requester: { name: 'Sana Malik' }, approvedBy: { name: 'Hamid Khan' } }
+  const verify = (pay = payment) => mount(<VerifyPaymentDialog payment={pay as never} onClose={vi.fn()} onConfirm={vi.fn()} />, ownerContext)
+
+  it('single member', async () => {
+    withActions(OWNER)
+    vi.spyOn(paymentsApi, 'getPayment').mockResolvedValue(ok({ payment, joiningFeeWaiver: waiver }) as never)
+    verify()
+    const block = await screen.findByTestId('waiver-details')
+    expect(block).toHaveTextContent('Joining fee waived')
+    expect(within(block).getByTestId('waiver-requester')).toHaveTextContent('Sana Malik')
+    expect(within(block).getByTestId('waiver-approver')).toHaveTextContent('Hamid Khan')
+    expect(within(block).getByTestId('waiver-reason')).toHaveTextContent(REASON)
+  })
+
+  it('family payment, same block', async () => {
+    withActions(FAMILY_OWNER)
+    vi.spyOn(paymentsApi, 'getPayment').mockResolvedValue(ok({ payment, joiningFeeWaiver: { ...waiver, joiningFeeAmount: 3000 } }) as never)
+    verify()
+    expect(await screen.findByTestId('waiver-details')).toHaveTextContent('3,000')
+  })
+
+  it('nothing is shown when no waiver was applied', async () => {
+    withActions(OWNER)
+    verify()
+    await screen.findByRole('button', { name: 'Approve payment' })
+    expect(screen.queryByTestId('waiver-details')).not.toBeInTheDocument()
+  })
+
+  it('a family payment still waiting for collection offers the same ask (same rules)', async () => {
+    vi.spyOn(familyApi, 'listFamilies').mockResolvedValue(ok({ families: [{ id: 'fam-1', state: 'PENDING', branchId: 'branch-1', paymentId: 'pay-1' }] }) as never)
+    withActions({ ...FRONT_DESK })
+    vi.spyOn(meApi, 'getContext').mockResolvedValue(ok(frontDeskContext) as never)
+    render(<QueryClientProvider client={client()}><VerifyPaymentDialog payment={payment as never} onClose={vi.fn()} onConfirm={vi.fn()} /></QueryClientProvider>)
+    expect(await askButton()).toBeInTheDocument()
+  })
+})
+
+describe('6. Family roster: a sibling added by a traveller without contact details', () => {
+  const FAMILY = { id: 'f1', primaryName: 'Ali Raza', state: 'PENDING', branchId: 'branch-1', familyPlanId: 'fp1', planName: 'Family of 3', pricingOptionId: 'po1', primaryUserId: 'u1', primarySubscriptionId: 'sub1', paymentId: null, invoiceId: null, memberCount: 2, createdAt: '2027-01-02T00:00:00Z' }
+  const members = [
+    { familyMemberId: 'm1', slotNumber: 1, displayName: 'Ali Raza', relationship: 'SELF', state: 'ACCEPTED', status: null },
+    { familyMemberId: 'm2', slotNumber: 2, displayName: 'Hina Raza', relationship: 'SIBLING', state: 'NEEDS_DESK_COMPLETION', status: null },
+  ]
+  const open = (context: MyContext) => {
+    vi.spyOn(familyApi, 'getFamily').mockResolvedValue(ok({ family: FAMILY, members, allowedActions: {} }) as never)
+    mount(<FamilyDetailPage />, context)
+  }
+
+  it('shows the "Needs desk details" badge and the Finish desk details action', async () => {
+    open(ownerContext)
+    expect(await screen.findByTestId('needs-desk-m2')).toHaveTextContent('Needs desk details')
+    expect(screen.getByRole('button', { name: 'Finish desk details' })).toBeInTheDocument()
+    expect(screen.queryByTestId('needs-desk-m1')).not.toBeInTheDocument()
+  })
+
+  it('Finish desk details opens the existing dialog', async () => {
+    open(ownerContext)
+    fireEvent.click(await screen.findByRole('button', { name: 'Finish desk details' }))
+    expect(await screen.findByText(/Finish desk details for Hina Raza/)).toBeInTheDocument()
+  })
+
+  it('Front Desk sees the badge but not an action it cannot run', async () => {
+    open(withPermissions(frontDeskContext, ['family.view']))
+    expect(await screen.findByTestId('needs-desk-m2')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Finish desk details' })).not.toBeInTheDocument()
+  })
+})

@@ -1,5 +1,6 @@
 import { serverCode } from '@/lib/api/request-errors'
 import { knownPricingError } from '@/lib/pricing/errors'
+import { waiverErrorMessage } from '@/lib/waiver/copy'
 
 /**
  * NEW-425 (API contract A13): the server says, for the person asking, which actions a membership
@@ -51,6 +52,8 @@ export interface CollectionPreview {
   quotedLines?: import('@/lib/pricing/types').PriceLine[]
   /** On a waiver: the server says the joining fee was waived. */
   joiningFeeWaived?: boolean
+  /** An approved joining-fee waiver request applied to this collection: who asked, who approved, why. */
+  waiverRequest?: import('@/lib/api/waiver-requests').WaiverProvenance | null
 }
 
 export interface CollectionPreviewPayload {
@@ -115,7 +118,7 @@ export const START_DATE_ERROR_COPY: Record<string, string> = {
   start_date_overlaps_previous_period: 'That start date overlaps the member’s previous membership period. Choose a later date.',
   start_date_out_of_range: 'That start date is too far ahead. Choose a date within the next 30 days.',
   period_already_ended: 'With that start date the membership would already have ended. Choose a later date.',
-  permission_denied: 'You do not have permission to do this at this branch.',
+  permission_denied: 'You do not have permission to do this at this branch. Ask a manager or the owner to do it, or to give you access.',
   reason_required: `A reason of at least ${MIN_REASON_LENGTH} characters is required.`,
   payment_already_collected: 'This payment has already been collected. Verify or reject it instead.',
   subscription_not_collectable: 'This membership can no longer be collected.',
@@ -146,5 +149,5 @@ export function actionErrorMessage(error: unknown): string | null {
       ? 'The waiver request was not valid, so nothing was changed. Switch the waiver off and on again, or refresh and try again.'
       : null
   }
-  return (code ? START_DATE_ERROR_COPY[code] : null) ?? knownPricingError(error)
+  return (code ? START_DATE_ERROR_COPY[code] : null) ?? waiverErrorMessage(error) ?? knownPricingError(error)
 }

@@ -2,6 +2,7 @@ import type { AxiosResponse } from 'axios'
 import apiClient from './client'
 import { idempotencyHeaders } from './idempotency'
 import { ApiResponse, Payment, Invoice } from '@/types'
+import type { WaiverProvenance } from './waiver-requests'
 
 export interface GetPaymentsParams {
   page?: number
@@ -66,7 +67,8 @@ export const paymentsApi = {
     return data
   },
 
-  getPayment: async (id: string): Promise<ApiResponse<{ payment: Payment }>> => {
+  /** `joiningFeeWaiver` is present when an approved waiver request was applied to this payment. */
+  getPayment: async (id: string): Promise<ApiResponse<{ payment: Payment; joiningFeeWaiver?: WaiverProvenance }>> => {
     const { data } = await apiClient.get(`/payments/${id}`)
     return data
   },
@@ -91,7 +93,7 @@ export const paymentsApi = {
     apiClient.post(`/payments/${id}/refund`, payload, { headers: idempotencyHeaders(idempotencyKey) }),
 
   /** Unified action: collect (staff step 1), verify (tenant final), or reject */
-  paymentAction: async (id: string, payload: PaymentActionPayload): Promise<ApiResponse<{ payment: Payment }>> => {
+  paymentAction: async (id: string, payload: PaymentActionPayload): Promise<ApiResponse<{ payment: Payment; joiningFeeWaiver?: WaiverProvenance }>> => {
     const { data } = await apiClient.post(`/payments/${id}/action`, payload)
     return data
   },

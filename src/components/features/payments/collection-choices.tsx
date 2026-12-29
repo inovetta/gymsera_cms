@@ -69,7 +69,7 @@ export function readChoice(actions: AllowedActions, choice: CollectionChoice) {
  * The server's quote for this collection. A start date in the past is sent only once its reason
  * is long enough (the server refuses it without one); the amounts do not depend on the date.
  */
-export function useCollectionPreview(subscriptionId: string | null | undefined, actions: AllowedActions | null, choice: CollectionChoice) {
+export function useCollectionPreview(subscriptionId: string | null | undefined, actions: AllowedActions | null, choice: CollectionChoice, opts: { pollMs?: number } = {}) {
   const reason = useDebounce(choice.reason, 300)
   const read = actions ? readChoice(actions, { ...choice, reason }) : null
   const sendStart = !!read?.body.startDate && !(isPastStart(choice.startDate, read.range) && !read.body.reason)
@@ -89,6 +89,8 @@ export function useCollectionPreview(subscriptionId: string | null | undefined, 
     enabled: !!subscriptionId && !!payload,
     placeholderData: keepPreviousData,
     retry: false,
+    // While a waiver request waits for its decision the preview is read again, so the final total appears by itself.
+    refetchInterval: opts.pollMs || false,
   })
   return {
     preview: (query.data?.data ?? null) as CollectionPreview | null,

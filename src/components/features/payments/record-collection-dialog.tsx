@@ -20,6 +20,7 @@ import { formatDate } from '@/lib/utils'
 import { genderErrorMessage } from '@/lib/members/gym-gender'
 import type { ApprovalExtras } from '@/lib/subscriptions/approval-extras'
 import { ACTION_LABELS, AllowedActions, actionErrorMessage, isAllowed, readAllowedActions } from '@/lib/subscriptions/allowed-actions'
+import { WaiverAskSection } from './waiver-ask-panel'
 import { CollectionChoice, CollectionChoices, EMPTY_CHOICE, readChoice, refreshAfterCollection, useCollectionPreview } from './collection-choices'
 import { Payment } from '@/types'
 
@@ -150,7 +151,9 @@ function ActionBody({ payment, subscriptionId, actions, branchId, mode, approval
   const [method, setMethod] = useState<string>(payment.method)
   const [shift, setShift] = useState('')
   const [choice, setChoice] = useState<CollectionChoice>(EMPTY_CHOICE)
-  const preview = useCollectionPreview(subscriptionId, actions, choice)
+  // While a waiver request waits for its decision the preview is read again every few seconds.
+  const [waiting, setWaiting] = useState(false)
+  const preview = useCollectionPreview(subscriptionId, actions, choice, { pollMs: waiting ? 8000 : undefined })
   const read = readChoice(actions, choice)
 
   const mayRecord = mode !== 'collectAndVerify' && isAllowed(actions, 'recordCollection')
@@ -165,11 +168,13 @@ function ActionBody({ payment, subscriptionId, actions, branchId, mode, approval
         ...read.body,
         ...(action === 'collectAndVerify' ? approvalExtras : {}),
       }),
-    onSuccess: (_, action) => {
+    onSuccess: (res, action) => {
       refreshAfterCollection(queryClient, REFRESH_KEYS)
+      const waiver = res?.data?.joiningFeeWaiver
+      const waived = waiver ? `Joining fee waived${waiver.approvedBy?.name ? `, approved by ${waiver.approvedBy.name}` : ''}.` : null
       toast(action === 'collectAndVerify'
-        ? { title: 'Collected and verified' }
-        : { title: 'Collection recorded', description: 'It is now awaiting verification.' })
+        ? { title: 'Collected and verified', ...(waived ? { description: waived } : {}) }
+        : { title: 'Collection recorded', description: `${waived ? `${waived} ` : ''}It is now awaiting verification.` })
       onClose()
     },
     // The membership may have changed meanwhile (e.g. someone else collected it): read the detail
@@ -184,6 +189,7 @@ function ActionBody({ payment, subscriptionId, actions, branchId, mode, approval
     <>
       <MethodAndDay payment={payment} branchId={branchId} method={method} setMethod={(m) => { setMethod(m); mutation.reset() }} shift={shift} setShift={setShift} />
       <CollectionChoices actions={actions} choice={choice} onChange={change} preview={preview} />
+      <WaiverAskSection payment={payment} branchId={branchId} actions={actions} preview={preview} method={method} startDate={choice.startDate} onWaiting={setWaiting} />
       {!mayRecord && !mayCollectAndVerify && !mutation.isError && (
         <p className="text-sm text-muted-foreground" role="status">This payment cannot be collected by you here.</p>
       )}

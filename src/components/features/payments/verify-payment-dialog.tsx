@@ -15,6 +15,7 @@ import { useGymAccess } from '@/hooks/use-gym-access'
 import { formatMinor, toMinor } from '@/lib/money'
 import { Payment } from '@/types'
 import { readAllowedActions, reasonError } from '@/lib/subscriptions/allowed-actions'
+import { WaiverAskSection, WaiverProvenanceBlock } from './waiver-ask-panel'
 import { CollectionChoice, CollectionChoices, EMPTY_CHOICE, readChoice, useCollectionPreview } from './collection-choices'
 
 /** A payment whose amount has a membership breakdown to look at before approving it. */
@@ -63,7 +64,8 @@ function VerifyBody({ payment, onClose, onConfirm, loading }: VerifyPaymentDialo
   // NEW-425: a server that sends allowedActions decides the waiver and the start date, and prices it.
   const allowed = readAllowedActions(data?.data)
   const [choice, setChoice] = useState<CollectionChoice>(EMPTY_CHOICE)
-  const preview = useCollectionPreview(allowed ? payment.referenceEntityId : null, allowed, choice)
+  const [waiting, setWaiting] = useState(false)
+  const preview = useCollectionPreview(allowed ? payment.referenceEntityId : null, allowed, choice, { pollMs: waiting ? 8000 : undefined })
   const branchId = payment.branchId ?? subscription?.branchId
   const mayWaive = branchId
     ? holdsAtBranch(organization, branchId, WAIVE_JOINING_FEE_PERMISSION)
@@ -76,7 +78,9 @@ function VerifyBody({ payment, onClose, onConfirm, loading }: VerifyPaymentDialo
     const read = readChoice(allowed, choice)
     return (
       <>
+        <WaiverProvenanceBlock paymentId={payment.id} />
         <CollectionChoices actions={allowed} choice={choice} onChange={setChoice} preview={preview} />
+        <WaiverAskSection payment={payment} branchId={branchId} actions={allowed} preview={preview} method={String(payment.method)} startDate={choice.startDate} onWaiting={setWaiting} />
         <DialogFooter>
           <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
           <Button
@@ -94,6 +98,7 @@ function VerifyBody({ payment, onClose, onConfirm, loading }: VerifyPaymentDialo
 
   return (
     <>
+      <WaiverProvenanceBlock paymentId={payment.id} />
       {subscription && (
         <ChargeBreakdown
           planId={subscription.membershipPlanId}
