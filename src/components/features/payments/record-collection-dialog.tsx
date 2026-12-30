@@ -189,7 +189,7 @@ function ActionBody({ payment, subscriptionId, actions, branchId, mode, approval
     <>
       <MethodAndDay payment={payment} branchId={branchId} method={method} setMethod={(m) => { setMethod(m); mutation.reset() }} shift={shift} setShift={setShift} />
       <CollectionChoices actions={actions} choice={choice} onChange={change} preview={preview} />
-      <WaiverAskSection payment={payment} branchId={branchId} actions={actions} preview={preview} method={method} startDate={choice.startDate} onWaiting={setWaiting} />
+      <WaiverAskSection payment={payment} actions={actions} preview={preview} onWaiting={setWaiting} />
       {!mayRecord && !mayCollectAndVerify && !mutation.isError && (
         <p className="text-sm text-muted-foreground" role="status">This payment cannot be collected by you here.</p>
       )}

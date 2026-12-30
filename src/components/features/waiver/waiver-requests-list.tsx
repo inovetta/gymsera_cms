@@ -10,10 +10,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
 import { EmptyState } from '@/components/features/empty-state'
-import { familyApi } from '@/lib/api/family'
-import { paymentsApi } from '@/lib/api/payments'
 import { describeRequestError } from '@/lib/api/request-errors'
-import { subscriptionsApi } from '@/lib/api/subscriptions'
 import { WAIVER_NOTE_MAX, waiverRequestsApi, type WaiverRequest } from '@/lib/api/waiver-requests'
 import { knownPricingError } from '@/lib/pricing/errors'
 import { WAIVER_COPY, isWaiverGone, waiverErrorMessage } from '@/lib/waiver/copy'
@@ -43,43 +40,20 @@ const ageLabel = (at: string) => {
   return `${Math.floor(minutes / (60 * 24))}d ago`
 }
 
-/** The person and plan a request is about. The list names neither, so they are read from the payment or the family. */
-function useTarget(request: WaiverRequest) {
-  return useQuery({
-    queryKey: ['waiver-target', request.targetType, request.targetId],
-    retry: false,
-    staleTime: 60_000,
-    queryFn: async (): Promise<{ person: string | null; plan: string | null; currency: string | null }> => {
-      if (request.targetType === 'FAMILY') {
-        const family = (await familyApi.getFamily(request.targetId)).data?.family
-        return { person: family?.primaryName ?? null, plan: family?.planName ?? null, currency: null }
-      }
-      const payment = (await paymentsApi.getPayment(request.targetId)).data?.payment
-      let plan: string | null = null
-      if (payment?.referenceEntityId) {
-        try {
-          const sub = (await subscriptionsApi.getStaffSubscription(payment.referenceEntityId)).data?.subscription
-          plan = sub?.plan?.name ?? sub?.membershipPlan?.name ?? null
-        } catch { /* the plan is a convenience; the person and the fee are enough to decide */ }
-      }
-      return { person: payment?.user?.fullName ?? null, plan, currency: payment?.currency ?? null }
-    },
-  })
-}
-
 function RequestCard({ request, onDecide }: { request: WaiverRequest; onDecide: (decision: 'APPROVE' | 'DECLINE') => void }) {
-  const target = useTarget(request).data
-  const fee = formatMoney(Number(request.joiningFeeAmount), target?.currency || 'PKR')
+  // Everything the approver needs is on the row; the server masks the name for someone who may not see it.
+  const fee = formatMoney(Number(request.joiningFeeAmount), request.currency || 'PKR')
   return (
     <Card data-testid={`waiver-request-${request.id}`}>
       <CardContent className="space-y-2 p-4 text-sm">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <p className="font-medium" data-testid="waiver-person">
-            {target?.person ?? '—'}{request.targetType === 'FAMILY' ? ' (family)' : ''}
+            {request.memberName ?? 'Name not shown'}{request.targetType === 'FAMILY' ? ' (family)' : ''}
           </p>
           <p className="text-xs text-muted-foreground">{ageLabel(request.requestedAt)}</p>
         </div>
-        <p className="text-muted-foreground" data-testid="waiver-plan">Plan: {target?.plan ?? '—'}</p>
+        <p className="text-muted-foreground" data-testid="waiver-plan">Plan: {request.planName ?? '—'}</p>
+        {request.branchName && <p className="text-muted-foreground" data-testid="waiver-branch">Branch: {request.branchName}</p>}
         <p data-testid="waiver-fee">Joining fee to waive: <span className="font-semibold">{fee}</span></p>
         <p data-testid="waiver-reason">Reason: {request.reason}</p>
         <p className="text-muted-foreground" data-testid="waiver-requester">Asked by {request.requester?.name ?? 'a team member'}</p>

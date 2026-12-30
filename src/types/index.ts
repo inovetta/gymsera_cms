@@ -355,6 +355,9 @@ export interface Payment extends PricingRowFields {
   paymentFor: string
   referenceEntityId?: string
   branchId?: string
+  /** A family payment: the family it pays for. A waiver is requested for the family, not the payment. */
+  familyId?: string | null
+  targetType?: 'PAYMENT' | 'FAMILY'
   amount: number
   currency: string
   method: PaymentMethod

@@ -13,7 +13,13 @@ export const WAIVER_COPY = {
   declined: 'The waiver was declined. The normal total, with the joining fee, still applies.',
   cancelled: 'The collection changed, so the waiver request was cancelled. Ask again if you still want it.',
   askIntro: 'Your role cannot waive the joining fee yourself. Ask someone who can; nothing is recorded by asking.',
-  familyIntro: 'A family joining fee is waived for the whole family, and only by a request that someone with permission approves.',
+  familyIntro: 'A family joining fee is waived for the whole family. Ask someone who can approve it; nothing is recorded by asking.',
+  declinedNote: 'Their note',
+  cancelledSince: {
+    QUOTE_CHANGED: 'The price changed, so the waiver request was cancelled. Ask again if you still want it.',
+    PAYMENT_METHOD_CHANGED: 'The payment method changed, so the waiver request was cancelled. Ask again if you still want it.',
+    START_DATE_CHANGED: 'The start date changed, so the waiver request was cancelled. Ask again if you still want it.',
+  } as Record<string, string>,
   reasonLabel: 'Reason for the waiver *',
   reasonPlaceholder: 'e.g. Joining fee waived for a returning member',
   approverTitle: 'Joining-fee waiver requests',
@@ -50,7 +56,13 @@ export const WAIVER_ERROR_COPY: Record<string, string> = {
   joining_fee_invoice_unavailable: 'The joining fee could not be waived because this payment has no open invoice to change. Nothing was changed.',
   joining_fee_waiver_unavailable: 'The joining fee cannot be waived on this payment. Nothing was changed.',
   subscription_not_found: 'This membership was not found. It may have been removed, or it is outside what you manage.',
-  family_quote_required: 'A family’s joining fee is waived by asking for a waiver on the family’s payment, not here.',
+  waiver_direct_action_required: 'You can waive the joining fee yourself, so there is nothing to ask. Use the waive switch instead.',
+  waiver_self_decision_forbidden: 'You asked for this waiver, so you cannot decide it. Another approver has to approve or decline it.',
+  family_member_consent_required: 'The person paying has to confirm they have permission to add this person. Tick the confirmation and try again.',
+  family_not_found: 'This family request is no longer available. Reload the page.',
+  family_capacity_reached: 'This family is full, so no one else can be added.',
+  family_slot_occupied: 'That place in the family is already taken. Pick another place.',
+  idempotency_key_required: 'The request could not be sent safely. Reload the page and try again.',
 }
 
 /** The plain sentence for a waiver call that failed, or null when the refusal is about something else. */
@@ -58,6 +70,10 @@ export function waiverErrorMessage(error: unknown): string | null {
   const code = serverCode(error)
   return code ? (WAIVER_ERROR_COPY[code] ?? null) : null
 }
+
+/** The sentence for a cancelled request: what changed, or a general line for a reason the CMS does not know (never the raw text). */
+export const cancelledCopy = (cancelReason: string | null | undefined): string =>
+  (cancelReason && WAIVER_COPY.cancelledSince[cancelReason]) || WAIVER_COPY.cancelled
 
 /** Codes that mean the request this screen shows is gone or changed: the list is read again. */
 export const WAIVER_GONE_CODES = new Set(['waiver_request_stale', 'waiver_request_decided', 'waiver_request_not_found'])

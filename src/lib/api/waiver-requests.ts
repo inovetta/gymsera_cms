@@ -22,22 +22,39 @@ export interface WaiverRequest {
   decidedBy?: string | null
   decidedAt?: string | null
   decisionNote?: string | null
+  /** Why a request was cancelled: QUOTE_CHANGED, PAYMENT_METHOD_CHANGED, START_DATE_CHANGED, or a sentence. */
+  cancelReason?: string | null
   /** The joining fee that is waived (for a family, the sum of every person's fee). */
   joiningFeeAmount: number | string
   /** Only on the pending list. */
   requester?: { id: string; name: string | null }
+  /** Only on the pending list: what the approver needs to decide. `memberName` is masked or null without the right to see it. */
+  memberName?: string | null
+  planName?: string | null
+  branchName?: string | null
+  currency?: string | null
 }
 
-/** `waiverRequest` on a collection preview and `joiningFeeWaiver` on a payment: who asked, who approved, why. */
+/**
+ * `waiverRequest` on a collection preview (the latest request, any status; null when none) and
+ * `joiningFeeWaiver` on a payment (an applied waiver: who asked, who approved, why).
+ */
 export interface WaiverProvenance {
   id?: string
+  targetType?: WaiverTargetType
+  targetId?: string
   status?: WaiverStatus
   reason: string
   joiningFeeAmount?: number | string
   requester?: { id?: string; name: string | null } | null
   requestedAt?: string | null
+  /** On a preview, whoever decided it (any decision); `approvedBy` is the same person once approved. */
+  approver?: { id?: string; name: string | null } | null
   approvedBy?: { id?: string; name: string | null } | null
   approvedAt?: string | null
+  decidedAt?: string | null
+  decisionNote?: string | null
+  cancelReason?: string | null
 }
 
 export const WAIVER_REASON_MIN = 10

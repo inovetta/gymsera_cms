@@ -11,7 +11,7 @@ export interface Notification {
   body?: string
   priority: 'normal' | 'high'
   deepLink?: string
-  metadataJson?: Record<string, string>
+  metadataJson?: Record<string, unknown>
   isRead: boolean
   createdAt: string
   updatedAt: string

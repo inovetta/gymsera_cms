@@ -80,7 +80,7 @@ function VerifyBody({ payment, onClose, onConfirm, loading }: VerifyPaymentDialo
       <>
         <WaiverProvenanceBlock paymentId={payment.id} />
         <CollectionChoices actions={allowed} choice={choice} onChange={setChoice} preview={preview} />
-        <WaiverAskSection payment={payment} branchId={branchId} actions={allowed} preview={preview} method={String(payment.method)} startDate={choice.startDate} onWaiting={setWaiting} />
+        <WaiverAskSection payment={payment} actions={allowed} preview={preview} onWaiting={setWaiting} />
         <DialogFooter>
           <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
           <Button

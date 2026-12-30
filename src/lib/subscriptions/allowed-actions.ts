@@ -9,8 +9,9 @@ import { waiverErrorMessage } from '@/lib/waiver/copy'
  */
 export interface AllowedAction {
   allowed: boolean
-  /** Why not: `permission_denied`, `invalid_state`, … */
+  /** Why not: `permission_denied`, `invalid_state`, … (older actions say `reason`, the waiver actions say `reasonCode`). */
   reason?: string
+  reasonCode?: string | null
 }
 
 export interface StartDateAction extends AllowedAction {
@@ -28,6 +29,8 @@ export interface AllowedActions {
   activateWithoutPayment?: AllowedAction
   cancel?: AllowedAction
   waiveJoiningFee?: AllowedAction
+  /** The collector who may not waive may ask for a waiver (`payments.record`, no `payments.waive_joining_fee`). */
+  requestJoiningFeeWaiver?: AllowedAction
   /** NEW-429: may review freeze requests, freeze directly and end a freeze early (`subscriptions.freeze.request.review`). */
   freezeReview?: AllowedAction
   setStartDate?: StartDateAction
@@ -54,6 +57,8 @@ export interface CollectionPreview {
   joiningFeeWaived?: boolean
   /** An approved joining-fee waiver request applied to this collection: who asked, who approved, why. */
   waiverRequest?: import('@/lib/api/waiver-requests').WaiverProvenance | null
+  /** Read again on every preview, so the ask follows a decision without reloading the membership. */
+  allowedActions?: Pick<AllowedActions, 'waiveJoiningFee' | 'requestJoiningFeeWaiver'>
 }
 
 export interface CollectionPreviewPayload {
@@ -80,6 +85,9 @@ export function readAllowedActions(detail: unknown): AllowedActions | null {
   const actions = (detail as { allowedActions?: unknown } | null | undefined)?.allowedActions
   return actions && typeof actions === 'object' ? (actions as AllowedActions) : null
 }
+
+/** Why an action is refused, whichever key the server used. */
+export const refusalCode = (action: AllowedAction | null | undefined): string | null => action?.reasonCode ?? action?.reason ?? null
 
 export const isAllowed = (actions: AllowedActions | null | undefined, key: keyof AllowedActions) =>
   actions?.[key]?.allowed === true
@@ -110,7 +118,7 @@ export function rangeError(startDate: string, range: { min: string; max: string 
 /** Why the switch is missing on an online or gateway payment (`allowedActions.waiveJoiningFee.reason`). */
 export const WAIVE_ONLINE_NOTE = 'The joining fee cannot be waived on an online payment. The member pays the quoted amount through the payment provider.'
 export const waiveBlockedOnline = (actions: AllowedActions | null | undefined) =>
-  actions?.waiveJoiningFee?.allowed === false && actions.waiveJoiningFee.reason === 'joining_fee_waiver_not_allowed_online'
+  actions?.waiveJoiningFee?.allowed === false && refusalCode(actions.waiveJoiningFee) === 'joining_fee_waiver_not_allowed_online'
 
 /** The server's refusals of a collection, a start date, a waiver or a reason, worded for the screen. */
 export const START_DATE_ERROR_COPY: Record<string, string> = {

@@ -7,10 +7,27 @@
  * traveler screens, the host inbox: R-18) returns null: the notification is marked read and the
  * person stays where they are.
  */
+const isObject = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object'
+
+/**
+ * `metadataJson.deepLink = { route, branchId }` is the waiver request list and `deepLinkTarget = { type, id }` the
+ * payment or family it is about. An approver decides in the list; without a list route a family opens its page.
+ */
+function waiverRequestPath(metadata?: Record<string, unknown> | null): string | null {
+  const link = metadata?.deepLink
+  if (isObject(link) && typeof link.route === 'string' && /joining-fee-waiver-requests\/?$/.test(link.route)) return '/gym/approvals?tab=waivers'
+  const target = metadata?.deepLinkTarget
+  if (isObject(target) && target.type === 'FAMILY' && typeof target.id === 'string' && /^[\w-]+$/.test(target.id)) return `/gym/family/${target.id}`
+  return null
+}
+
 export function resolveNotificationPath(
   deepLink: string | null | undefined,
   metadata?: Record<string, unknown> | null
 ): string | null {
+  // A joining-fee waiver request (approval_request) carries no `deepLink` string: its route is in the metadata.
+  const waiver = waiverRequestPath(metadata)
+  if (waiver) return waiver
   if (!deepLink) return null
   const link = deepLink.trim()
   if (!link.startsWith('/')) return null

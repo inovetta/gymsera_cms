@@ -152,7 +152,7 @@ export function CollectionChoices({ actions, choice, onChange, preview, showAmou
         </div>
       )}
 
-      {/* The server's `waiveJoiningFee` decides who may (permission, a joining fee owed, not a family payment). */}
+      {/* The server's `waiveJoiningFee` decides who may (permission, a joining fee owed, cash or bank transfer; a family payment too). */}
       {read.mayWaive && (choice.waive || !p || joiningOwed) && (
         <label className="flex items-center justify-between gap-3 text-sm" htmlFor={`${id}-waive`}>
           <span>{ACTION_LABELS.waiveJoiningFee}</span>

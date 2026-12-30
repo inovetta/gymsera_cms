@@ -85,7 +85,14 @@ export default function FamilyDetailPage() {
                     <TableCell>{(m.relationship && RELATIONSHIP_LABEL[m.relationship]) || m.relationship || '—'}</TableCell>
                     <TableCell>
                       {m.state === 'NEEDS_DESK_COMPLETION'
-                        ? <Badge variant="warning" data-testid={`needs-desk-${m.familyMemberId}`}>{SLOT_STATE_LABEL[m.state]}</Badge>
+                        ? (
+                          <div className="space-y-1">
+                            <Badge variant="warning" data-testid={`needs-desk-${m.familyMemberId}`}>{SLOT_STATE_LABEL[m.state]}</Badge>
+                            {!(manage && access.createAt(family.branchId)) && (
+                              <p className="text-xs text-muted-foreground" data-testid={`needs-desk-manager-${m.familyMemberId}`}>A manager finishes this at the desk.</p>
+                            )}
+                          </div>
+                        )
                         : (SLOT_STATE_LABEL[m.state] ?? m.state)}
                     </TableCell>
                     <TableCell>{m.status ? FAMILY_STATUS_LABEL[m.status] ?? m.status : '—'}</TableCell>
