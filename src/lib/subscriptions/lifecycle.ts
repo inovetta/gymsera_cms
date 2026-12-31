@@ -39,9 +39,16 @@ interface SubscriptionLike { id: string; branchId?: string | null; status?: stri
  * The ids of the memberships that carry the actions: the newest live one at each branch. A member's older rows are
  * history; renewing one of them would renew the wrong period.
  */
-export function currentSubscriptions(subscriptions: SubscriptionLike[]): Set<string> {
+export function currentSubscriptions(subscriptions: SubscriptionLike[], serverCurrent: Record<string, string | undefined> = {}): Set<string> {
   const best = new Map<string, SubscriptionLike>()
+  const live = (s: SubscriptionLike) => !['CANCELLED', 'REJECTED', 'FAILED'].includes(String(s.status ?? '').toUpperCase())
+  // The server's own `currentSubscription` for a branch wins, when it is one of this member's listed live memberships.
+  for (const [branchId, id] of Object.entries(serverCurrent)) {
+    const named = subscriptions.find((s) => s.id === id && (s.branchId ?? '') === branchId && live(s))
+    if (named) best.set(branchId, named)
+  }
   for (const s of subscriptions) {
+    if (best.has(s.branchId ?? '') && serverCurrent[s.branchId ?? ''] && best.get(s.branchId ?? '')?.id === serverCurrent[s.branchId ?? '']) continue
     if (['CANCELLED', 'REJECTED', 'FAILED'].includes(String(s.status ?? '').toUpperCase())) continue
     const key = s.branchId ?? ''
     const held = best.get(key)
@@ -52,6 +59,13 @@ export function currentSubscriptions(subscriptions: SubscriptionLike[]): Set<str
 }
 
 /** The gym's record of a member's gender. `undefined` = this person may not see it; `null` = seen, not set. */
+/** The id in a member row's `currentSubscription`: the server may send the id itself or the membership object. */
+export const currentSubscriptionId = (value: unknown): string | undefined => {
+  if (typeof value === 'string' && value) return value
+  const id = (value as { id?: unknown } | null | undefined)?.id
+  return typeof id === 'string' && id ? id : undefined
+}
+
 export type MemberGender = 'MALE' | 'FEMALE' | 'OTHER' | null | undefined
 
 /**

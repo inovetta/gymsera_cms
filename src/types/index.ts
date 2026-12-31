@@ -46,6 +46,8 @@ export interface OrganizationMember extends Omit<User, 'role' | 'isVerified'> {
   subscriptionStatus?: SubscriptionStatus
   /** The gym's own member number. No server sends one yet: shown only when present, never made up here. */
   memberNumber?: string | number | null
+  /** The membership renew / change plan / upgrade apply to (an id, or the membership). Preferred over the profile's own list when sent. */
+  currentSubscription?: string | { id: string } | null
   planName?: string | null
   endDate?: string | null
   branchName?: string | null

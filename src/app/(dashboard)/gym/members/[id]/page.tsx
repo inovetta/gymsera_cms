@@ -47,7 +47,7 @@ import { organizationsApi } from '@/lib/api/organizations'
 import { MemberServicesTab, PaymentForCell, SellServiceButton } from '@/components/features/services/member-services'
 import { AddContactDialog, ClaimState, NoContactBadge } from '@/components/features/members/no-contact'
 import { MemberSubscriptionActions } from '@/components/features/members/subscription-actions'
-import { currentSubscriptions } from '@/lib/subscriptions/lifecycle'
+import { currentSubscriptionId, currentSubscriptions } from '@/lib/subscriptions/lifecycle'
 import { NO_CONTACT_PROFILE_NOTE } from '@/lib/members/no-contact'
 import { httpStatus } from '@/lib/api/request-errors'
 import {
@@ -222,7 +222,12 @@ export default function MemberDetailPage() {
     })
     .filter((r): r is NonNullable<typeof r> => !!r && r.access.view)
   // Renew, change plan and upgrade go on the newest live membership of each branch; the gym's gender record there filters the plans.
-  const currentIds = currentSubscriptions((subscriptionsData?.data?.subscriptions ?? []) as MemberSubscription[])
+  const serverCurrent: Record<string, string | undefined> = {}
+  genderBranches.forEach((b, i) => {
+    const id = currentSubscriptionId(genderLookups[i]?.data?.data?.members?.find((m) => m.id === userId)?.currentSubscription)
+    if (id) serverCurrent[b.branchId] = id
+  })
+  const currentIds = currentSubscriptions((subscriptionsData?.data?.subscriptions ?? []) as MemberSubscription[], serverCurrent)
   const genderAt = (branchId: string) => genderRecords.find((r) => r.branchId === branchId)?.gymGender
   // A9 N3: the photo route is per branch and needs a subscription of this member there.
   const photoBranchId = ((subscriptionsData?.data?.subscriptions ?? []) as MemberSubscription[])

@@ -221,6 +221,27 @@ describe('Renew, change plan and upgrade on the member profile', () => {
   })
 })
 
+describe('The server’s currentSubscription on the member row', () => {
+  it('puts the actions on the membership the server names, as an id or as an object', async () => {
+    for (const current of ['s-b', { id: 's-b' }]) {
+      subs = [sub({ id: 's-a', status: 'ACTIVE', endDate: '2027-06-01' }), sub({ id: 's-b', status: 'ACTIVE', endDate: '2027-01-01' })]
+      memberRow = { id: 'u1', fullName: 'Bashir Khan', canViewGender: true, canEditGender: false, gymGender: 'FEMALE', currentSubscription: current }
+      mount()
+      await screen.findByTestId('subscription-actions-s-b')
+      expect(screen.queryByTestId('subscription-actions-s-a')).not.toBeInTheDocument()
+      cleanup()
+    }
+  })
+
+  it('without it, the profile’s own subscription list decides (newest live membership)', async () => {
+    subs = [sub({ id: 's-a', status: 'ACTIVE', endDate: '2027-06-01' }), sub({ id: 's-b', status: 'ACTIVE', endDate: '2027-01-01' })]
+    memberRow = { id: 'u1', fullName: 'Bashir Khan', canViewGender: true, canEditGender: false, gymGender: 'FEMALE' }
+    mount()
+    await screen.findByTestId('subscription-actions-s-a')
+    expect(screen.queryByTestId('subscription-actions-s-b')).not.toBeInTheDocument()
+  })
+})
+
 describe('Plans offered by the gym’s gender record', () => {
   const openChangePlan = async () => {
     subs = [sub({ status: 'ACTIVE', endDate: '2027-02-01' })]

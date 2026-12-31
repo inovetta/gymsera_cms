@@ -54,6 +54,20 @@ describe('currentSubscriptions', () => {
   })
 })
 
+describe("currentSubscriptions: the server's currentSubscription is preferred", () => {
+  const row = (id: string, branchId: string, status: string, endDate: string) => ({ id, branchId, status, endDate, startDate: '2026-01-01' })
+  const rows = [row('a', 'b1', 'ACTIVE', '2027-02-01'), row('b', 'b1', 'ACTIVE', '2026-06-01')]
+  it('uses the id the server names for the branch, even when another row looks newer', () => {
+    expect([...currentSubscriptions(rows, { b1: 'b' })]).toEqual(['b'])
+  })
+  it("ignores an id that is not one of the member's listed memberships, and falls back to the newest", () => {
+    expect([...currentSubscriptions(rows, { b1: 'zzz' })]).toEqual(['a'])
+  })
+  it('does not offer a cancelled membership even if the server names it', () => {
+    expect([...currentSubscriptions([row('c', 'b1', 'CANCELLED', '2027-01-01'), ...rows], { b1: 'c' })]).toEqual(['a'])
+  })
+})
+
 describe('plansForMember', () => {
   const plans = [
     { id: 'all', audience: 'EVERYONE' }, { id: 'w', audience: 'WOMEN' }, { id: 'm', audience: 'MEN' }, { id: 'legacy' },
