@@ -18,7 +18,9 @@ import { isRequoteError, pricingErrorMessage } from '@/lib/pricing/errors'
 import { activeOptions, optionTitle } from '@/lib/pricing/options'
 import { formatCurrency, formatDate } from '@/lib/utils'
 
-export type LifecycleKind = 'renew' | 'changePlan' | 'upgrade'
+import { plansForMember, type LifecycleKind, type MemberGender } from '@/lib/subscriptions/lifecycle'
+
+export type { LifecycleKind }
 
 const COPY: Record<LifecycleKind, { title: string; description: string; confirm: string; done: string }> = {
   renew: { title: 'Renew', description: 'Get the price of the next period, check it, then apply it. Applying creates a payment for exactly that amount, waiting to be collected.', confirm: 'Apply renewal', done: 'Renewal created: a payment is waiting to be collected.' },
@@ -33,7 +35,7 @@ const KEEP = 'keep'
  * routes are the contract's (`/host/subscriptions/:id/renew-quote | change-plan-quote | upgrade-quote`);
  * the CMS sends only a target plan or option, never a price.
  */
-export function LifecycleQuoteDialog({ open, onOpenChange, kind, subscriptionId, branchId, memberUserId, currentPlanId, currency }: {
+export function LifecycleQuoteDialog({ open, onOpenChange, kind, subscriptionId, branchId, memberUserId, currentPlanId, currency, memberGender, accountManaged, onApplied }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   kind: LifecycleKind
@@ -43,6 +45,11 @@ export function LifecycleQuoteDialog({ open, onOpenChange, kind, subscriptionId,
   memberUserId?: string
   currentPlanId?: string
   currency?: string | null
+  /** The gym's record of the member's gender: only plans that suit it are offered (see `plansForMember`). */
+  memberGender?: MemberGender
+  accountManaged?: boolean
+  /** Called once the server took the renewal, plan change or upgrade (or the approval request). The payment, if any, is collected next. */
+  onApplied?: (how: 'direct' | 'approval') => void
 }) {
   const [planId, setPlanId] = useState(KEEP)
   const [optionId, setOptionId] = useState(KEEP)
@@ -52,7 +59,7 @@ export function LifecycleQuoteDialog({ open, onOpenChange, kind, subscriptionId,
   const queryClient = useQueryClient()
   const branchNames = useBranchNames(open)
   const plansQuery = useQuery({ queryKey: ['host-plans'], queryFn: () => plansApi.getHostPlans(), enabled: open })
-  const plans = (plansQuery.data?.data?.plans ?? []).filter(isSellablePlan)
+  const plans = plansForMember((plansQuery.data?.data?.plans ?? []).filter(isSellablePlan), { gender: memberGender, accountManaged, currentPlanId })
   const targetPlan = plans.find((p) => p.id === (planId === KEEP ? currentPlanId : planId))
   const options = targetPlan ? activeOptions(targetPlan) : []
 
@@ -108,6 +115,7 @@ export function LifecycleQuoteDialog({ open, onOpenChange, kind, subscriptionId,
         ? { title: 'Sent for approval', description: 'It is not applied yet. Someone with approval rights will review it.' }
         : { title: COPY[kind].done })
       onOpenChange(false)
+      onApplied?.(how)
     },
     onError: (err) => {
       // An expired, used or changed quote: price it again and ask staff to check the new amount.
@@ -152,7 +160,9 @@ export function LifecycleQuoteDialog({ open, onOpenChange, kind, subscriptionId,
           <div className="space-y-2 rounded-md border bg-muted/40 p-3 text-sm" data-testid="lifecycle-quote">
             <PriceLines lines={result.lines ?? []} taxLine={result.taxLine} total={total} currency={result.currency ?? currency} testIdPrefix="lifecycle-line" />
             {result.period?.startDate && result.period?.endDate && (
-              <p className="text-xs text-muted-foreground">{formatDate(result.period.startDate)} to {formatDate(result.period.endDate)}</p>
+              <p className="text-xs text-muted-foreground" data-testid="lifecycle-period">
+                Starts {formatDate(result.period.startDate)} · Ends {formatDate(result.period.endDate)}
+              </p>
             )}
           </div>
         )}

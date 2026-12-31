@@ -28,6 +28,7 @@ import { ActivateWithoutPaymentDialog } from '@/components/features/payments/act
 import { AUDIENCE_LABEL } from '@/lib/pricing/options'
 import { knownPricingError } from '@/lib/pricing/errors'
 import { LifecycleQuoteDialog, type LifecycleKind } from '@/components/features/pricing/lifecycle-quote-dialog'
+import { lifecycleAllowed } from '@/lib/subscriptions/lifecycle'
 import { ACTION_LABELS, actionErrorMessage, isAllowed, readAllowedActions, reasonError, waiveBlockedOnline } from '@/lib/subscriptions/allowed-actions'
 import { subscriptionsApi, staffActionToast } from '@/lib/api/subscriptions'
 import { paymentsApi } from '@/lib/api/payments'
@@ -232,6 +233,8 @@ export default function SubscriptionsPage() {
     ? isAllowed(allowed, 'activateWithoutPayment')
     : detail?.subscription.status === 'PENDING' && holds(ACTIVATE_WITHOUT_PAYMENT_PERMISSION)
   const [quoteKind, setQuoteKind] = useState<LifecycleKind | null>(null)
+  // The staff detail sends no renew / changePlan / upgrade key: without it, permission and status decide (see lifecycle.ts).
+  const lifecycleKinds = detail ? (['renew', 'changePlan', 'upgrade'] as const).filter((k) => lifecycleAllowed(k, allowed, detail.subscription, holds)) : []
   const mayCancel = allowed
     ? isAllowed(allowed, 'cancel')
     : !!detail && ['PENDING', 'ACTIVE', 'FROZEN'].includes(detail.subscription.status)
@@ -640,11 +643,11 @@ export default function SubscriptionsPage() {
               )}
 
               {/* NEW-432: quote, confirm and apply, shown only where the server allows them. */}
-              {(['renew', 'changePlan', 'upgrade'] as const).some((k) => allowed && isAllowed(allowed, k)) && (
+              {lifecycleKinds.length > 0 && (
                 <div className="flex flex-wrap gap-2" data-testid="lifecycle-quotes">
-                  {allowed && isAllowed(allowed, 'renew') && <Button size="sm" variant="outline" onClick={() => setQuoteKind('renew')}>Renew</Button>}
-                  {allowed && isAllowed(allowed, 'changePlan') && <Button size="sm" variant="outline" onClick={() => setQuoteKind('changePlan')}>Change plan</Button>}
-                  {allowed && isAllowed(allowed, 'upgrade') && <Button size="sm" variant="outline" onClick={() => setQuoteKind('upgrade')}>Upgrade</Button>}
+                  {lifecycleKinds.includes('renew') && <Button size="sm" variant="outline" onClick={() => setQuoteKind('renew')}>Renew</Button>}
+                  {lifecycleKinds.includes('changePlan') && <Button size="sm" variant="outline" onClick={() => setQuoteKind('changePlan')}>Change plan</Button>}
+                  {lifecycleKinds.includes('upgrade') && <Button size="sm" variant="outline" onClick={() => setQuoteKind('upgrade')}>Upgrade</Button>}
                 </div>
               )}
               {quoteKind && (

@@ -46,6 +46,8 @@ import { EditGymGenderDialog } from '@/components/features/members/gym-gender'
 import { organizationsApi } from '@/lib/api/organizations'
 import { MemberServicesTab, PaymentForCell, SellServiceButton } from '@/components/features/services/member-services'
 import { AddContactDialog, ClaimState, NoContactBadge } from '@/components/features/members/no-contact'
+import { MemberSubscriptionActions } from '@/components/features/members/subscription-actions'
+import { currentSubscriptions } from '@/lib/subscriptions/lifecycle'
 import { NO_CONTACT_PROFILE_NOTE } from '@/lib/members/no-contact'
 import { httpStatus } from '@/lib/api/request-errors'
 import {
@@ -219,6 +221,9 @@ export default function MemberDetailPage() {
       return record ? { ...record, scope: genderScopeFrom(row) } : null
     })
     .filter((r): r is NonNullable<typeof r> => !!r && r.access.view)
+  // Renew, change plan and upgrade go on the newest live membership of each branch; the gym's gender record there filters the plans.
+  const currentIds = currentSubscriptions((subscriptionsData?.data?.subscriptions ?? []) as MemberSubscription[])
+  const genderAt = (branchId: string) => genderRecords.find((r) => r.branchId === branchId)?.gymGender
   // A9 N3: the photo route is per branch and needs a subscription of this member there.
   const photoBranchId = ((subscriptionsData?.data?.subscriptions ?? []) as MemberSubscription[])
     .find((s) => holdsAtBranch(organization, s.branchId, MEMBER_PHOTO_PERMISSION))?.branchId
@@ -258,7 +263,7 @@ export default function MemberDetailPage() {
         const actions = paymentActions(latestPayment)
         const mayDecide = holdsAtBranch(organization, row.branchId, 'payments.verify')
         return (
-          <div className="flex gap-1 justify-end" onClick={(e) => e.stopPropagation()}>
+          <div className="flex flex-wrap gap-1 justify-end" onClick={(e) => e.stopPropagation()}>
             {latestPayment && mayDecide && (
               <>
                 {actions.verify && <Button
@@ -280,6 +285,9 @@ export default function MemberDetailPage() {
                   Reject
                 </Button>}
               </>
+            )}
+            {currentIds.has(row.id) && (
+              <MemberSubscriptionActions subscription={row} memberName={user?.fullName} memberGender={genderAt(row.branchId)} accountManaged={isAccountManaged(user)} />
             )}
             {row.status === 'PENDING' && !latestPayment && (
               <Button
