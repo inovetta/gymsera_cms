@@ -369,6 +369,8 @@ export default function MembersPage() {
 
   // Without members.pii.view the server sends no phone numbers: no empty column for them.
   const showPhone = members.some((m) => !!m.phone)
+  // A member number is shown only where the server sends one; the CMS never makes one up.
+  const showNumber = members.some((m) => m.memberNumber != null && m.memberNumber !== '')
 
   const allColumns: Column<OrganizationMember>[] = [
     {
@@ -388,6 +390,11 @@ export default function MembersPage() {
           </div>
         </div>
       ),
+    },
+    {
+      key: 'memberNumber',
+      header: 'Member no.',
+      cell: (row) => <span className="text-sm text-muted-foreground" data-testid="member-number">{row.memberNumber ?? '—'}</span>,
     },
     {
       key: 'phone',
@@ -455,7 +462,7 @@ export default function MembersPage() {
     },
   ]
 
-  const columns = allColumns.filter((c) => (c.key !== 'phone' || showPhone) && (c.key !== 'gender' || listAccess.view))
+  const columns = allColumns.filter((c) => (c.key !== 'phone' || showPhone) && (c.key !== 'memberNumber' || showNumber) && (c.key !== 'gender' || listAccess.view))
   const pagination = data?.pagination
   const totalPages = pagination?.totalPages ?? 1
 
@@ -489,7 +496,8 @@ export default function MembersPage() {
           <div className="relative flex-1 max-w-sm">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
             <Input
-              placeholder="Search members..."
+              placeholder="Search by name, phone or email"
+              aria-label="Search members by name, phone or email"
               value={search}
               onChange={(e) => { setSearch(e.target.value); setPage(1) }}
               className="pl-9"

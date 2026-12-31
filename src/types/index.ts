@@ -44,6 +44,8 @@ export interface OrganizationMember extends Omit<User, 'role' | 'isVerified'> {
   isVerified?: boolean
   membershipStatus?: MembershipDisplayStatus
   subscriptionStatus?: SubscriptionStatus
+  /** The gym's own member number. No server sends one yet: shown only when present, never made up here. */
+  memberNumber?: string | number | null
   planName?: string | null
   endDate?: string | null
   branchName?: string | null

@@ -40,6 +40,7 @@ import { useAuth } from '@/hooks/use-auth'
 import { useGymAccess } from '@/hooks/use-gym-access'
 import { holdsAtBranch, holdsPermission } from '@/lib/access/menu'
 import { tierAt } from '@/lib/access/tier'
+import { MemberPicker } from '@/components/features/devices/member-picker'
 import { PaymentForCell } from '@/components/features/services/member-services'
 import { PaymentProofView } from '@/components/features/payment-proof-view'
 import { VerifyPaymentDialog, hasMembershipBreakdown } from '@/components/features/payments/verify-payment-dialog'
@@ -69,6 +70,8 @@ const paymentSchema = z.object({
 })
 
 type PaymentForm = z.infer<typeof paymentSchema>
+/** The same form when the member is chosen from a list by name or phone: there is no email to check. */
+const paymentByNameSchema = paymentSchema.extend({ email: z.string().optional() })
 
 /** Thrown by the record mutation when the lookup finds nobody with that email at the branch. */
 class MemberNotFoundError extends Error {}
@@ -118,6 +121,12 @@ export default function PaymentsPage() {
   const [page, setPage] = useState(1)
   const [recordOpen, setRecordOpen] = useState(false)
   const [recordError, setRecordError] = useState<string | null>(null)
+  // A member with no email is chosen by name or phone from a list; the payment then carries that member's id.
+  const [byName, setByName] = useState(false)
+  const byNameRef = useRef(false)
+  const [pickedRaw, setPicked] = useState<{ id: string; name: string; branchId?: string }>({ id: '', name: '' })
+  const [pickMissing, setPickMissing] = useState(false)
+  const chooseMode = (name: boolean) => { byNameRef.current = name; setByName(name); setPicked({ id: '', name: '' }); setPickMissing(false) }
   const [collectTarget, setCollectTarget] = useState<Payment | null>(null)
   const [receiptFor, setReceiptFor] = useState<Payment | null>(null)
   const [rejectTarget, setRejectTarget] = useState<Payment | null>(null)
@@ -167,7 +176,7 @@ export default function PaymentsPage() {
   const rows = clientFiltered ? allRows.filter((p) => exactStatus(p) === CLIENT_FILTERED_STATUS) : allRows
 
   const form = useForm<PaymentForm>({
-    resolver: zodResolver(paymentSchema),
+    resolver: (values, ctx, options) => zodResolver(byNameRef.current ? paymentByNameSchema : paymentSchema)(values, ctx, options),
     defaultValues: { email: '', paymentFor: 'MEMBERSHIP', amount: '', method: 'CASH', branchId: '', shift: '', notes: '' },
   })
 
@@ -179,6 +188,7 @@ export default function PaymentsPage() {
     const start = branchId && canRecordAt(branchId) ? branchId : recordBranches.length === 1 ? recordBranches[0].id : ''
     form.reset({ ...form.getValues(), branchId: start })
     setRecordError(null)
+    chooseMode(false)
     setRecordOpen(true)
   }
 
@@ -195,15 +205,22 @@ export default function PaymentsPage() {
   // NEW-423b: the server records a staff payment as collected at once, and verifies it too when the
   // person holds payments.verify at that branch.
   const chosenRecordBranch = form.watch('branchId')
+  // A choice belongs to the branch it was searched at: switching branch drops it.
+  const picked = pickedRaw.branchId === chosenRecordBranch ? pickedRaw : { id: '', name: '' }
   const verifiesOnRecord = canVerifyAt(chosenRecordBranch)
 
   const recordMutation = useMutation({
     mutationFn: async ({ email, amount, shift, notes, ...payment }: PaymentForm) => {
       const minor = parseAmountInput(amount)
       if (minor === null || minor <= 0) throw new Error('Enter an amount greater than 0, with at most two decimals.')
+      if (byNameRef.current) {
+        // Chosen from the list: the member's id goes to the server, which checks the member belongs to this branch.
+        const body = { ...payment, userId: picked.id, amount: toApiAmount(minor), ...(shift ? { shift } : {}), ...(notes ? { notes } : {}) }
+        return paymentsApi.recordPayment(body, keyFor(JSON.stringify(body)))
+      }
       let member
       try {
-        member = await lookupBranchMemberByEmail(payment.branchId, email)
+        member = await lookupBranchMemberByEmail(payment.branchId, email ?? '')
       } catch (error) {
         throw new MemberLookupFailedError(
           describeRequestError(error, 'Could not look up the member. Check your connection and try again.', {
@@ -589,18 +606,36 @@ export default function PaymentsPage() {
             <DialogTitle>Record Payment</DialogTitle>
           </DialogHeader>
           <Form {...form}>
-            <form onSubmit={form.handleSubmit((v) => { setRecordError(null); recordMutation.mutate(v) })} className="space-y-4">
-              <FormField
-                control={form.control}
-                name="email"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Member email *</FormLabel>
-                    <FormControl><Input type="text" inputMode="email" autoComplete="off" placeholder="member@example.com" {...field} /></FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
+            <form onSubmit={form.handleSubmit((v) => {
+              setRecordError(null)
+              if (byName && !picked.id) { setPickMissing(true); return }
+              recordMutation.mutate(v)
+            })} className="space-y-4">
+              {byName ? (
+                <div className="space-y-1">
+                  <MemberPicker id="record-member-search" value={picked.id} branchId={chosenRecordBranch || undefined} detailed
+                    onChange={(id, name) => { setPicked({ id, name, branchId: chosenRecordBranch }); if (id) setPickMissing(false) }} />
+                  {pickMissing && <p role="alert" className="text-sm font-medium text-destructive">Choose the member from the list</p>}
+                  <Button type="button" variant="link" className="h-auto p-0 text-xs" onClick={() => chooseMode(false)}>Use email instead</Button>
+                </div>
+              ) : (
+                <>
+                  <FormField
+                    control={form.control}
+                    name="email"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Member email *</FormLabel>
+                        <FormControl><Input type="text" inputMode="email" autoComplete="off" placeholder="member@example.com" {...field} /></FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  <Button type="button" variant="link" className="h-auto p-0 text-xs" onClick={() => chooseMode(true)}>
+                    No email? Find by name or phone
+                  </Button>
+                </>
+              )}
 
               <div className="grid grid-cols-2 gap-4">
                 <FormField
