@@ -2,6 +2,9 @@ import React from 'react'
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import { render, screen, waitFor, fireEvent } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+// The page reads the year and month once, when it loads, and the fixtures below are October 2026. Freeze only
+// Date (timers stay real) before the page is imported, so the tests pass in any year.
+vi.hoisted(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-10-15T12:00:00Z') }) })
 import ReportsPage from '@/app/(dashboard)/gym/reports/page'
 import { reportsApi } from '@/lib/api/reports'
 import { meApi, MyContext } from '@/lib/api/me'
