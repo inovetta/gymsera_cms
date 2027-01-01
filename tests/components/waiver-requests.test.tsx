@@ -241,6 +241,23 @@ describe('1. A family payment', () => {
 })
 
 describe('2. After the decision (the server’s status)', () => {
+  for (const [status, testId] of [['DECLINED', 'waiver-declined'], ['CANCELLED', 'waiver-cancelled'], ['APPROVED', 'waiver-approved'], ['PENDING', 'waiver-waiting']] as const) {
+    for (const code of ['waiver_request_already_open', 'waiver_already_approved', 'some_other_refusal']) {
+      it(`a prior ${status} request with requestJoiningFeeWaiver not allowed (${code}): the status shows, the ask form does not`, async () => {
+        withActions({ ...FRONT_DESK, requestJoiningFeeWaiver: no(code) })
+        preview.mockResolvedValue(ok(quote({
+          waiverRequest: wr(status, { decidedAt: '2027-01-08T09:00:00.000Z', decisionNote: 'Not now', cancelReason: 'QUOTE_CHANGED' }),
+          allowedActions: { waiveJoiningFee: no(), requestJoiningFeeWaiver: no(code) },
+        })) as never)
+        openDialog(frontDeskContext)
+        expect(await screen.findByTestId(testId)).toBeInTheDocument()
+        expect(screen.queryByRole('button', { name: WAIVER_COPY.ask })).not.toBeInTheDocument()
+        expect(screen.queryByPlaceholderText(WAIVER_COPY.reasonPlaceholder)).not.toBeInTheDocument()
+        expect(screen.queryByTestId('waiver-reason-count')).not.toBeInTheDocument()
+      })
+    }
+  }
+
   it('approved: the final total has no joining fee and shows who asked and approved', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     withActions(FRONT_DESK)

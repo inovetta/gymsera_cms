@@ -19,7 +19,7 @@ interface ChargeBreakdownProps {
   currency?: string | null
   /** The amount already on a payment being verified. The breakdown must add up to it. */
   recordedAmount?: number | string | null
-  /** Whether the person holds payments.waive_joining_fee at the branch. */
+  /** The server's `waiveJoiningFee.allowed` for this payment (Add Member has no server gate yet and passes the local permission). */
   mayWaive?: boolean
   waive?: boolean
   onWaiveChange?: (waive: boolean) => void
@@ -30,6 +30,11 @@ interface ChargeBreakdownProps {
   onReasonChange?: (reason: string) => void
   /** The server refused the waiver because the payment is online: say so instead of showing the switch. */
   onlineNote?: boolean
+  /**
+   * Add Member only, where no server gate exists yet (there is no payment to ask about): also require that the quote
+   * shows a joining fee. Every path with the server's `waiveJoiningFee` leaves this off and follows the gate alone.
+   */
+  feeOwedOnly?: boolean
 }
 
 /** The reason box shown under the waiver switch, with its counter. */
@@ -69,7 +74,7 @@ const useCharge = (params: { planId?: string; branchId?: string; userId?: string
  * is offered only when the API says this is a new member with a joining fee to pay.
  */
 export function ChargeBreakdown({
-  planId, branchId, userId, currency, recordedAmount, mayWaive, waive = false, onWaiveChange, quoted, reason = '', onReasonChange, onlineNote = false,
+  planId, branchId, userId, currency, recordedAmount, mayWaive, waive = false, onWaiveChange, quoted, reason = '', onReasonChange, onlineNote = false, feeOwedOnly = false,
 }: ChargeBreakdownProps) {
   const switchId = useId()
   const base = useCharge({ planId, branchId, userId, waive: false, enabled: !quoted })
@@ -84,11 +89,11 @@ export function ChargeBreakdown({
   const shown = waive ? waived.data : charge
   // A payment recorded before a price change does not match today's plan: show only what it says.
   const matches = !!charge && (recorded === null || toMinor(charge.total) === recorded)
-  const offerWaive = !!mayWaive && !!onWaiveChange && charge?.isNewMember === true && charge.joiningFee > 0
+  // The switch follows `mayWaive` (the server's waiveJoiningFee.allowed) alone; the amounts are display only.
+  const offerWaive = !!mayWaive && !!onWaiveChange && (!feeOwedOnly || (charge?.isNewMember === true && charge.joiningFee > 0))
 
   if (quoted) {
-    const owed = quoted.lines.some((l) => l.type === 'JOINING_FEE' && Number(l.amount) > 0)
-    const offerQuotedWaive = !!mayWaive && !!onWaiveChange && (owed || waive)
+    const offerQuotedWaive = !!mayWaive && !!onWaiveChange
     return (
       <div data-testid="charge-breakdown" className="rounded-md border bg-muted/40 p-3 space-y-2 text-sm">
         <PriceLines lines={quoted.lines} total={quoted.total} currency={currency || 'PKR'} testIdPrefix="quoted-line" />

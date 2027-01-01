@@ -38,10 +38,10 @@ const wrap = (node: React.ReactElement) =>
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{node}</QueryClientProvider>
   )
 
-function Harness({ mayWaive }: { mayWaive: boolean }) {
+function Harness({ mayWaive, feeOwedOnly }: { mayWaive: boolean; feeOwedOnly?: boolean }) {
   const [waive, setWaive] = React.useState(false)
   const [reason, setReason] = React.useState('')
-  return <ChargeBreakdown planId="p1" branchId="b1" userId="u1" mayWaive={mayWaive} waive={waive} onWaiveChange={setWaive} reason={reason} onReasonChange={setReason} />
+  return <ChargeBreakdown planId="p1" branchId="b1" userId="u1" mayWaive={mayWaive} feeOwedOnly={feeOwedOnly} waive={waive} onWaiveChange={setWaive} reason={reason} onReasonChange={setReason} />
 }
 
 beforeEach(() => answer(NEW))
@@ -65,15 +65,26 @@ describe('NEW-407: breakdown', () => {
     expect(preview).not.toHaveBeenCalledWith(expect.objectContaining({ waiveJoiningFee: true, reason: '' }))
   })
 
+  it('the switch follows the server gate alone: shown with no local fee, hidden when the gate says no', async () => {
+    answer({ price: 2500, joiningFee: 0, securityFee: 0, total: 2500, isNewMember: false })
+    const view = wrap(<Harness mayWaive />)
+    await screen.findByTestId('charge-total')
+    expect(screen.getByRole('switch', { name: /waive joining fee/i })).toBeInTheDocument()
+    view.unmount()
+    wrap(<Harness mayWaive={false} />)
+    await screen.findByTestId('charge-total')
+    expect(screen.queryByRole('switch')).not.toBeInTheDocument()
+  })
+
   it('no switch without the permission', async () => {
     wrap(<Harness mayWaive={false} />)
     await screen.findByTestId('charge-total')
     expect(screen.queryByRole('switch')).not.toBeInTheDocument()
   })
 
-  it('an older API (totalPrice, no isNewMember) gets the breakdown and no switch', async () => {
+  it('Add Member (no server gate yet, feeOwedOnly): an older API (totalPrice, no isNewMember) gets the breakdown and no switch', async () => {
     answer({ price: 2500, joiningFee: 1500, securityFee: 250, totalPrice: 4250 })
-    wrap(<Harness mayWaive />)
+    wrap(<Harness mayWaive feeOwedOnly />)
     expect(await screen.findByTestId('charge-total')).toHaveTextContent('4,250')
     expect(screen.queryByRole('switch')).not.toBeInTheDocument()
     expect(screen.queryByText(/new member/i)).not.toBeInTheDocument()

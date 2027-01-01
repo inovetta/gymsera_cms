@@ -32,12 +32,13 @@ export function useWaiverAsk({ actions, preview }: { actions: AllowedActions | n
   const latest = preview.preview?.waiverRequest ?? null
   const direct = waive?.allowed === true || refusalCode(request) === 'direct_waiver_available'
   const code = refusalCode(request)
-  // A request already made stays on screen in its state, whatever the server now says about asking again.
-  const hasRequest = !!latest
-  const mayAsk = !direct && (request?.allowed === true || (hasRequest && code !== 'permission_denied'))
+  // The ask form appears only when the server says this person may ask.
+  const mayAsk = !direct && request?.allowed === true
+  // A request already made stays on screen in its state (the status only, never the form), whatever the server now says about asking again.
+  const showStatus = !direct && !!latest && code !== 'permission_denied'
   // Online or gateway payments cannot be waived: say so instead of the form.
   const online = !direct && code === 'joining_fee_waiver_not_allowed_online'
-  return { mayAsk, online, latest }
+  return { mayAsk, showStatus, online, latest }
 }
 
 type Phase = 'idle' | 'waiting' | 'approved' | 'declined' | 'cancelled'
@@ -172,9 +173,8 @@ export function WaiverAskSection({ payment, actions, preview, onWaiting }: {
   if (ask.online) {
     return <p className="text-xs text-muted-foreground" data-testid="waive-online-note">{WAIVER_ERROR_COPY.joining_fee_waiver_not_allowed_online}</p>
   }
-  if (!ask.mayAsk) return null
-  const { request } = waiverActions(actions, preview)
-  return <WaiverAskPanel payment={payment} preview={preview} canAsk={request?.allowed === true} onWaiting={onWaiting} />
+  if (!ask.mayAsk && !ask.showStatus) return null
+  return <WaiverAskPanel payment={payment} preview={preview} canAsk={ask.mayAsk} onWaiting={onWaiting} />
 }
 
 /** Who asked for the waiver, who approved it and why: on the payment once a request was applied (verification, receipts). */

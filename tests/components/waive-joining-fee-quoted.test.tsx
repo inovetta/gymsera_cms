@@ -288,7 +288,7 @@ describe('batch collection', () => {
 })
 
 describe('approval breakdown (verify path) on a quoted payment', () => {
-  it('offers the switch with a reason box, and only while a joining fee is owed', async () => {
+  it('offers the switch with a reason box whenever the server allows it, with no regard to the local lines', async () => {
     const { ChargeBreakdown } = await import('@/components/features/payments/charge-breakdown')
     const onReason = vi.fn(); const onWaive = vi.fn()
     const quoted = { total: 4000, lines: LINES as never }
@@ -304,9 +304,15 @@ describe('approval breakdown (verify path) on a quoted payment', () => {
     fireEvent.change(screen.getByLabelText(/Reason/), { target: { value: REASON } })
     expect(onReason).toHaveBeenCalledWith(REASON)
     expect(screen.getByTestId('waive-reason-count')).toHaveTextContent('0/500')
+    // The lines are display only: with no joining-fee line the switch still follows the server's gate (mayWaive).
     rerender(view(false, { total: 2500, lines: [LINES[0]] as never }))
-    expect(screen.queryByRole('switch', { name: /waive joining fee/i })).not.toBeInTheDocument()
+    expect(screen.getByRole('switch', { name: /waive joining fee/i })).toBeInTheDocument()
     rerender(view(false, quoted, false))
+    expect(screen.queryByRole('switch', { name: /waive joining fee/i })).not.toBeInTheDocument()
+  })
+  it('offers no switch when the server gave no gate (mayWaive absent), whatever the lines show', async () => {
+    const { ChargeBreakdown } = await import('@/components/features/payments/charge-breakdown')
+    render(<QueryClientProvider client={new QueryClient()}><ChargeBreakdown quoted={{ total: 4000, lines: LINES as never }} onWaiveChange={vi.fn()} currency="PKR" /></QueryClientProvider>)
     expect(screen.queryByRole('switch', { name: /waive joining fee/i })).not.toBeInTheDocument()
   })
 })

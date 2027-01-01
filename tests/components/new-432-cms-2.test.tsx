@@ -441,7 +441,8 @@ describe('NEW-432: collection shows the frozen quote', () => {
 
   it('the breakdown shows the quoted lines and total, asks the server for no new amount and offers no waiver', () => {
     const preview = vi.spyOn(subscriptionsApi, 'previewSubscription')
-    wrap(<ChargeBreakdown planId="p1" branchId="b1" userId="u1" currency="PKR" mayWaive onWaiveChange={vi.fn()}
+    // No server gate (mayWaive absent): no waiver is offered.
+    wrap(<ChargeBreakdown planId="p1" branchId="b1" userId="u1" currency="PKR" onWaiveChange={vi.fn()}
       quoted={{ total: '9650.00', lines: [{ type: 'MEMBERSHIP', description: '3 months', amount: '12000.00' }, { type: 'DISCOUNT', description: 'Concession', amount: '-2350.00' }] }} />)
     const box = screen.getByTestId('charge-breakdown')
     expect(box).toHaveTextContent('-Rs 2,350')

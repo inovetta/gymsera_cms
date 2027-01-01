@@ -791,6 +791,7 @@ export default function MembersPage() {
                     userId={foundUser?.id}
                     currency={activePlans.find((p) => p.id === planId)?.currency}
                     mayWaive={holdsAtBranch(organization, branchId, WAIVE_JOINING_FEE_PERMISSION)}
+                    feeOwedOnly
                     waive={waiveFor === chargeKey(planId, branchId)}
                     onWaiveChange={(on) => setWaiveFor(on ? chargeKey(planId, branchId) : null)}
                     reason={startReason}
