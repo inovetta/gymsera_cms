@@ -20,6 +20,7 @@ import { formatDate } from '@/lib/utils'
 import { genderErrorMessage } from '@/lib/members/gym-gender'
 import type { ApprovalExtras } from '@/lib/subscriptions/approval-extras'
 import { ACTION_LABELS, AllowedActions, actionErrorMessage, isAllowed, readAllowedActions } from '@/lib/subscriptions/allowed-actions'
+import { isAlreadyCollected } from '@/lib/waiver/copy'
 import { WaiverAskSection } from './waiver-ask-panel'
 import { CollectionChoice, CollectionChoices, EMPTY_CHOICE, readChoice, refreshAfterCollection, useCollectionPreview } from './collection-choices'
 import { Payment } from '@/types'
@@ -193,7 +194,12 @@ function ActionBody({ payment, subscriptionId, actions, branchId, mode, approval
       {!mayRecord && !mayCollectAndVerify && !mutation.isError && (
         <p className="text-sm text-muted-foreground" role="status">This payment cannot be collected by you here.</p>
       )}
-      {mutation.isError && (
+      {mutation.isError && isAlreadyCollected(mutation.error) && (
+        <p className="text-sm font-medium" role="status" data-testid="already-collected">
+          {actionErrorMessage(mutation.error)}
+        </p>
+      )}
+      {mutation.isError && !isAlreadyCollected(mutation.error) && (
         <p className="text-sm font-medium text-destructive" role="alert">
           {(mutation.variables === 'collectAndVerify' && approvalExtras?.gymGender ? genderErrorMessage(mutation.error) : null) ?? actionErrorMessage(mutation.error) ?? describeRequestError(mutation.error, 'The collection was not recorded. Reload and try again.')}
         </p>

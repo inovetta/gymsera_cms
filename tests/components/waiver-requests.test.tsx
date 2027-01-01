@@ -280,6 +280,10 @@ describe('2. After the decision (the server’s status)', () => {
     ['PAYMENT_METHOD_CHANGED', 'The payment method changed'],
     ['START_DATE_CHANGED', 'The start date changed'],
     ['Collection proceeded without an approved waiver.', 'The collection changed'],
+    ['TARGET_CHANGED_BEFORE_DECISION', 'changed before anyone decided'],
+    ['DIRECT_WAIVER_APPLIED', 'waived directly'],
+    ['COLLECTION_WITHOUT_APPROVED_WAIVER', 'normal total was collected'],
+    ['QUOTE_CHANGED_AT_COLLECTION', 'Nothing was collected'],
     [null, 'The collection changed'],
   ]
   for (const [cancelReason, words] of CANCELLED) {
@@ -332,6 +336,7 @@ describe('5. Every coded error is plain', () => {
     ['joining_fee_not_owed', 409, 'no joining fee to waive'],
     ['waiver_request_already_open', 409, 'already been requested'],
     ['waiver_already_approved', 409, 'already been approved'],
+    ['waiver_request_quote_changed_at_collection', 409, 'price changed'],
     ['waiver_request_stale', 409, 'The collection changed'],
     ['waiver_request_decided', 409, 'already decided'],
     ['waiver_request_not_found', 404, 'no longer exists'],
@@ -406,6 +411,36 @@ describe('5. Every coded error is plain', () => {
     await waitFor(() => expect(record).not.toBeDisabled())
     fireEvent.click(record)
     expect(await screen.findByRole('alert')).toHaveTextContent('Ask a manager or the owner')
+  })
+
+  it('a collection whose approved waiver was cancelled by a price change says so, plainly', async () => {
+    action.mockRejectedValue(apiError('waiver_request_quote_changed_at_collection', 409))
+    withActions(FRONT_DESK)
+    openDialog(frontDeskContext)
+    const record = await screen.findByRole('button', { name: 'Record collection' })
+    await screen.findByTestId('collection-total')
+    await waitFor(() => expect(record).not.toBeDisabled())
+    fireEvent.click(record)
+    const text = (await screen.findByRole('alert')).textContent ?? ''
+    expect(text).toMatch(/price changed/)
+    expect(text).toMatch(/Nothing was collected/)
+    expect(text).toMatch(/again/)
+    expect(text).not.toMatch(/409|_/)
+  })
+
+  it('a second person collecting an already collected payment sees a note, not a failure', async () => {
+    action.mockRejectedValue(apiError('payment_not_awaiting_collection', 409))
+    withActions(FRONT_DESK)
+    openDialog(frontDeskContext)
+    const record = await screen.findByRole('button', { name: 'Record collection' })
+    await screen.findByTestId('collection-total')
+    await waitFor(() => expect(record).not.toBeDisabled())
+    fireEvent.click(record)
+    const note = await screen.findByTestId('already-collected')
+    expect(note).toHaveTextContent('already collected')
+    expect(note).toHaveAttribute('role', 'status')
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(note.className).not.toMatch(/destructive/)
   })
 })
 

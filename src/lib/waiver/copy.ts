@@ -19,6 +19,10 @@ export const WAIVER_COPY = {
     QUOTE_CHANGED: 'The price changed, so the waiver request was cancelled. Ask again if you still want it.',
     PAYMENT_METHOD_CHANGED: 'The payment method changed, so the waiver request was cancelled. Ask again if you still want it.',
     START_DATE_CHANGED: 'The start date changed, so the waiver request was cancelled. Ask again if you still want it.',
+    TARGET_CHANGED_BEFORE_DECISION: 'The collection changed before anyone decided, so the waiver request was cancelled. Ask again if you still want it.',
+    DIRECT_WAIVER_APPLIED: 'The joining fee was waived directly, so this request was closed. Nothing more is needed.',
+    COLLECTION_WITHOUT_APPROVED_WAIVER: 'The collection was recorded without an approved waiver, so the request was closed. The normal total was collected.',
+    QUOTE_CHANGED_AT_COLLECTION: 'The price changed when the collection was recorded, so the approved waiver was cancelled. Nothing was collected. Ask again if you still want it.',
   } as Record<string, string>,
   reasonLabel: 'Reason for the waiver *',
   reasonPlaceholder: 'e.g. Joining fee waived for a returning member',
@@ -47,12 +51,13 @@ export const WAIVER_ERROR_COPY: Record<string, string> = {
   joining_fee_not_owed: 'There is no joining fee to waive on this payment. The membership price and the deposit cannot be waived.',
   waiver_request_already_open: 'A waiver has already been requested for this collection. Wait for the decision.',
   waiver_already_approved: 'A waiver has already been approved for this collection. Record the collection to apply it.',
+  waiver_request_quote_changed_at_collection: 'The price changed at the moment of collection, so the approved waiver was cancelled. Nothing was collected. Ask for the waiver again if you still want it.',
   waiver_request_stale: 'The collection changed, so the request was cancelled. Ask again for the current collection.',
   waiver_request_decided: 'Someone has already decided this request. The list has been refreshed.',
   waiver_request_not_found: 'This waiver request no longer exists. The list has been refreshed.',
   waiver_target_type_invalid: 'This collection could not be matched to its family. Reload and try again.',
   family_collection_not_found: 'This family is no longer waiting for collection. Reload the page.',
-  payment_not_awaiting_collection: 'This payment is no longer waiting for collection, so a waiver cannot be requested. Reload the page.',
+  payment_not_awaiting_collection: 'This payment was already collected, so it is no longer waiting for collection. Nothing more is needed. Reload the page to see it.',
   joining_fee_invoice_unavailable: 'The joining fee could not be waived because this payment has no open invoice to change. Nothing was changed.',
   joining_fee_waiver_unavailable: 'The joining fee cannot be waived on this payment. Nothing was changed.',
   subscription_not_found: 'This membership was not found. It may have been removed, or it is outside what you manage.',
@@ -79,3 +84,6 @@ export const cancelledCopy = (cancelReason: string | null | undefined): string =
 export const WAIVER_GONE_CODES = new Set(['waiver_request_stale', 'waiver_request_decided', 'waiver_request_not_found'])
 export const isWaiverGone = (error: unknown) => WAIVER_GONE_CODES.has(serverCode(error) ?? '')
 
+
+/** A second person collecting a payment that is already collected: not a failure, so it is shown as a note. */
+export const isAlreadyCollected = (error: unknown) => serverCode(error) === 'payment_not_awaiting_collection'
