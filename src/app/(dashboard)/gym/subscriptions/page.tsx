@@ -243,7 +243,8 @@ export default function SubscriptionsPage() {
   const endableIds = new Set(endableFreezes(freezeHistory).map((f) => f.id))
   const freezeTimeZone = useBranchTimezone(detail?.subscription.branchId, freezeOpen)
   const freezeAllowance = readFreezeAllowance(detail)
-  const mayWaiveOnVerify = allowed ? isAllowed(allowed, 'waiveJoiningFee') : holds(WAIVE_JOINING_FEE_PERMISSION)
+  // Only the server's gate shows the switch: no allowedActions (or a failed detail) means it stays hidden.
+  const mayWaiveOnVerify = isAllowed(allowed, 'waiveJoiningFee')
   // With allowedActions the start date is chosen in the collect and activate dialogs, not here.
   const maySetStart = !allowed && !!detail && mayVerify && startsOnApproval(detail.subscription) &&
     holdsAtBranch(organization, detail.subscription.branchId, SET_START_DATE_PERMISSION)

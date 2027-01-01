@@ -80,8 +80,10 @@ describe('NEW-407: breakdown', () => {
   })
 })
 
-describe('NEW-407: approving a membership payment', () => {
-  it('opens the breakdown and sends waiveJoiningFee only when switched on', async () => {
+describe('NEW-407: approving a membership payment (no server gate, no waiver switch)', () => {
+  // The switch is the server's decision (allowedActions.waiveJoiningFee). Local permissions alone, even an Owner's,
+  // never show it: a missing or failed detail answer leaves it hidden.
+  const setup = (detail: 'no-allowed-actions' | 'fails') => {
     vi.spyOn(meApi, 'getContext').mockResolvedValue(ok(ownerContext) as never)
     vi.spyOn(organizationsApi, 'getMine').mockResolvedValue(ok({ organization: { status: 'ACTIVE' } }) as never)
     vi.spyOn(organizationsApi, 'getBranches').mockResolvedValue(ok({ branches: [{ id: 'branch-1', branchName: 'Uptown' }] }) as never)
@@ -89,20 +91,23 @@ describe('NEW-407: approving a membership payment', () => {
       id: 'pay-1', userId: 'u1', paymentFor: 'MEMBERSHIP', referenceEntityId: 'sub-1', branchId: 'branch-1', amount: 4250,
       currency: 'PKR', method: 'CASH', status: 'PENDING', createdAt: '2026-12-01T10:00:00.000Z', user: { fullName: 'Ali Raza' },
     }] }) as never)
-    vi.spyOn(subscriptionsApi, 'getStaffSubscription').mockResolvedValue(
-      ok({ subscription: { id: 'sub-1', membershipPlanId: 'p1', branchId: 'branch-1' }, payments: [], invoice: null }) as never
-    )
-    const action = vi.spyOn(paymentsApi, 'paymentAction').mockResolvedValue(ok({}) as never)
-    wrap(<PaymentsPage />)
+    const detailCall = vi.spyOn(subscriptionsApi, 'getStaffSubscription')
+    if (detail === 'fails') detailCall.mockRejectedValue({ response: { status: 500, data: { message: 'boom' } } })
+    else detailCall.mockResolvedValue(ok({ subscription: { id: 'sub-1', membershipPlanId: 'p1', branchId: 'branch-1' }, payments: [], invoice: null }) as never)
+    return vi.spyOn(paymentsApi, 'paymentAction').mockResolvedValue(ok({}) as never)
+  }
 
-    fireEvent.click(await screen.findByTitle('Approve'))
-    expect(action).not.toHaveBeenCalled()
-    fireEvent.click(await screen.findByRole('switch', { name: /waive joining fee/i }))
-    // The server refuses a waiver without a reason of 10 to 500 characters: the button waits for one.
-    expect(screen.getByRole('button', { name: 'Approve payment' })).toBeDisabled()
-    fireEvent.change(screen.getByLabelText(/Reason/), { target: { value: 'Returning member, fee waived' } })
-    await waitFor(() => expect(screen.getByTestId('charge-total')).toHaveTextContent('2,750'))
-    fireEvent.click(screen.getByRole('button', { name: 'Approve payment' }))
-    await waitFor(() => expect(action).toHaveBeenCalledWith('pay-1', { action: 'verify', waiveJoiningFee: true, reason: 'Returning member, fee waived' }))
-  })
+  for (const detail of ['no-allowed-actions', 'fails'] as const) {
+    it(`an Owner sees no waive switch when the detail ${detail === 'fails' ? 'call fails' : 'has no allowedActions'}, and approving sends no waiver`, async () => {
+      const action = setup(detail)
+      wrap(<PaymentsPage />)
+      fireEvent.click(await screen.findByTitle('Approve'))
+      const approve = await screen.findByRole('button', { name: 'Approve payment' })
+      // With no server gate the breakdown is still shown (display only); wait for it so a late switch could not slip by.
+      if (detail === 'no-allowed-actions') await screen.findByTestId('charge-total')
+      expect(screen.queryByRole('switch', { name: /waive joining fee/i })).not.toBeInTheDocument()
+      fireEvent.click(approve)
+      await waitFor(() => expect(action).toHaveBeenCalledWith('pay-1', { action: 'verify' }))
+    })
+  }
 })

@@ -135,11 +135,14 @@ describe('1. Add Member without a staff quote', () => {
 
 describe('2. Subscription detail: Verify Payment with the waive switch', () => {
   let verify: ReturnType<typeof vi.spyOn>
+  let detailSpy: ReturnType<typeof vi.spyOn>
   beforeEach(() => {
     const payment = { id: 'pay-1', status: 'STAFF_COLLECTED', amount: 4000, method: 'CASH', currency: 'PKR', canVerify: true, canReject: true }
     const row = { id: 's1', userId: 'u1', branchId: 'branch-1', membershipPlanId: 'p1', status: 'PENDING', newMemberRequest: true, user: { fullName: 'Pia Pending' }, plan: { name: 'Monthly' }, latestPayment: payment }
     vi.spyOn(subscriptionsApi, 'getStaffSubscriptions').mockResolvedValue(ok({ subscriptions: [row] }) as never)
-    vi.spyOn(subscriptionsApi, 'getStaffSubscription').mockResolvedValue(ok({ subscription: row, payments: [payment], invoice: null }) as never)
+    // The switch is the server's decision: the detail says the waiver (and verifying) is allowed.
+    const allowedActions = { verify: { allowed: true }, reject: { allowed: true }, waiveJoiningFee: { allowed: true } }
+    detailSpy = vi.spyOn(subscriptionsApi, 'getStaffSubscription').mockResolvedValue(ok({ subscription: row, payments: [payment], invoice: null, allowedActions }) as never)
     vi.spyOn(refundsApi, 'quote').mockResolvedValue(ok({}) as never)
     vi.spyOn(ledgerApi, 'today').mockResolvedValue(ok({ businessDate: '2026-12-04', ledgerDay: { status: 'OPEN' } }) as never)
     verify = vi.spyOn(paymentsApi, 'verifyOrRejectPayment').mockResolvedValue(ok({}) as never)
@@ -176,5 +179,37 @@ describe('2. Subscription detail: Verify Payment with the waive switch', () => {
     const body = verify.mock.calls[0][1] as Record<string, unknown>
     expect(body).not.toHaveProperty('waiveJoiningFee')
     expect(body).not.toHaveProperty('reason')
+  }, 15000)
+
+  it('an Owner sees no waive switch when the detail has no allowedActions', async () => {
+    const current = await detailSpy.getMockImplementation()!()
+    detailSpy.mockResolvedValue(ok({ ...(current as any).data, allowedActions: undefined }) as never)
+    mount(<SubscriptionsPage />)
+    fireEvent.click(await screen.findByText('Pia Pending'))
+    const detail = await screen.findByRole('dialog')
+    await within(detail).findByRole('button', { name: 'Verify Payment' })
+    // The breakdown itself still shows (display only); wait for it so a late switch could not slip by.
+    await within(detail).findByTestId('charge-total')
+    expect(within(detail).queryByRole('switch', { name: /waive joining fee/i })).not.toBeInTheDocument()
+  }, 15000)
+
+  it('an Owner sees no waive switch when the detail call fails', async () => {
+    detailSpy.mockRejectedValue({ response: { status: 500, data: { message: 'boom' } } })
+    mount(<SubscriptionsPage />)
+    fireEvent.click(await screen.findByText('Pia Pending'))
+    await screen.findByRole('dialog')
+    await waitFor(() => expect(detailSpy).toHaveBeenCalled())
+    expect(screen.queryByRole('switch', { name: /waive joining fee/i })).not.toBeInTheDocument()
+  }, 15000)
+
+  it('hides the switch when the server says the waiver is not allowed', async () => {
+    const current = await detailSpy.getMockImplementation()!()
+    detailSpy.mockResolvedValue(ok({ ...(current as any).data, allowedActions: { verify: { allowed: true }, reject: { allowed: true }, waiveJoiningFee: { allowed: false, reasonCode: 'permission_denied' } } }) as never)
+    mount(<SubscriptionsPage />)
+    fireEvent.click(await screen.findByText('Pia Pending'))
+    const detail = await screen.findByRole('dialog')
+    await within(detail).findByRole('button', { name: 'Verify Payment' })
+    await within(detail).findByTestId('charge-total')
+    expect(within(detail).queryByRole('switch', { name: /waive joining fee/i })).not.toBeInTheDocument()
   }, 15000)
 })

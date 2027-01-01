@@ -9,8 +9,8 @@ import { StartDateField, useBranchTimezone } from '@/components/features/payment
 import { SET_START_DATE_PERMISSION, startDateError } from '@/lib/subscriptions/start-date'
 import { startsOnApproval } from '@/lib/subscriptions/dates'
 import { subscriptionsApi } from '@/lib/api/subscriptions'
-import { quotedFrom, WAIVE_JOINING_FEE_PERMISSION } from '@/lib/payments/charge'
-import { holdsAtBranch, holdsPermission } from '@/lib/access/menu'
+import { quotedFrom } from '@/lib/payments/charge'
+import { holdsAtBranch } from '@/lib/access/menu'
 import { useGymAccess } from '@/hooks/use-gym-access'
 import { formatMinor, toMinor } from '@/lib/money'
 import { Payment } from '@/types'
@@ -67,9 +67,6 @@ function VerifyBody({ payment, onClose, onConfirm, loading }: VerifyPaymentDialo
   const [waiting, setWaiting] = useState(false)
   const preview = useCollectionPreview(allowed ? payment.referenceEntityId : null, allowed, choice, { pollMs: waiting ? 8000 : undefined })
   const branchId = payment.branchId ?? subscription?.branchId
-  const mayWaive = branchId
-    ? holdsAtBranch(organization, branchId, WAIVE_JOINING_FEE_PERMISSION)
-    : holdsPermission(organization, WAIVE_JOINING_FEE_PERMISSION, 'branch')
   const maySetStart = !!subscription && startsOnApproval(subscription) && !!branchId &&
     holdsAtBranch(organization, branchId, SET_START_DATE_PERMISSION)
   const timeZone = useBranchTimezone(branchId, maySetStart)
@@ -107,7 +104,8 @@ function VerifyBody({ payment, onClose, onConfirm, loading }: VerifyPaymentDialo
           currency={payment.currency}
           recordedAmount={payment.amount}
           quoted={quotedFrom(payment, subscription)}
-          mayWaive={mayWaive}
+          // Without the server's allowedActions nothing says the waiver is allowed, so the switch stays hidden.
+          mayWaive={false}
           waive={waive}
           onWaiveChange={(on) => { setWaive(on); if (!on) setWaiveReason('') }}
           reason={waiveReason}

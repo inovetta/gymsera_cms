@@ -119,9 +119,6 @@ export function CollectionChoices({ actions, choice, onChange, preview, showAmou
   // NEW-432: an option-priced payment is collected at its frozen quote. With a waiver the server answers with the
   // reduced lines and `total`; the total shown is that `total`, never worked out here.
   const quoted = quotedFrom(p)
-  const joiningOwed = quoted
-    ? quoted.lines.some((l) => l.type === 'JOINING_FEE' && Number(l.amount) > 0)
-    : !!p && p.joiningFee > 0
   const currency = p?.currency || 'PKR'
   const money = (value: number) => formatMoney(value, currency)
   const set = (patch: Partial<CollectionChoice>) => onChange({ ...choice, ...patch })
@@ -152,8 +149,8 @@ export function CollectionChoices({ actions, choice, onChange, preview, showAmou
         </div>
       )}
 
-      {/* The server's `waiveJoiningFee` decides who may (permission, a joining fee owed, cash or bank transfer; a family payment too). */}
-      {read.mayWaive && (choice.waive || !p || joiningOwed) && (
+      {/* The server's `waiveJoiningFee` decides who may (permission, a joining fee owed, cash or bank transfer; a family payment too). Only this decides the switch; the amounts are display only. */}
+      {read.mayWaive && (
         <label className="flex items-center justify-between gap-3 text-sm" htmlFor={`${id}-waive`}>
           <span>{ACTION_LABELS.waiveJoiningFee}</span>
           <Switch id={`${id}-waive`} checked={choice.waive} onCheckedChange={(on) => set({ waive: on })} />

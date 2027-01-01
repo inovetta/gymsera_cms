@@ -96,11 +96,21 @@ describe('waiver on a quoted payment: when the switch shows', () => {
     await screen.findByTestId('collection-line-JOINING_FEE')
     expect(screen.queryByRole('switch', { name: 'Waive joining fee' })).not.toBeInTheDocument()
   })
-  it('hides it when no joining fee is owed on the quote', async () => {
+  it('shows it when the server allows it, even if the local lines show no joining fee (the lines are display only)', async () => {
     const noFee = [LINES[0], { type: 'JOINING_FEE', description: 'Joining fee', amount: 0 }]
     withActions(ACTIONS(yes), noFee)
     previewSpy.mockResolvedValue(ok({ ...preview({}), quotedLines: noFee, joiningFee: 0 }) as never)
     open()
+    await screen.findByTestId('collection-line-JOINING_FEE')
+    expect(screen.getByRole('switch', { name: 'Waive joining fee' })).toBeInTheDocument()
+  })
+  it('hides it when the server says not allowed, even if the local lines show a joining fee', async () => {
+    withActions(ACTIONS(no('joining_fee_not_owed'))); open()
+    await screen.findByTestId('collection-line-JOINING_FEE')
+    expect(screen.queryByRole('switch', { name: 'Waive joining fee' })).not.toBeInTheDocument()
+  })
+  it('hides it when the server sent no allowedActions for the waiver at all', async () => {
+    withActions({ ...ACTIONS(yes), waiveJoiningFee: undefined } as never); open()
     await screen.findByTestId('collection-line-JOINING_FEE')
     expect(screen.queryByRole('switch', { name: 'Waive joining fee' })).not.toBeInTheDocument()
   })
